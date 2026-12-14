@@ -1,4 +1,4 @@
-  -- dragon0nx hub | UI shell only, no cheats wired yet
+-- dragon0nx hub | UI shell only, no cheats wired yet
 -- Load with: loadstring / paste, then Execute. Press J to toggle.
 
 local UIS = game:GetService("UserInputService")
@@ -457,15 +457,14 @@ new("Frame", {
     BorderSizePixel = 0,
     Parent = track,
 })
-local knob = new("Frame", {
+new("Frame", {
     Size = UDim2.fromOffset(9, 9),
     Position = UDim2.new(0.5, -4, 0, -3),
     BackgroundColor3 = PINK,
     BorderSizePixel = 0,
     Parent = track,
-})
-knob.Name = "Knob"
-new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+}).Name = "Knob"
+new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track.Knob })
 
 buildCard("Noclip", "Disabled", true)
 buildCard("Click TP", "Disabled", true)
