@@ -18,6 +18,7 @@ local PINK = Color3.fromRGB(233, 137, 206)
 local PINK_DIM = Color3.fromRGB(70, 35, 66)
 local TXT = Color3.fromRGB(238, 234, 245)
 local MUTED = Color3.fromRGB(140, 130, 158)
+local ARROW = "  >  "
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "dragon0nxHub"
@@ -43,7 +44,6 @@ stroke.Color = LINE
 stroke.Thickness = 1
 stroke.Parent = win
 
--- top strip
 local header = Instance.new("Frame")
 header.Name = "Header"
 header.Size = UDim2.new(1, 0, 0, 44)
@@ -106,7 +106,7 @@ crumb.Font = Enum.Font.Gotham
 crumb.TextSize = 11
 crumb.TextXAlignment = Enum.TextXAlignment.Left
 crumb.TextColor3 = MUTED
-crumb.Text = "dragon0nx  \u{203A}  commands"
+crumb.Text = "dragon0nx" .. ARROW .. "commands"
 crumb.Parent = main
 
 local pageTitle = Instance.new("TextLabel")
@@ -185,6 +185,7 @@ bodyList.SortOrder = Enum.SortOrder.LayoutOrder
 bodyList.Parent = body
 
 local order = 0
+local commandCards = {}
 
 local function label(text)
     order = order + 1
@@ -201,7 +202,7 @@ local function label(text)
     return l
 end
 
-local function card(name, state, working)
+local function addCard(name, state, working, onclick)
     order = order + 1
     local row = Instance.new("Frame")
     row.Name = name
@@ -210,6 +211,7 @@ local function card(name, state, working)
     row.BorderSizePixel = 0
     row.LayoutOrder = order
     row.Parent = body
+    table.insert(commandCards, { row = row, name = string.lower(name) })
 
     local rc = Instance.new("UICorner")
     rc.CornerRadius = UDim.new(0, 6)
@@ -257,6 +259,10 @@ local function card(name, state, working)
     dc.CornerRadius = UDim.new(0, 5)
     dc.Parent = dots
 
+    if onclick then
+        dots.MouseButton1Click:Connect(onclick)
+    end
+
     local star = Instance.new("TextButton")
     star.Size = UDim2.fromOffset(20, 20)
     star.Position = UDim2.new(1, -62, 0, 8)
@@ -264,7 +270,7 @@ local function card(name, state, working)
     star.Font = Enum.Font.GothamBold
     star.TextSize = 14
     star.TextColor3 = LINE
-    star.Text = "\u{2606}"
+    star.Text = "*"
     star.Parent = row
 
     local starred = false
@@ -273,20 +279,65 @@ local function card(name, state, working)
         star.TextColor3 = starred and PINK or LINE
     end)
 
-    return row, stateLbl
+    row.InputBegan:Connect(function(input)
+        if onclick and input.UserInputType == Enum.UserInputType.MouseButton1 then
+            onclick()
+        end
+    end)
+
+    return row
 end
 
-local commandCards = {}
+-- noclip
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local noclipOn = false
+local noclipConn = nil
 
-local function addCard(name, state, working)
-    local row = card(name, state, working)
-    table.insert(commandCards, { row = row, name = string.lower(name) })
-    return row
+local function setNoclip(on)
+    noclipOn = on
+    if noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+    end
+    if not on then
+        local c = LP.Character
+        if c then
+            for _, part in ipairs(c:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
+            end
+        end
+        return
+    end
+    noclipConn = RunService.Stepped:Connect(function()
+        local c = LP.Character
+        if not c then return end
+        for _, part in ipairs(c:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end)
 end
 
 -- commands page
 addCard("Dash", "202", true)
-addCard("Noclip", "Disabled", false)
+local noclipRow = addCard("Noclip", "Disabled", false, function()
+    setNoclip(not noclipOn)
+    local lbl = noclipRow and noclipRow:FindFirstChildOfClass("TextLabel")
+    for _, l in ipairs(noclipRow:GetChildren()) do
+        if l:IsA("TextLabel") and l.Text == "Disabled" or (l:IsA("TextLabel") and l.Text == "Enabled") then
+            lbl = l
+        end
+    end
+    if lbl then
+        lbl.Text = noclipOn and "Enabled" or "Disabled"
+        lbl.TextColor3 = noclipOn and PINK or MUTED
+    end
+end)
 addCard("Click TP", "Disabled", false)
 addCard("Air Walk", "Enabled", false)
 label("character")
@@ -304,7 +355,8 @@ addCard("Room Spawn", "Disabled", false)
 local pages = { "commands", "players", "emotes", "larp", "way points", "servers", "settings" }
 local navRows = {}
 
-for i, pname in ipairs(pages) do
+for i = 1, #pages do
+    local pname = pages[i]
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(1, -16, 0, 26)
     b.Position = UDim2.fromOffset(8, 0)
@@ -321,11 +373,16 @@ for i, pname in ipairs(pages) do
 
     b.MouseButton1Click:Connect(function()
         for k, other in pairs(navRows) do
-            other.BackgroundColor3 = k == pname and PINK_DIM or PANEL
-            other.TextColor3 = k == pname and PINK or MUTED
+            if k == pname then
+                other.BackgroundColor3 = PINK_DIM
+                other.TextColor3 = PINK
+            else
+                other.BackgroundColor3 = PANEL
+                other.TextColor3 = MUTED
+            end
         end
         pageTitle.Text = pname
-        crumb.Text = "dragon0nx  \u{203A}  " .. pname
+        crumb.Text = "dragon0nx" .. ARROW .. pname
     end)
 end
 
@@ -336,7 +393,13 @@ navRows["commands"].TextColor3 = PINK
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     local q = string.lower(searchBox.Text)
     for _, entry in ipairs(commandCards) do
-        entry.row.Visible = q == "" or string.find(entry.name, q, 1, true) ~= nil
+        if q == "" then
+            entry.row.Visible = true
+        elseif string.find(entry.name, q, 1, true) then
+            entry.row.Visible = true
+        else
+            entry.row.Visible = false
+        end
     end
 end)
 
