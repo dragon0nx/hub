@@ -451,14 +451,7 @@ local track = new("Frame", {
     BorderSizePixel = 0,
     Parent = dashPowerBox,
 })
-new("Frame", {
-    Size = UDim2.new(0.5, 0, 1, 0),
-    BackgroundColor3 = PINK,
-    BorderSizePixel = 0,
-    Parent = track,
-})
-new("Frame", {
-    Size = UDim2.fromOffset(9, 9),
+
 local knob = new("Frame", {
     Size = UDim2.fromOffset(9, 9),
     Position = UDim2.new(0.5, -4, 0, -3),
@@ -467,8 +460,8 @@ local knob = new("Frame", {
     Parent = track,
 })
 knob.Name = "Knob"
-new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track.Knob }) 
-        
+new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track.Knob })
+
 buildCard("Noclip", "Disabled", true)
 buildCard("Click TP", "Disabled", true)
 buildCard("Air Walk", "Enabled", true)
