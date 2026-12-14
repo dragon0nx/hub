@@ -1,5 +1,5 @@
--- dragon0nx hub | UI shell only, no cheats wired yet
--- Load with: loadstring / paste, then Execute. Press J to toggle.
+-- dragon0nx hub | UI only, no cheats wired yet
+-- Press J to open/close. Drag by the dark strip at the top.
 
 local UIS = game:GetService("UserInputService")
 
@@ -10,534 +10,337 @@ if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
 
--- palette
-local BG        = Color3.fromRGB(14, 12, 20)
-local PANEL     = Color3.fromRGB(22, 18, 30)
-local CARD      = Color3.fromRGB(30, 25, 40)
-local LINE      = Color3.fromRGB(58, 42, 76)
-local PINK      = Color3.fromRGB(233, 137, 206)
-local PINK_DIM  = Color3.fromRGB(70, 35, 66)
-local TXT       = Color3.fromRGB(238, 234, 245)
-local MUTED     = Color3.fromRGB(140, 130, 158)
+local BG = Color3.fromRGB(14, 12, 20)
+local PANEL = Color3.fromRGB(22, 18, 30)
+local CARD = Color3.fromRGB(30, 25, 40)
+local LINE = Color3.fromRGB(58, 42, 76)
+local PINK = Color3.fromRGB(233, 137, 206)
+local PINK_DIM = Color3.fromRGB(70, 35, 66)
+local TXT = Color3.fromRGB(238, 234, 245)
+local MUTED = Color3.fromRGB(140, 130, 158)
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "dragon0nxHub"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
 gui.Parent = game.CoreGui
 
 local win = Instance.new("Frame")
-win.Size = UDim2.fromOffset(660, 700)
-win.Position = UDim2.fromOffset(90, 50)
+win.Name = "Window"
+win.Size = UDim2.fromOffset(520, 520)
+win.Position = UDim2.fromOffset(60, 80)
 win.BackgroundColor3 = BG
 win.BorderSizePixel = 0
 win.Active = true
-win.ClipsDescendants = true
 win.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = win
 
 local stroke = Instance.new("UIStroke")
 stroke.Color = LINE
 stroke.Thickness = 1
 stroke.Parent = win
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 10)
-corner.Parent = win
+-- top strip
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 44)
+header.BackgroundTransparency = 1
+header.Parent = win
 
-local function new(class, props, parent)
-    local o = Instance.new(class)
-    for k, v in pairs(props) do
-        o[k] = v
-    end
-    o.Parent = parent
-    return o
-end
+local side = Instance.new("Frame")
+side.Name = "Sidebar"
+side.Size = UDim2.new(0, 150, 1, -44)
+side.Position = UDim2.fromOffset(0, 44)
+side.BackgroundColor3 = PANEL
+side.BorderSizePixel = 0
+side.Parent = win
 
--- ===== sidebar =====
-local side = new("Frame", {
-    Size = UDim2.new(0, 190, 1, 0),
-    BackgroundTransparency = 1,
-    Parent = win,
-})
+local brand = Instance.new("TextLabel")
+brand.Name = "Brand"
+brand.Size = UDim2.new(1, -16, 0, 24)
+brand.Position = UDim2.fromOffset(14, 10)
+brand.BackgroundTransparency = 1
+brand.Font = Enum.Font.GothamBold
+brand.TextSize = 16
+brand.TextXAlignment = Enum.TextXAlignment.Left
+brand.TextColor3 = PINK
+brand.Text = "dragon0nx"
+brand.Parent = side
 
-new("TextLabel", {
-    Size = UDim2.new(1, -32, 0, 40),
-    Position = UDim2.fromOffset(16, 22),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 20,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = TXT,
-    Text = "dragon0nx",
-    Parent = side,
-})
+local ver = Instance.new("TextLabel")
+ver.Size = UDim2.new(1, -16, 0, 14)
+ver.Position = UDim2.fromOffset(14, 34)
+ver.BackgroundTransparency = 1
+ver.Font = Enum.Font.Gotham
+ver.TextSize = 11
+ver.TextXAlignment = Enum.TextXAlignment.Left
+ver.TextColor3 = MUTED
+ver.Text = "mic up hub v1.0"
+ver.Parent = side
 
-new("TextLabel", {
-    Size = UDim2.new(1, -32, 0, 18),
-    Position = UDim2.fromOffset(16, 60),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = MUTED,
-    Text = "mic up hub v1.0",
-    Parent = side,
-})
+local navHolder = Instance.new("Frame")
+navHolder.Size = UDim2.new(1, 0, 1, -60)
+navHolder.Position = UDim2.fromOffset(0, 58)
+navHolder.BackgroundTransparency = 1
+navHolder.Parent = side
 
-local navList = new("Frame", {
-    Size = UDim2.new(1, -24, 0, 280),
-    Position = UDim2.fromOffset(12, 92),
-    BackgroundTransparency = 1,
-    Parent = side,
-})
+local navList = Instance.new("UIListLayout")
+navList.Padding = UDim.new(0, 2)
+navList.Parent = navHolder
 
-local navLayout = new("UIListLayout", {
-    Padding = UDim.new(0, 4),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-    Parent = navList,
-})
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(1, -150, 1, -44)
+main.Position = UDim2.fromOffset(150, 44)
+main.BackgroundTransparency = 1
+main.Parent = win
 
-new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 12),
-    Position = UDim2.fromOffset(16, 390),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 10,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = MUTED,
-    Text = "settings",
-    Parent = side,
-})
+local crumb = Instance.new("TextLabel")
+crumb.Size = UDim2.new(1, -24, 0, 14)
+crumb.Position = UDim2.fromOffset(14, 6)
+crumb.BackgroundTransparency = 1
+crumb.Font = Enum.Font.Gotham
+crumb.TextSize = 11
+crumb.TextXAlignment = Enum.TextXAlignment.Left
+crumb.TextColor3 = MUTED
+crumb.Text = "dragon0nx  \u{203A}  commands"
+crumb.Parent = main
 
--- ===== header / title =====
-local header = new("Frame", {
-    Size = UDim2.new(1, 0, 0, 44),
-    BackgroundTransparency = 1,
-    Parent = win,
-})
+local pageTitle = Instance.new("TextLabel")
+pageTitle.Name = "PageTitle"
+pageTitle.Size = UDim2.new(1, -70, 0, 22)
+pageTitle.Position = UDim2.fromOffset(14, 20)
+pageTitle.BackgroundTransparency = 1
+pageTitle.Font = Enum.Font.GothamBold
+pageTitle.TextSize = 15
+pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+pageTitle.TextColor3 = TXT
+pageTitle.Text = "commands"
+pageTitle.Parent = main
 
-local crumb = new("Frame", {
-    Size = UDim2.fromOffset(210, 16),
-    Position = UDim2.fromOffset(214, 14),
-    BackgroundTransparency = 1,
-    Parent = win,
-})
-
-new("TextLabel", {
-    Size = UDim2.new(1, 0, 1, 0),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = MUTED,
-    Text = "dragon0nx  ›  commands",
-    Parent = crumb,
-})
-
-local headTitle = new("TextLabel", {
-    Size = UDim2.fromOffset(320, 26),
-    Position = UDim2.fromOffset(224, 34),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 19,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = TXT,
-    Text = "commands",
-    Parent = win,
-})
-
-local close = new("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -38, 0, 16),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 15,
-    TextColor3 = MUTED,
-    Text = "X",
-    Parent = win,
-})
-
-new("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -70, 0, 16),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 15,
-    TextColor3 = MUTED,
-    Text = "_",
-    Parent = win,
-}).MouseButton1Click:Connect(function()
-    gui.Enabled = false
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.fromOffset(24, 24)
+minBtn.Position = UDim2.new(1, -58, 0, 18)
+minBtn.BackgroundTransparency = 1
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.TextColor3 = MUTED
+minBtn.Text = "_"
+minBtn.Parent = main
+minBtn.MouseButton1Click:Connect(function()
+    win.Visible = false
 end)
 
-local headLine = new("Frame", {
-    Size = UDim2.new(1, -206, 0, 1),
-    Position = UDim2.fromOffset(206, 66),
-    BackgroundColor3 = LINE,
-    BorderSizePixel = 0,
-    Parent = win,
-})
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.fromOffset(24, 24)
+closeBtn.Position = UDim2.new(1, -30, 0, 18)
+closeBtn.BackgroundTransparency = 1
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.TextColor3 = MUTED
+closeBtn.Text = "X"
+closeBtn.Parent = main
+closeBtn.MouseButton1Click:Connect(function()
+    win.Visible = false
+end)
 
--- ===== search =====
-local searchBox = new("Frame", {
-    Size = UDim2.new(0, 430, 0, 38),
-    Position = UDim2.fromOffset(210, 78),
-    BackgroundColor3 = PANEL,
-    Parent = win,
-})
+local searchBox = Instance.new("TextBox")
+searchBox.Name = "Search"
+searchBox.Size = UDim2.new(1, -28, 0, 28)
+searchBox.Position = UDim2.fromOffset(14, 50)
+searchBox.BackgroundColor3 = CARD
+searchBox.BorderSizePixel = 0
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextSize = 12
+searchBox.TextColor3 = TXT
+searchBox.PlaceholderColor3 = MUTED
+searchBox.PlaceholderText = "search commands..."
+searchBox.Text = ""
+searchBox.ClearTextOnFocus = false
+searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.Parent = main
 
-new("UICorner", { CornerRadius = UDim.new(0, 8), Parent = searchBox })
-local sbStroke = new("UIStroke", { Color = LINE, Thickness = 1, Parent = searchBox })
+local sbCorner = Instance.new("UICorner")
+sbCorner.CornerRadius = UDim.new(0, 6)
+sbCorner.Parent = searchBox
 
-new("TextLabel", {
-    Size = UDim2.fromOffset(30, 38),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.GothamBold,
-    TextSize = 14,
-    TextColor3 = MUTED,
-    Text = "o",
-    Parent = searchBox,
-})
+local body = Instance.new("ScrollingFrame")
+body.Name = "Body"
+body.Size = UDim2.new(1, -14, 1, -140)
+body.Position = UDim2.fromOffset(14, 88)
+body.BackgroundTransparency = 1
+body.BorderSizePixel = 0
+body.ScrollBarThickness = 4
+body.ScrollBarImageColor3 = LINE
+body.CanvasSize = UDim2.new(0, 0, 0, 0)
+body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+body.Parent = main
 
-local search = new("TextBox", {
-    Size = UDim2.new(1, -36, 1, 0),
-    Position = UDim2.fromOffset(30, 0),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 13,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = TXT,
-    PlaceholderText = "search commands...",
-    PlaceholderColor3 = MUTED,
-    Text = "",
-    ClearTextOnFocus = false,
-    Parent = searchBox,
-})
+local bodyList = Instance.new("UIListLayout")
+bodyList.Padding = UDim.new(0, 6)
+bodyList.SortOrder = Enum.SortOrder.LayoutOrder
+bodyList.Parent = body
 
--- ===== filter chips =====
-local chips = new("Frame", {
-    Size = UDim2.new(0, 430, 0, 30),
-    Position = UDim2.fromOffset(210, 126),
-    BackgroundTransparency = 1,
-    Parent = win,
-})
+local order = 0
 
-local chipLayout = new("UIListLayout", {
-    FillDirection = Enum.FillDirection.Horizontal,
-    Padding = UDim.new(0, 6),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-    Parent = chips,
-})
-
--- ===== scroll body =====
-local body = new("ScrollingFrame", {
-    Size = UDim2.new(0, 442, 1, -230),
-    Position = UDim2.fromOffset(204, 164),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    ScrollBarThickness = 4,
-    ScrollBarImageColor3 = PINK_DIM,
-    CanvasSize = UDim2.new(0, 0, 0, 0),
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    ScrollingDirection = Enum.ScrollingDirection.Y,
-    Parent = win,
-})
-
-local bodyLayout = new("UIListLayout", {
-    Padding = UDim.new(0, 8),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-    Parent = body,
-})
-
--- ===== helpers =====
-local activeNav
-local activeChip
-
-local function styleChip(btn, on)
-    if on then
-        btn.BackgroundColor3 = PINK_DIM
-        btn.TextColor3 = TXT
-    else
-        btn.BackgroundColor3 = PANEL
-        btn.TextColor3 = MUTED
-    end
+local function label(text)
+    order = order + 1
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -8, 0, 16)
+    l.BackgroundTransparency = 1
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 10
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextColor3 = MUTED
+    l.Text = string.upper(text)
+    l.LayoutOrder = order
+    l.Parent = body
+    return l
 end
 
-local NODES = {}
+local function card(name, state, working)
+    order = order + 1
+    local row = Instance.new("Frame")
+    row.Name = name
+    row.Size = UDim2.new(1, -8, 0, 36)
+    row.BackgroundColor3 = CARD
+    row.BorderSizePixel = 0
+    row.LayoutOrder = order
+    row.Parent = body
 
-local function buildNav(label, key)
-    local btn = new("TextButton", {
-        Size = UDim2.new(1, 0, 0, 36),
-        BackgroundColor3 = PANEL,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextColor3 = MUTED,
-        Text = "   " .. label,
-        Parent = navList,
-    })
-    new("UICorner", { CornerRadius = UDim.new(0, 7), Parent = btn })
-    NODES[key] = btn
-    return btn
+    local rc = Instance.new("UICorner")
+    rc.CornerRadius = UDim.new(0, 6)
+    rc.Parent = row
+
+    local rs = Instance.new("UIStroke")
+    rs.Color = LINE
+    rs.Thickness = 1
+    rs.Parent = row
+
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.Size = UDim2.new(1, -110, 1, 0)
+    nameLbl.Position = UDim2.fromOffset(12, 0)
+    nameLbl.BackgroundTransparency = 1
+    nameLbl.Font = Enum.Font.Gotham
+    nameLbl.TextSize = 13
+    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    nameLbl.TextColor3 = TXT
+    nameLbl.Text = name
+    nameLbl.Parent = row
+
+    local stateLbl = Instance.new("TextLabel")
+    stateLbl.Size = UDim2.fromOffset(60, 14)
+    stateLbl.Position = UDim2.new(1, -96, 0, 11)
+    stateLbl.BackgroundTransparency = 1
+    stateLbl.Font = Enum.Font.Gotham
+    stateLbl.TextSize = 11
+    stateLbl.TextXAlignment = Enum.TextXAlignment.Right
+    stateLbl.TextColor3 = working and PINK or MUTED
+    stateLbl.Text = state
+    stateLbl.Parent = row
+
+    local dots = Instance.new("TextButton")
+    dots.Size = UDim2.fromOffset(26, 20)
+    dots.Position = UDim2.new(1, -34, 0, 8)
+    dots.BackgroundColor3 = PANEL
+    dots.BorderSizePixel = 0
+    dots.Font = Enum.Font.GothamBold
+    dots.TextSize = 12
+    dots.TextColor3 = TXT
+    dots.Text = "..."
+    dots.Parent = row
+
+    local dc = Instance.new("UICorner")
+    dc.CornerRadius = UDim.new(0, 5)
+    dc.Parent = dots
+
+    local star = Instance.new("TextButton")
+    star.Size = UDim2.fromOffset(20, 20)
+    star.Position = UDim2.new(1, -62, 0, 8)
+    star.BackgroundTransparency = 1
+    star.Font = Enum.Font.GothamBold
+    star.TextSize = 14
+    star.TextColor3 = LINE
+    star.Text = "\u{2606}"
+    star.Parent = row
+
+    local starred = false
+    star.MouseButton1Click:Connect(function()
+        starred = not starred
+        star.TextColor3 = starred and PINK or LINE
+    end)
+
+    return row, stateLbl
 end
 
-local function setNav(key)
-    for k, btn in pairs(NODES) do
-        if k == key then
-            btn.BackgroundTransparency = 0
-            btn.BackgroundColor3 = PINK_DIM
-            btn.TextColor3 = TXT
-        else
-            btn.BackgroundTransparency = 1
-            btn.TextColor3 = MUTED
+local commandCards = {}
+
+local function addCard(name, state, working)
+    local row = card(name, state, working)
+    table.insert(commandCards, { row = row, name = string.lower(name) })
+    return row
+end
+
+-- commands page
+addCard("Dash", "202", true)
+addCard("Noclip", "Disabled", false)
+addCard("Click TP", "Disabled", false)
+addCard("Air Walk", "Enabled", false)
+label("character")
+addCard("Invisible", "Disabled", false)
+addCard("Anti Ragdoll", "Disabled", false)
+addCard("Walk Speed", "16", false)
+addCard("Jump Power", "50", false)
+label("visuals")
+addCard("Fullbright", "Disabled", false)
+addCard("ESP Players", "Disabled", false)
+label("teleport")
+addCard("Room Spawn", "Disabled", false)
+
+-- sidebar nav
+local pages = { "commands", "players", "emotes", "larp", "way points", "servers", "settings" }
+local navRows = {}
+
+for i, pname in ipairs(pages) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -16, 0, 26)
+    b.Position = UDim2.fromOffset(8, 0)
+    b.BackgroundColor3 = PANEL
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 12
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.TextColor3 = MUTED
+    b.Text = string.upper(pname)
+    b.LayoutOrder = i
+    b.Parent = navHolder
+    navRows[pname] = b
+
+    b.MouseButton1Click:Connect(function()
+        for k, other in pairs(navRows) do
+            other.BackgroundColor3 = k == pname and PINK_DIM or PANEL
+            other.TextColor3 = k == pname and PINK or MUTED
         end
-    end
-    activeNav = key
-    headTitle.Text = key:lower()
-end
-
-local function buildChip(label)
-    local btn = new("TextButton", {
-        Size = UDim2.fromOffset(70, 26),
-        BackgroundColor3 = PANEL,
-        BorderSizePixel = 0,
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
-        TextColor3 = MUTED,
-        Text = label,
-        Parent = chips,
-    })
-    new("UICorner", { CornerRadius = UDim.new(0, 6), Parent = btn })
-    return btn
-end
-
-local function star(btn)
-    local fav = new("TextButton", {
-        Size = UDim2.fromOffset(26, 26),
-        Position = UDim2.new(1, -34, 0, 12),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.GothamBold,
-        TextSize = 15,
-        TextColor3 = MUTED,
-        Text = "*",
-        Parent = btn,
-    })
-    local on = false
-    fav.MouseButton1Click:Connect(function()
-        on = not on
-        fav.TextColor3 = on and PINK or MUTED
-    end)
-    return fav
-end
-
-local function buildCard(titleText, subText, isToggle)
-    local card = new("TextButton", {
-        Size = UDim2.new(1, -8, 0, 58),
-        BackgroundColor3 = CARD,
-        BorderSizePixel = 0,
-        Text = "",
-        AutoButtonColor = false,
-        Parent = body,
-    })
-    new("UICorner", { CornerRadius = UDim.new(0, 8), Parent = card })
-    new("UIStroke", { Color = LINE, Thickness = 1, Parent = card })
-
-    new("TextLabel", {
-        Size = UDim2.new(1, -130, 0, 18),
-        Position = UDim2.fromOffset(12, 10),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.GothamBold,
-        TextSize = 13,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextColor3 = TXT,
-        Text = titleText,
-        Parent = card,
-    })
-
-    local sub = new("TextLabel", {
-        Size = UDim2.new(1, -130, 0, 16),
-        Position = UDim2.fromOffset(12, 30),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextColor3 = MUTED,
-        Text = subText,
-        Parent = card,
-    })
-
-    local action = new("TextButton", {
-        Size = UDim2.fromOffset(34, 24),
-        Position = UDim2.new(1, -76, 0, 17),
-        BackgroundColor3 = PANEL,
-        BorderSizePixel = 0,
-        Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        TextColor3 = MUTED,
-        Text = isToggle and "-" or "...",
-        Parent = card,
-    })
-    new("UICorner", { CornerRadius = UDim.new(0, 6), Parent = action })
-    new("UIStroke", { Color = LINE, Thickness = 1, Parent = action })
-
-    star(card)
-
-    return card, sub, action
-end
-
-local function sectionLabel(text)
-    new("TextLabel", {
-        Size = UDim2.new(1, -8, 0, 16),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.GothamBold,
-        TextSize = 10,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextColor3 = MUTED,
-        Text = text:upper(),
-        Parent = body,
-    })
-end
-
--- ===== content, crouch into the screenshot's shape =====
-local dashCard, dashSub, dashAction = buildCard("Dash", "Dash forward", false)
-local dashPowerBox = new("Frame", {
-    Size = UDim2.new(1, -8, 0, 46),
-    BackgroundTransparency = 1,
-    Parent = body,
-})
-new("TextLabel", {
-    Size = UDim2.new(0, 200, 0, 16),
-    BackgroundTransparency = 1,
-    Font = Enum.Font.Gotham,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextColor3 = MUTED,
-    Text = "Dash Power",
-    Parent = dashPowerBox,
-})
-local powerInput = new("TextBox", {
-    Size = UDim2.fromOffset(70, 24),
-    Position = UDim2.new(1, -108, 0, -4),
-    BackgroundColor3 = PANEL,
-    BorderSizePixel = 0,
-    Font = Enum.Font.Gotham,
-    TextSize = 12,
-    TextColor3 = TXT,
-    Text = "202",
-    Parent = dashPowerBox,
-})
-new("UICorner", { CornerRadius = UDim.new(0, 6), Parent = powerInput })
-new("UIStroke", { Color = LINE, Thickness = 1, Parent = powerInput })
-local resetBtn = new("TextButton", {
-    Size = UDim2.fromOffset(36, 24),
-    Position = UDim2.new(1, -40, 0, -4),
-    BackgroundColor3 = PANEL,
-    BorderSizePixel = 0,
-    Font = Enum.Font.Gotham,
-    TextSize = 10,
-    TextColor3 = MUTED,
-    Text = "Reset",
-    Parent = dashPowerBox,
-})
-new("UICorner", { CornerRadius = UDim.new(0, 6), Parent = resetBtn })
-
-local track = new("Frame", {
-    Size = UDim2.new(1, -20, 0, 3),
-    Position = UDim2.fromOffset(10, 28),
-    BackgroundColor3 = LINE,
-    BorderSizePixel = 0,
-    Parent = dashPowerBox,
-})
-new("Frame", {
-    Size = UDim2.new(0.5, 0, 1, 0),
-    BackgroundColor3 = PINK,
-    BorderSizePixel = 0,
-    Parent = track,
-})
-new("Frame", {
-    Size = UDim2.fromOffset(9, 9),
-    Position = UDim2.new(0.5, -4, 0, -3),
-    BackgroundColor3 = PINK,
-    BorderSizePixel = 0,
-    Parent = track,
-}).Name = "Knob"
-new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track.Knob })
-
-buildCard("Noclip", "Disabled", true)
-buildCard("Click TP", "Disabled", true)
-buildCard("Air Walk", "Enabled", true)
-sectionLabel("character")
-buildCard("Invisible", "Disabled", true)
-buildCard("Anti Ragdoll", "Disabled", true)
-buildCard("Walk Speed", "Disabled", true)
-sectionLabel("visuals")
-buildCard("Fullbright", "Disabled", true)
-buildCard("ESP Players", "Disabled", true)
-sectionLabel("teleport")
-buildCard("Lobby", "Teleport", false)
-buildCard("Way Point 1", "Teleport", false)
-buildCard("Way Point 2", "Teleport", false)
-
--- ===== nav items =====
-local navDefs = {
-    { "Commands", "commands" },
-    { "Players", "players" },
-    { "Emotes", "emotes" },
-    { "Larp", "larp" },
-    { "Way Points", "way points" },
-    { "Servers", "servers" },
-    { "Settings", "settings" },
-}
-for i, def in ipairs(navDefs) do
-    local btn = buildNav(def[1], def[2])
-    btn.LayoutOrder = i
-    btn.MouseButton1Click:Connect(function()
-        setNav(def[2])
-    end)
-end
-setNav("commands")
-
-local chipDefs = { "Favorites", "All", "Movement", "Character", "Visuals" }
-for i, label in ipairs(chipDefs) do
-    local btn = buildChip(label)
-    btn.LayoutOrder = i
-    styleChip(btn, i == 1)
-    activeChip = activeChip or btn
-    btn.MouseButton1Click:Connect(function()
-        styleChip(activeChip, false)
-        styleChip(btn, true)
-        activeChip = btn
+        pageTitle.Text = pname
+        crumb.Text = "dragon0nx  \u{203A}  " .. pname
     end)
 end
 
--- ===== search filter =====
-search:GetPropertyChangedSignal("Text"):Connect(function()
-    local q = search.Text:lower()
-    for _, obj in ipairs(body:GetChildren()) do
-        if obj:IsA("TextButton") and obj.Text == "" then
-            local nameLabel = obj:FindFirstChildOfClass("TextLabel")
-            local name = nameLabel and nameLabel.Text:lower() or ""
-            obj.Visible = q == "" or name:find(q, 1, true) ~= nil
-        end
+navRows["commands"].BackgroundColor3 = PINK_DIM
+navRows["commands"].TextColor3 = PINK
+
+-- search filter
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    local q = string.lower(searchBox.Text)
+    for _, entry in ipairs(commandCards) do
+        entry.row.Visible = q == "" or string.find(entry.name, q, 1, true) ~= nil
     end
 end)
 
--- ===== close / toggle =====
-close.MouseButton1Click:Connect(function()
-    gui.Enabled = false
-end)
-
-_G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Enum.KeyCode.J then
-        gui.Enabled = not gui.Enabled
-    end
-end)
-
--- ===== dragging =====
+-- drag
 local dragging, dragStart, startPos
 header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
@@ -548,8 +351,11 @@ header.InputBegan:Connect(function(input)
 end)
 UIS.InputChanged:Connect(function(input)
     if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local d = input.Position - dragStart
-        win.Position = UDim2.fromOffset(startPos.X.Offset + d.X, startPos.Y.Offset + d.Y)
+        local delta = input.Position - dragStart
+        win.Position = UDim2.fromOffset(
+            startPos.X.Offset + delta.X,
+            startPos.Y.Offset + delta.Y
+        )
     end
 end)
 UIS.InputEnded:Connect(function(input)
@@ -557,3 +363,13 @@ UIS.InputEnded:Connect(function(input)
         dragging = false
     end
 end)
+
+-- J toggles
+_G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.J then
+        win.Visible = not win.Visible
+    end
+end)
+
+print("dragon0nx hub loaded - press J")
