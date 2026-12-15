@@ -1212,21 +1212,36 @@ LP.CharacterAdded:Connect(function(c)
 end)
 
 -- fling -------------------------------------------------------------
--- Their client owns their body, so a velocity write alone is overwritten by
--- their own physics step on the very next frame. Position is not: the root is
--- ANCHORED for the duration of the carry so nothing on their side can fight
--- the writes, moved along a ballistic path every frame, then unanchored with
--- the momentum handed over so they keep going and tumble.
+-- Their client owns their body and streams its own position, so anything we
+-- write that their client never saw gets overwritten on the next frame --
+-- that is the rubber-band. Anchoring locally made it look fixed and then it
+-- snapped straight back for the same reason.
+--
+-- So no anchoring and no position writes. Velocity is what we drive, every
+-- frame, because that is the one value their own simulation integrates: they
+-- keep the distance instead of it being undone. The launch is then held
+-- against the snap-back, and if their position still collapses back to where
+-- they started, the drive restarts once automatically.
 B.flingCd = {}
 B.flingBusy = {}
 
 local FLING_RADIUS = 6.5
-local FLING_CARRY = 1.0
-local FLING_DIST = 230
-local FLING_LIFT = 95
-local FLING_CD = 1.2
+local FLING_DRIVE = 0.9
+local FLING_RESTART = 1
+local FLING_SPEED = 255
+local FLING_CD = 2.0
 
--- true while the local character is never the subject of a carry
+-- aim: straight away from me along the ground, or where I face when stacked
+local function flingAim(root, tRoot)
+    local delta = tRoot.Position - root.Position
+    local flat = Vector3.new(delta.X, 0, delta.Z)
+    if flat.Magnitude > 0.6 then return flat.Unit end
+    local lv = root.CFrame.LookVector
+    local d = Vector3.new(lv.X, 0, lv.Z)
+    if d.Magnitude < 0.1 then return Vector3.new(0, 0, 1) end
+    return d.Unit
+end
+
 local function flingTarget(char, forced)
     if not forced and not B.flingOn then return end
     if not char or char == LP.Character then return end
@@ -1240,68 +1255,79 @@ local function flingTarget(char, forced)
     B.flingCd[char] = now
     B.flingBusy[char] = true
 
-    -- aim: straight away from me along the ground, or where I face when stacked
-    local delta = tRoot.Position - root.Position
-    local flat = Vector3.new(delta.X, 0, delta.Z)
-    local dir
-    if flat.Magnitude < 0.6 then
-        local lv = root.CFrame.LookVector
-        dir = Vector3.new(lv.X, 0, lv.Z)
-        if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, 1) end
-    else
-        dir = flat
-    end
-    dir = dir.Unit
-
+    local dir = flingAim(root, tRoot)
     local tHum = char:FindFirstChildOfClass("Humanoid")
     local wasStand = false
-    local wasAnchor = tRoot.Anchored
     if tHum then
         wasStand = tHum.PlatformStand
         pcall(function() tHum.PlatformStand = true end)
         pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Physics) end)
     end
-    -- anchored means their own client cannot pull the part back mid-flight
-    pcall(function() tRoot.Anchored = true end)
 
-    local startPos = tRoot.Position
-    local baseRot = tRoot.CFrame - tRoot.Position
-    local spin = Vector3.new(math.random(-1500, 1500), math.random(-1500, 1500), math.random(-1500, 1500))
-    local t0 = os.clock()
+    -- taken before we touch anything: if they come back to within a few studs
+    -- of it after travelling, the server rejected the whole thing
+    local originPos = tRoot.Position
+    local furthest = 0
+    local driveStart = os.clock()
+    local restarts = 0
+    local spin = Vector3.new(math.random(-1600, 1600), math.random(-1600, 1600), math.random(-1600, 1600))
     local done = false
     local conn
+
+    local function finish()
+        if done then return end
+        done = true
+        pcall(function() conn:Disconnect() end)
+        pcall(function()
+            tRoot.AssemblyLinearVelocity = dir * 90 + Vector3.new(0, 40, 0)
+        end)
+        task.delay(0.3, function()
+            B.flingBusy[char] = nil
+            if tHum and tHum.Parent and tHum.Health > 0 then
+                pcall(function() tHum.PlatformStand = wasStand end)
+            end
+        end)
+    end
+
     conn = RunService.Heartbeat:Connect(function()
         if done then return end
-        local elapsed = os.clock() - t0
         if not tRoot.Parent then
+            B.flingBusy[char] = nil
             done = true
             pcall(function() conn:Disconnect() end)
-            B.flingBusy[char] = nil
             return
         end
-        local prog = elapsed / FLING_CARRY
-        if prog > 1 then prog = 1 end
-        local arc = math.sin(math.pi * prog)
-        local pos = startPos + dir * (FLING_DIST * prog) + Vector3.new(0, FLING_LIFT * arc, 0)
-        pcall(function()
-            tRoot.CFrame = CFrame.new(pos) * baseRot
-            tRoot.AssemblyAngularVelocity = spin
-        end)
-        if prog >= 1 then
-            done = true
-            pcall(function() conn:Disconnect() end)
-            pcall(function() tRoot.Anchored = wasAnchor end)
-            -- hand the momentum over as they leave our hands
+
+        local travelled = (tRoot.Position - originPos).Magnitude
+        if travelled > furthest then furthest = travelled end
+
+        -- did the server put them back? restart the drive, once
+        if restarts < FLING_RESTART and furthest > 45 and travelled < 6 then
+            restarts = restarts + 1
+            originPos = tRoot.Position
+            furthest = 0
+            driveStart = os.clock()
+        end
+
+        local elapsed = os.clock() - driveStart
+        if elapsed < FLING_DRIVE then
+            -- ramp in fast so the first frames are not a nudge
+            local ramp = elapsed / 0.12
+            if ramp < 0.4 then ramp = 0.4 end
+            if ramp > 1 then ramp = 1 end
+            local up = 150 * ramp
             pcall(function()
-                tRoot.AssemblyLinearVelocity = dir * (FLING_DIST * 2.2) + Vector3.new(0, 480, 0)
+                tRoot.AssemblyLinearVelocity = dir * (FLING_SPEED * ramp) + Vector3.new(0, up, 0)
                 tRoot.AssemblyAngularVelocity = spin
             end)
-            task.delay(0.4, function()
-                B.flingBusy[char] = nil
-                if tHum and tHum.Parent and tHum.Health > 0 then
-                    pcall(function() tHum.PlatformStand = wasStand end)
-                end
+        elseif travelled < 12 then
+            -- still being reset: keep pushing rather than letting go
+            pcall(function()
+                tRoot.AssemblyLinearVelocity = dir * FLING_SPEED + Vector3.new(0, 130, 0)
+                tRoot.AssemblyAngularVelocity = spin
             end)
+        else
+            finish()
         end
     end)
 
