@@ -717,8 +717,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode, 
     paintKey()
     S.hotkeyPaint[key] = S.hotkeyPaint[key] or {}
     table.insert(S.hotkeyPaint[key], paintKey)
-    if not favMode then
-        dots.MouseButton1Click:Connect(function()
+    dots.MouseButton1Click:Connect(function()
             if B.captureStop then B.captureStop() end
             B.capturingKey = key
             B.capturing = true
@@ -761,7 +760,6 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode, 
             end)
             task.delay(8, function() stop() end)
         end)
-    end
 
     local box
     if isValue then
@@ -2040,11 +2038,16 @@ airRow = card("Air Walk", "OFF", function()
     say(on and "air walk on - floor under your feet" or "air walk off", on)
 end)
 
+B.dashing = false
 function doDash()
     local ch = LP.Character
     local root = ch and ch:FindFirstChild("HumanoidRootPart")
-    if not root then
+    local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then
         say("no character")
+        return
+    end
+    if B.dashing then
         return
     end
     local n = tonumber(valueOf(dashRow)) or 40
@@ -2054,17 +2057,37 @@ function doDash()
     dir = Vector3.new(dir.X, 0, dir.Z)
     if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, -1) end
     dir = dir.Unit
-    local steps = 6
-    local count = 0
+
+    -- a short hop pushes off the ground, then the speed coasts away so the
+    -- arc reads as a leap rather than a shove
+    local dur = 0.5
+    local speed = n / 0.3
+    local lift = math.min(28, 15 + n * 0.13)
+
+    B.dashing = true
+    if not hum.PlatformStand then
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    end
+    root.AssemblyLinearVelocity = Vector3.new(dir.X * speed, lift, dir.Z * speed)
+
+    local t0 = os.clock()
     local conn
     conn = RunService.RenderStepped:Connect(function()
-        count = count + 1
         local r = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        if not r or count > steps then
+        if not r then
+            B.dashing = false
             if conn then conn:Disconnect() end
             return
         end
-        r.CFrame = r.CFrame + dir * (n / steps)
+        local p = (os.clock() - t0) / dur
+        if p >= 1 then
+            B.dashing = false
+            if conn then conn:Disconnect() end
+            return
+        end
+        local keep = (1 - p) ^ 1.7
+        local v = r.AssemblyLinearVelocity
+        r.AssemblyLinearVelocity = Vector3.new(dir.X * speed * keep, v.Y, dir.Z * speed * keep)
     end)
     say("dash " .. math.floor(n) .. " studs", true)
 end
