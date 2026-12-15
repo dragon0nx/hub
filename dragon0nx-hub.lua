@@ -12,6 +12,9 @@ end
 if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
+if workspace:FindFirstChild("dragon0nxAirPad") then
+    workspace.dragon0nxAirPad:Destroy()
+end
 
 local BG = Color3.fromRGB(9, 9, 12)
 local SIDEBG = Color3.fromRGB(12, 12, 16)
@@ -41,6 +44,7 @@ local ACCENTS = {
 local ARROW = "  >  "
 local PAD = Instance.new("UIPadding")
 local WARNED = false
+local hoverCards = {}
 
 local function warn300()
     if WARNED then return end
@@ -486,8 +490,15 @@ local function tile(name, parentFrame, clickFn)
     b.Parent = parentFrame
     corner(b, 9)
     stroke(b, LINE, 1)
-    b.MouseEnter:Connect(function() b.BackgroundTransparency = 0 end)
-    b.MouseLeave:Connect(function() b.BackgroundTransparency = 0.15 end)
+    table.insert(hoverCards, b)
+    b.MouseEnter:Connect(function()
+        b.BackgroundColor3 = PINK
+        b.BackgroundTransparency = 0.62
+    end)
+    b.MouseLeave:Connect(function()
+        b.BackgroundColor3 = CARD
+        b.BackgroundTransparency = 0.15
+    end)
     b.MouseButton1Click:Connect(function() clickFn(name) end)
     table.insert(themed, b)
     return b
@@ -531,6 +542,15 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     end
     table.insert(themed, row)
     table.insert(themedLines, s)
+    table.insert(hoverCards, row)
+    row.MouseEnter:Connect(function()
+        row.BackgroundColor3 = PINK
+        row.BackgroundTransparency = 0.62
+    end)
+    row.MouseLeave:Connect(function()
+        row.BackgroundColor3 = CARD
+        row.BackgroundTransparency = 0.02
+    end)
 
     local nameLbl = Instance.new("TextLabel")
     nameLbl.Size = UDim2.new(1, -110, 0, 14)
@@ -851,16 +871,70 @@ local function setClickTP(on)
     if on then
         local conn = UIS.InputBegan:Connect(function(input, proc)
             if proc then return end
-            if input.KeyCode ~= Enum.KeyCode.E then return end
-            local ray = Ray.new(Camera.CFrame.Position, Camera.CFrame.LookVector * 2000)
-            local hit, pos = workspace:FindPartOnRay(ray, LP.Character)
-            if hit and pos then teleportTo(pos) end
+            local clicked = input.UserInputType == Enum.UserInputType.MouseButton1
+            local keyed = input.KeyCode == Enum.KeyCode.E
+            if not clicked and not keyed then return end
+            local m = UIS:GetMouseLocation()
+            local ray = Camera:ViewportPointToRay(m.X, m.Y)
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            if LP.Character then
+                params.FilterDescendantsInstances = { LP.Character }
+            end
+            local res = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+            if res then
+                teleportTo(res.Position)
+            else
+                say("no floor under the cursor")
+            end
         end)
         table.insert(landing, conn)
     else
         for _, c in ipairs(landing) do c:Disconnect() end
         landing = {}
     end
+end
+
+-- air walk ----------------------------------------------------------
+local airPad, airConn
+
+local function clearAirPad()
+    if airConn then airConn:Disconnect() airConn = nil end
+    if airPad then airPad:Destroy() airPad = nil end
+    local stray = workspace:FindFirstChild("dragon0nxAirPad")
+    if stray then stray:Destroy() end
+end
+
+local function setAirWalk(on)
+    clearAirPad()
+    if not on then
+        workspace.Gravity = gravityValue
+        return
+    end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not root then say("no character") return end
+    local padY = root.Position.Y - (hum and hum.HipHeight or 2) - 2.6
+
+    airPad = Instance.new("Part")
+    airPad.Name = "dragon0nxAirPad"
+    airPad.Size = Vector3.new(9, 1, 9)
+    airPad.Anchored = true
+    airPad.CanCollide = true
+    airPad.Massless = true
+    airPad.Transparency = 1
+    airPad.CanQuery = false
+    airPad.CanTouch = false
+    airPad.CFrame = CFrame.new(root.Position.X, padY, root.Position.Z)
+    airPad.Parent = workspace
+
+    airConn = RunService.Stepped:Connect(function()
+        local ch = LP.Character
+        local r = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not r or not airPad then return end
+        airPad.CFrame = CFrame.new(r.Position.X, padY, r.Position.Z)
+    end)
 end
 
 -- visuals -----------------------------------------------------------
@@ -1111,9 +1185,8 @@ end
 
 homeSection("quick actions")
 local rowA = tileRow()
-tile("Fly", rowA, function(Name)
-    if flying then stopFly() say("fly off") else startFly() say("fly on - WASD + space", true) end
-end)
+local toggleFly, flyRow, flyTile
+flyTile = tile("Fly", rowA, function() toggleFly() end)
 tile("Noclip", rowA, function()
     local on = not nocRow:GetAttribute("on")
     nocRow:SetAttribute("on", on)
@@ -1171,10 +1244,21 @@ commandPage("character")
 commandPage("visuals")
 
 -- movement cards
-local flyRow = card("Fly", "OFF", function()
-    if flying then stopFly() mark(flyRow, "OFF", false) say("fly off")
-    else startFly() mark(flyRow, "ON", true) say("fly on", true) end
-end)
+flyRow = card("Fly", "OFF", function() toggleFly() end)
+
+toggleFly = function()
+    if flying then
+        stopFly()
+        mark(flyRow, "OFF", false)
+        if flyTile then flyTile.TextColor3 = TXT end
+        say("fly off")
+    else
+        startFly()
+        mark(flyRow, "ON", true)
+        if flyTile then flyTile.TextColor3 = PINK end
+        say("fly on - WASD + space", true)
+    end
+end
 
 local flySpeedRow = card("Fly Speed", "how fast you move while flying", function()
     local n = valueOf(flySpeedRow)
@@ -1195,7 +1279,7 @@ nocRow = card("Noclip", "OFF", function()
     mark(nocRow, on and "ON" or "OFF", on)
 end)
 
-ctRow = card("Click TP (E)", "OFF", function()
+ctRow = card("Click TP", "OFF", function()
     local on = ctRow:GetAttribute("on")
     on = not on
     ctRow:SetAttribute("on", on)
@@ -1207,14 +1291,9 @@ airRow = card("Air Walk", "OFF", function()
     local on = airRow:GetAttribute("on")
     on = not on
     airRow:SetAttribute("on", on)
-    if on then
-        workspace.Gravity = 20
-        say("low gravity", true)
-    else
-        workspace.Gravity = gravityValue
-        say("gravity back")
-    end
+    setAirWalk(on)
     mark(airRow, on and "ON" or "OFF", on)
+    say(on and "air walk on - floor under your feet" or "air walk off", on)
 end)
 
 section("walk")
@@ -1546,8 +1625,14 @@ applyTheme = function(idx)
 
     for _, ob in ipairs(themed) do
         if ob.Parent then
-            ob.BackgroundColor3 = PINK
-            ob.BackgroundTransparency = 0.86
+            ob.BackgroundColor3 = CARD
+            ob.BackgroundTransparency = 0.15
+        end
+    end
+    for _, hc in ipairs(hoverCards) do
+        if hc.Parent then
+            hc.BackgroundColor3 = CARD
+            hc.BackgroundTransparency = 0.02
         end
     end
     for _, st in ipairs(themedLines) do
@@ -1758,6 +1843,7 @@ end)
 minBtn.MouseButton1Click:Connect(function() win.Visible = false end)
 closeBtn.MouseButton1Click:Connect(function()
     stopFly()
+    clearAirPad()
     win.Visible = false
 end)
 
