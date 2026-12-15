@@ -14,12 +14,10 @@ end
 if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
-if _G.dragon0nxFlingConns then
-    for _, cn in ipairs(_G.dragon0nxFlingConns) do
-        pcall(function() cn:Disconnect() end)
-    end
+if _G.dragon0nxFlingScan then
+    pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
 end
-_G.dragon0nxFlingConns = {}
+_G.dragon0nxFlingScan = nil
 if _G.dragon0nxHexThread then
     pcall(function() task.cancel(_G.dragon0nxHexThread) end)
 end
@@ -1214,94 +1212,117 @@ LP.CharacterAdded:Connect(function(c)
 end)
 
 -- fling -------------------------------------------------------------
+-- Their client owns their body, so a velocity write alone gets overwritten by
+-- their own physics step on the very next frame. Position writes do not lose
+-- that race, so the target is carried along a ballistic path instead: the
+-- root CFrame is written every frame for just over a second, out and up and
+-- back down. Velocity is written with it so the momentum is carried over on
+-- release and they keep going on their own.
 B.flingCd = {}
+B.flingCarry = {}
+
+local FLING_RADIUS = 5.2
+local FLING_CARRY = 1.05
+local FLING_DIST = 165
+local FLING_LIFT = 78
+local FLING_CD = 1.3
 
 local function flingTarget(char)
     if not B.flingOn then return end
+    if B.flingCarry[char] then return end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local tRoot = char and char:FindFirstChild("HumanoidRootPart")
     if not root or not tRoot then return end
-    local now = os.clock()
-    if B.flingCd[char] and now - B.flingCd[char] < 0.8 then return end
-    B.flingCd[char] = now
 
-    local dir = tRoot.Position - root.Position
-    if dir.Magnitude < 0.2 then dir = Vector3.new(0, 0, 1) end
+    local now = os.clock()
+    if B.flingCd[char] and now - B.flingCd[char] < FLING_CD then return end
+    B.flingCd[char] = now
+    B.flingCarry[char] = true
+
+    -- aim: straight away from me, or where I am facing when we are stacked
+    local delta = tRoot.Position - root.Position
+    local flat = Vector3.new(delta.X, 0, delta.Z)
+    local dir
+    if flat.Magnitude < 0.4 then
+        local lv = root.CFrame.LookVector
+        dir = Vector3.new(lv.X, 0, lv.Z)
+        if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, 1) end
+    else
+        dir = flat
+    end
     dir = dir.Unit
 
-    -- their own client simulates them, so their walk code pulls them back the
-    -- instant we let go. PlatformStand takes the humanoid's hands off the
-    -- controls for the duration and we put it back exactly as we found it.
+    local startPos = tRoot.Position
+    local baseRot = tRoot.CFrame - tRoot.Position
+    local spin = Vector3.new(math.random(-1300, 1300), math.random(-1300, 1300), math.random(-1300, 1300))
     local tHum = char:FindFirstChildOfClass("Humanoid")
     local wasStand = false
     if tHum then
         wasStand = tHum.PlatformStand
+        -- hands off the controls while we drive them
         pcall(function() tHum.PlatformStand = true end)
     end
 
-    local push = dir * 2600 + Vector3.new(0, 2100, 0)
-    local spin = Vector3.new(math.random(-900, 900), math.random(-900, 900), math.random(-900, 900))
     local t0 = os.clock()
-
-    -- one velocity write loses the race against their physics step. Repeating
-    -- it every frame for half a second wins it, because the server applies each
-    -- write before their client simulates the next one.
     local conn
     conn = RunService.Heartbeat:Connect(function()
-        local dead = not tRoot.Parent
-        if dead or os.clock() - t0 > 0.5 then
+        local elapsed = os.clock() - t0
+        if not tRoot.Parent or elapsed >= FLING_CARRY then
             pcall(function() conn:Disconnect() end)
-            if tHum and tHum.Parent then pcall(function() tHum.PlatformStand = wasStand end) end
+            B.flingCarry[char] = nil
+            if tRoot.Parent then
+                -- hand the momentum over as they leave our hands
+                pcall(function()
+                    tRoot.AssemblyLinearVelocity = dir * 1500 + Vector3.new(0, 520, 0)
+                    tRoot.AssemblyAngularVelocity = spin
+                end)
+            end
+            if tHum and tHum.Parent then
+                pcall(function() tHum.PlatformStand = wasStand end)
+            end
             return
         end
+        local prog = elapsed / FLING_CARRY
+        local arc = math.sin(math.pi * prog)
+        local pos = startPos + dir * (FLING_DIST * prog) + Vector3.new(0, FLING_LIFT * arc, 0)
+        local climb = (FLING_LIFT * math.pi * math.cos(math.pi * prog)) / FLING_CARRY
         pcall(function()
-            tRoot.AssemblyLinearVelocity = push
+            tRoot.CFrame = CFrame.new(pos) * baseRot
+            tRoot.AssemblyLinearVelocity = dir * (FLING_DIST / FLING_CARRY) + Vector3.new(0, climb, 0)
             tRoot.AssemblyAngularVelocity = spin
-            if tHum and tHum.Parent then tHum.PlatformStand = true end
         end)
     end)
-
-    -- a brief hop of our own so the collision reads as a real hit, but far
-    -- gentler than before so we don't launch ourselves with them
-    local saved = root.AssemblyLinearVelocity
-    if saved.Magnitude < 400 then
-        pcall(function() root.AssemblyLinearVelocity = saved + Vector3.new(0, 120, 0) end)
-    end
 
     say("flung " .. char.Name, true)
 end
 
+-- a detection bubble rather than Touched: Touched needs the two characters to
+-- actually collide, which stops working when collisions or the body are moved
 local function hookFling()
-    if _G.dragon0nxFlingConns then
-        for _, cn in ipairs(_G.dragon0nxFlingConns) do
-            pcall(function() cn:Disconnect() end)
-        end
+    if _G.dragon0nxFlingScan then
+        pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
     end
-    _G.dragon0nxFlingConns = {}
-
-    local c = LP.Character
-    if not c then return end
-    local root = c:FindFirstChild("HumanoidRootPart")
-    local h = c:FindFirstChildOfClass("Humanoid")
-
-    local function onTouch(hit)
+    _G.dragon0nxFlingScan = RunService.Heartbeat:Connect(function()
         if not B.flingOn then return end
-        local other = hit and hit.Parent
-        if not other or other == c then return end
-        if not Players:GetPlayerFromCharacter(other) then return end
-        if other:FindFirstChildOfClass("Humanoid") then
-            flingTarget(other)
+        local c = LP.Character
+        local root = c and c:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local here = root.Position
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then
+                local oc = plr.Character
+                local orp = oc and oc:FindFirstChild("HumanoidRootPart")
+                if orp and not B.flingCarry[oc] then
+                    local d = orp.Position - here
+                    local flatD = Vector3.new(d.X, 0, d.Z).Magnitude
+                    if math.abs(d.Y) < 13 and flatD < FLING_RADIUS then
+                        flingTarget(oc)
+                    end
+                end
+            end
         end
-    end
-
-    -- both the root and the humanoid, so a shoulder or hip brush counts too
-    if root then
-        table.insert(_G.dragon0nxFlingConns, root.Touched:Connect(onTouch))
-    end
-    if h then
-        table.insert(_G.dragon0nxFlingConns, h.Touched:Connect(onTouch))
-    end
+    end)
 end
 
 local function setFling(on)
@@ -1309,14 +1330,14 @@ local function setFling(on)
     if on then
         hookFling()
     else
-        if _G.dragon0nxFlingConns then
-            for _, cn in ipairs(_G.dragon0nxFlingConns) do
-                pcall(function() cn:Disconnect() end)
-            end
-            _G.dragon0nxFlingConns = {}
+        if _G.dragon0nxFlingScan then
+            pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
         end
+        _G.dragon0nxFlingScan = nil
+        B.flingCarry = {}
     end
 end
+
 
 -- teleport ----------------------------------------------------------
 local function teleportTo(target)
