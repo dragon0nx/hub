@@ -16,6 +16,9 @@ end
 if _G.dragon0nxHexThread then
     pcall(function() task.cancel(_G.dragon0nxHexThread) end)
 end
+if _G.dragon0nxHexThread then
+    pcall(function() task.cancel(_G.dragon0nxHexThread) end)
+end
 if workspace:FindFirstChild("dragon0nxAirPad") then
     workspace.dragon0nxAirPad:Destroy()
 end
@@ -39,6 +42,7 @@ local CLR = {
 }
 local S = {}
 local U = {}
+local heading
 
 local HEX = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABMNDhEODBMRDxEVFBMXHTAfHRoaHToqLCMwRT1JR0Q9Q0FMVm1dTFFoUkFDX4JgaHF1e3x7SlyGkIV3j214e3b/2wBDARQVFR0ZHTgfHzh2T0NPdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnb/wAARCAC+AL4DASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwb/xAAnEAEBAAEEAgICAgIDAAAAAAAAARECITFRQWEScSKBMqEDkRNisf/EABYBAQEBAAAAAAAAAAAAAAAAAAABAv/EAB0RAQEBAAMAAwEAAAAAAAAAAAABEQIhMRJBUWH/2gAMAwEAAhEDEQA/APGgAAQFTyoAB6AhcigkDgzAKE7UDONOPN5QvoyLokUEQVACqgH6MgARf0AIpzQD0Ya06cy45gsmoinAgEhgEkUgCeVLMmIDWizTfleZx9spxVF3rEoqYEAwTeAIqAC4TgFQqwDHsip5BTg/ROQN+z7UwAJKt44BPOy79mFA1Yztx4Qu1P0Lbt1Lwb9xrb4+6gWYz9qtiSiCedi0A3IqUAE5BTjYIBknakAL2qXfYFzO052itaJLqxdpfIsm3EFsstl5gIzNtqq2GPQtS6bLvyNarm583lCHL3pEalxqmOUwH0unTmW+IyXjYC3pE9NJzuIIuE9AJVKBgip3gFJdzcnAGPtZAzgFOIfR5mQaurOMzNkw1oumap8pt3nhkTGpzu6urTdOqy+Ea135aNPc2+4x+XUIcpJei73E8GPZp49qrLPF+1NXCb9f2Bdkk2LzMqDNmwqeQEvLTMA/acXdpLAMqhAU4qpOwXJN7npUu1yDRZmBep5AlzFm5NlFmAXsC+9s38bnxT5RZvc/6URnm+orUmZe5uyLZiWZjOdlvrkxgRLSTZbwkBEu1aZ5oByqX0ASNXVLpx8NP3ugt6WW6eLZ9JL3yHkNrSXfY37Jtb2IuJ0WY3iluICiSXHJc4BrRqs3lxlbqt5uUExr5XzTGJOhqbf478t5eIxc9/0ReU8rWm/H8uuPtf8X/l1+v9RzlucVTN9Jz5cZnGmq3VvWVZmcKzbvdVnndbnAImEnSpeQVLcG55BTTjfNx+k54AW+tycBxQUvZmE3v0C5vRzZLsFmZ7BoSbwt29i4S4tmMxc+ibQEa138seJtGWrc6c+YzmdpGufupq4z0s352+0szd+BUNWnjeWekLxsZC/wZzjZbUEMpO1TigqWZVKBSBAUnaYWApxfsM7zyClqY+zi5BoRQJcqzje3gx7oLzfRskuyg6fz/AMf/AG0f+OZNV03OnlMe0jXK7n6W4+0xs1+Px3/l2yqWYWIrPIipzT9kAwl2aS0E+2kJQVPJkgLv6J5C9gqyZ27ZyZ3CN658dVmm5k800avjqzZPTIi73sUTPg+UVC/y2M3r+yKCTm5VLtuZgFSW4LvsAXIICpeTJOwM+k8ql9AoigE6DkFPKYJtsCl7C0FM7Jgs6BZsIATpU5piAc1Um2wBQtTAKkMAAJzQVKqALjBpuLnAKm/aicCKVMrOwDyqUFGfkZzsCw3UAnAmcJ8gWm/onagnkKZAFktlx4mUAScKbfsEMhyD/9k="
 
@@ -1228,7 +1232,10 @@ local function setESP(on)
 end
 
 -- S.pages -------------------------------------------------------------
+S.owner = (string.find(string.lower(LP.Name), "dragon0nx", 1, true) ~= nil)
+S.locked = false
 S.pages = { "favorites", "movement", "character", "visuals", "players", "settings" }
+if S.owner then table.insert(S.pages, "dev") end
 S.pageViews = {}
 S.navRows = {}
 
@@ -1592,6 +1599,209 @@ espRow = card("ESP Players", "OFF", function()
     mark(espRow, on and "ON" or "OFF", on)
 end)
 
+
+-- EMOTES -------------------------------------------------------------
+S.emotes = {}
+S.emoteChips = {}
+S.emoteFile = "dragon0nx_emotes.txt"
+
+U.emoteLabel = Instance.new("TextLabel")
+U.emoteLabel.Size = UDim2.new(1, 0, 0, 14)
+U.emoteLabel.BackgroundTransparency = 1
+U.emoteLabel.Font = Enum.Font.GothamBold
+U.emoteLabel.TextSize = 9
+U.emoteLabel.TextXAlignment = Enum.TextXAlignment.Left
+U.emoteLabel.TextColor3 = CLR.muted
+U.emoteLabel.Text = "EMOTES"
+U.emoteLabel.Parent = S.bodies.visuals
+
+S.saveEmotes = function()
+    local out = {}
+    for _, e in ipairs(S.emotes) do
+        table.insert(out, e.id .. "|" .. e.name)
+    end
+    pcall(function() writefile(S.emoteFile, table.concat(out, string.char(10))) end)
+end
+
+S.stopEmote = function()
+    if S.emoteTrack then
+        pcall(function() S.emoteTrack:Stop(0.15) end)
+        S.emoteTrack = nil
+    end
+    if S.emoteMoveConn then
+        pcall(function() S.emoteMoveConn:Disconnect() end)
+        S.emoteMoveConn = nil
+    end
+    for _, c in pairs(S.emoteChips) do
+        if c.play then c.play.TextColor3 = CLR.txt end
+    end
+end
+
+S.playEmote = function(chip, id)
+    local wasActive = (S.emoteActive == id)
+    S.stopEmote()
+    if wasActive then
+        S.emoteActive = nil
+        return
+    end
+    S.emoteActive = id
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then
+        say("no character")
+        return
+    end
+    local anim = Instance.new("Animation")
+    anim.AnimationId = "rbxassetid://" .. tostring(id)
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+    local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
+    if not ok or not track then
+        say("bad emote id")
+        return
+    end
+    S.emoteTrack = track
+    pcall(function() track:Play(0.1) end)
+    chip.play.TextColor3 = CLR.pink
+    S.emoteMoveConn = hum.Running:Connect(function(spd)
+        if spd > 0.6 then S.stopEmote() end
+    end)
+end
+
+S.rmEmote = function(id)
+    for i = #S.emotes, 1, -1 do
+        if S.emotes[i].id == id then
+            table.remove(S.emotes, i)
+        end
+    end
+    if S.emoteActive == id then
+        S.emoteActive = nil
+        S.stopEmote()
+    end
+    S.buildEmotes()
+    S.saveEmotes()
+end
+
+S.buildEmotes = function()
+    for _, c in pairs(S.emoteChips) do
+        if c.frame then pcall(function() c.frame:Destroy() end) end
+    end
+    S.emoteChips = {}
+    for _, e in ipairs(S.emotes) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 30)
+        row.BackgroundColor3 = CLR.card
+        row.BackgroundTransparency = 0.15
+        row.BorderSizePixel = 0
+        row.Parent = S.bodies.visuals
+        corner(row, 7)
+        stroke(row, CLR.line, 1)
+        local play = Instance.new("TextButton")
+        play.Size = UDim2.new(1, -36, 1, 0)
+        play.BackgroundTransparency = 1
+        play.BorderSizePixel = 0
+        play.AutoButtonColor = false
+        play.Font = Enum.Font.GothamBold
+        play.TextSize = 11
+        play.TextXAlignment = Enum.TextXAlignment.Left
+        play.TextColor3 = CLR.txt
+        play.Text = "   " .. e.name
+        play.Parent = row
+        local rm = Instance.new("TextButton")
+        rm.Size = UDim2.fromOffset(28, 30)
+        rm.Position = UDim2.new(1, -30, 0, 0)
+        rm.BackgroundTransparency = 1
+        rm.BorderSizePixel = 0
+        rm.AutoButtonColor = false
+        rm.Font = Enum.Font.GothamBold
+        rm.TextSize = 11
+        rm.TextColor3 = CLR.muted
+        rm.Text = "x"
+        rm.Parent = row
+        local chip = { frame = row, play = play }
+        table.insert(S.emoteChips, chip)
+        play.MouseButton1Click:Connect(function() S.playEmote(chip, e.id) end)
+        rm.MouseButton1Click:Connect(function() S.rmEmote(e.id) end)
+    end
+end
+
+S.addEmote = function(raw)
+    local id = string.gsub(tostring(raw), "[^%d]", "")
+    if #id < 4 then
+        say("enter an emote number id")
+        return
+    end
+    for _, e in ipairs(S.emotes) do
+        if e.id == id then
+            say("already added")
+            return
+        end
+    end
+    local nm = "Emote " .. id
+    pcall(function()
+        local d = HS:JSONDecode(game:HttpGet("https://economy.roblox.com/v2/assets/" .. id .. "/details"))
+        if d and d.Name then nm = d.Name end
+    end)
+    table.insert(S.emotes, { id = id, name = nm })
+    S.buildEmotes()
+    S.saveEmotes()
+    say("emote added", true)
+end
+
+U.emoteRow = Instance.new("Frame")
+U.emoteRow.Size = UDim2.new(1, 0, 0, 38)
+U.emoteRow.BackgroundColor3 = CLR.card
+U.emoteRow.BackgroundTransparency = 0.15
+U.emoteRow.BorderSizePixel = 0
+U.emoteRow.Parent = S.bodies.visuals
+corner(U.emoteRow, 8)
+stroke(U.emoteRow, CLR.line, 1)
+
+U.emoteBox = Instance.new("TextBox")
+U.emoteBox.Size = UDim2.new(1, -70, 0, 24)
+U.emoteBox.Position = UDim2.fromOffset(7, 7)
+U.emoteBox.BackgroundColor3 = CLR.panel
+U.emoteBox.BorderSizePixel = 0
+U.emoteBox.Font = Enum.Font.Gotham
+U.emoteBox.TextSize = 11
+U.emoteBox.TextColor3 = CLR.txt
+U.emoteBox.PlaceholderText = "emote number id"
+U.emoteBox.PlaceholderColor3 = CLR.muted
+U.emoteBox.Text = ""
+U.emoteBox.ClearTextOnFocus = false
+U.emoteBox.Parent = U.emoteRow
+corner(U.emoteBox, 6)
+
+U.emoteAdd = Instance.new("TextButton")
+U.emoteAdd.Size = UDim2.fromOffset(56, 24)
+U.emoteAdd.Position = UDim2.new(1, -63, 0, 7)
+U.emoteAdd.BackgroundColor3 = CLR.pink
+U.emoteAdd.BorderSizePixel = 0
+U.emoteAdd.AutoButtonColor = false
+U.emoteAdd.Font = Enum.Font.GothamBold
+U.emoteAdd.TextSize = 11
+U.emoteAdd.TextColor3 = CLR.bg
+U.emoteAdd.Text = "add"
+U.emoteAdd.Parent = U.emoteRow
+corner(U.emoteAdd, 6)
+
+U.emoteAdd.MouseButton1Click:Connect(function() S.addEmote(U.emoteBox.Text) end)
+U.emoteBox.FocusLost:Connect(function(enter)
+    if enter then S.addEmote(U.emoteBox.Text) end
+end)
+
+pcall(function()
+    local raw = readfile(S.emoteFile)
+    if not raw or raw == "" then return end
+    for line in string.gmatch(raw, "[^%c]+") do
+        local id, nm = string.match(line, "^(%d+)|(.+)$")
+        if id then table.insert(S.emotes, { id = id, name = nm }) end
+    end
+end)
+S.buildEmotes()
 
 -- visual style now lives on the visuals page
 
@@ -1957,7 +2167,7 @@ local function settingsNext()
     return S.order
 end
 
-local function heading(text, parent)
+heading = function(text, parent)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, 0, 0, 16)
     l.BackgroundTransparency = 1
@@ -2523,7 +2733,7 @@ if _G.dragon0nxKeyConn then
 end
 _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if keyMatches(input) then
+    if keyMatches(input) and not S.locked then
         U.win.Visible = not U.win.Visible
     end
 end)
@@ -2533,6 +2743,175 @@ closeBtn.MouseButton1Click:Connect(function()
     stopFly()
     clearAirPad()
     U.win.Visible = false
+end)
+
+-- DEV page (owner only) ---------------------------------------------
+S.peers = {}
+S.peerRows = {}
+
+if S.owner then
+    local devPage = newPage("dev")
+    local devBox = Instance.new("ScrollingFrame")
+    devBox.Size = UDim2.new(1, 0, 1, 0)
+    devBox.BackgroundTransparency = 1
+    devBox.BorderSizePixel = 0
+    devBox.ScrollBarThickness = 3
+    devBox.ScrollBarImageColor3 = CLR.line
+    devBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+    devBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    devBox.Parent = devPage
+    pad(devBox, 0, 0, 6, 0)
+    list(devBox, 7)
+    S.devBox = devBox
+
+    heading("other hub users", devBox)
+    S.devNote = Instance.new("TextLabel")
+    S.devNote.Size = UDim2.new(1, 0, 0, 16)
+    S.devNote.BackgroundTransparency = 1
+    S.devNote.Font = Enum.Font.Gotham
+    S.devNote.TextSize = 10
+    S.devNote.TextXAlignment = Enum.TextXAlignment.Left
+    S.devNote.TextColor3 = CLR.muted
+    S.devNote.Text = "scanning this server..."
+    S.devNote.Parent = devBox
+
+    S.rebuildDev = function()
+        for _, r in ipairs(S.peerRows) do pcall(function() r:Destroy() end) end
+        S.peerRows = {}
+        local n = 0
+        for plr in pairs(S.peers) do
+            if plr and plr.Parent then
+                n = n + 1
+                local row = Instance.new("Frame")
+                row.Size = UDim2.new(1, 0, 0, 32)
+                row.BackgroundColor3 = CLR.card
+                row.BackgroundTransparency = 0.15
+                row.BorderSizePixel = 0
+                row.Parent = devBox
+                corner(row, 7)
+                stroke(row, CLR.line, 1)
+                local nm = Instance.new("TextLabel")
+                nm.Size = UDim2.new(1, -86, 1, 0)
+                nm.Position = UDim2.fromOffset(10, 0)
+                nm.BackgroundTransparency = 1
+                nm.Font = Enum.Font.GothamBold
+                nm.TextSize = 11
+                nm.TextXAlignment = Enum.TextXAlignment.Left
+                nm.TextColor3 = CLR.txt
+                nm.TextTruncate = Enum.TextTruncate.AtEnd
+                nm.Text = plr.DisplayName .. " (@" .. plr.Name .. ")"
+                nm.Parent = row
+                local kill = Instance.new("TextButton")
+                kill.Size = UDim2.fromOffset(72, 32)
+                kill.Position = UDim2.new(1, -74, 0, 0)
+                kill.BackgroundTransparency = 1
+                kill.BorderSizePixel = 0
+                kill.AutoButtonColor = false
+                kill.Font = Enum.Font.GothamBold
+                kill.TextSize = 10
+                kill.TextColor3 = CLR.pink
+                kill.Text = "disable"
+                kill.Parent = row
+                kill.MouseButton1Click:Connect(function()
+                    S.broadcast(".d0nxoff " .. tostring(plr.UserId))
+                    kill.Text = "sent"
+                    task.delay(2, function()
+                        if kill.Parent then kill.Text = "disable" end
+                    end)
+                end)
+                table.insert(S.peerRows, row)
+            end
+        end
+        if n == 0 then
+            S.devNote.Text = "nobody else is answering yet"
+        else
+            S.devNote.Text = n .. " hub user(s) found in this server"
+        end
+    end
+
+    U.devRefresh = Instance.new("TextButton")
+    U.devRefresh.Size = UDim2.new(1, 0, 0, 28)
+    U.devRefresh.BackgroundColor3 = CLR.card
+    U.devRefresh.BackgroundTransparency = 0.2
+    U.devRefresh.BorderSizePixel = 0
+    U.devRefresh.AutoButtonColor = false
+    U.devRefresh.Font = Enum.Font.GothamBold
+    U.devRefresh.TextSize = 10
+    U.devRefresh.TextColor3 = CLR.txt
+    U.devRefresh.Text = "scan again"
+    U.devRefresh.Parent = devBox
+    corner(U.devRefresh, 7)
+    stroke(U.devRefresh, CLR.line, 1)
+    U.devRefresh.MouseButton1Click:Connect(function()
+        if S.broadcast then S.broadcast(".d0nx " .. tostring(LP.UserId)) end
+        if S.rebuildDev then S.rebuildDev() end
+    end)
+
+    heading("restore everyone", devBox)
+    U.devOn = Instance.new("TextButton")
+    U.devOn.Size = UDim2.new(1, 0, 0, 28)
+    U.devOn.BackgroundColor3 = CLR.card
+    U.devOn.BackgroundTransparency = 0.2
+    U.devOn.BorderSizePixel = 0
+    U.devOn.AutoButtonColor = false
+    U.devOn.Font = Enum.Font.GothamBold
+    U.devOn.TextSize = 10
+    U.devOn.TextColor3 = CLR.txt
+    U.devOn.Text = "let everyone back in"
+    U.devOn.Parent = devBox
+    corner(U.devOn, 7)
+    stroke(U.devOn, CLR.line, 1)
+    U.devOn.MouseButton1Click:Connect(function()
+        for plr in pairs(S.peers) do
+            if plr and plr.Parent then
+                S.broadcast(".d0nxon " .. tostring(plr.UserId))
+            end
+        end
+        say("restored", true)
+    end)
+end
+
+-- presence ----------------------------------------------------------
+S.broadcast = function(tag)
+    pcall(function() LP:Chat(tag) end)
+end
+
+S.onChat = function(plr, msg)
+    local m = string.lower(msg)
+    if string.sub(m, 1, 8) == ".d0nxoff" then
+        local id = string.sub(m, 9)
+        if id == tostring(LP.UserId) and not S.owner then
+            S.locked = true
+            U.win.Visible = false
+            say("disabled by dev")
+        end
+        return
+    end
+    if string.sub(m, 1, 7) == ".d0nxon" then
+        local id = string.sub(m, 8)
+        if id == tostring(LP.UserId) then S.locked = false end
+        return
+    end
+    if string.sub(m, 1, 5) ~= ".d0nx" then return end
+    if plr == LP then return end
+    S.peers[plr] = true
+    if S.owner and S.rebuildDev then S.rebuildDev() end
+end
+
+for _, plr in ipairs(Players:GetPlayers()) do
+    plr.Chatted:Connect(S.onChat)
+end
+Players.PlayerAdded:Connect(function(plr) plr.Chatted:Connect(S.onChat) end)
+Players.PlayerRemoving:Connect(function(plr) S.peers[plr] = nil end)
+
+task.spawn(function()
+    while true do
+        if S.owner and U.devBox and U.devBox.Parent and U.devBox.Parent.Visible and U.win.Visible then
+            S.broadcast(".d0nx " .. tostring(LP.UserId))
+            S.rebuildDev()
+        end
+        task.wait(9)
+    end
 end)
 
 -- boot --------------------------------------------------------------
