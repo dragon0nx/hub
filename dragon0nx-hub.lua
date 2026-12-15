@@ -878,19 +878,21 @@ end
 -- invisible ---------------------------------------------------------
 B.INV_DEPTH = 12
 B.PhysicsService = game:GetService("PhysicsService")
+B.ContentProvider = game:GetService("ContentProvider")
 local BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
 B.groupsReady = false
 B.invisActive = false
 B.invisBound = false
 B.invisBaseY = nil
+B.invisHoldY = nil
+B.physConn = nil
 B.spyTarget = nil
 local ghost, ghostRoot, ghostPad = nil, nil, nil
-local bodyHold = nil
 local spinAngle, flipAngle = 0, 0
 
 local function ensureGroups()
     if B.groupsReady then return true end
-    B.groupsReady = pcall(function()
+    local ok = pcall(function()
         local have = {}
         for _, name in ipairs(B.PhysicsService:GetCollisionGroups()) do have[name] = true end
         if not have[BODY_GROUP] then B.PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
@@ -899,29 +901,56 @@ local function ensureGroups()
         B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, PAD_GROUP, true)
         B.PhysicsService:CollisionGroupSetCollidable(PAD_GROUP, "Default", false)
     end)
-    return B.groupsReady
+    B.groupsReady = ok
+    return ok
 end
 
+-- on = back to normal, off = sunk and solid only against the pad
 local function invisCollide(on)
     local c = LP.Character
     if not c then return end
+    local root = c:FindFirstChild("HumanoidRootPart")
     for _, part in ipairs(c:GetDescendants()) do
         if part:IsA("BasePart") then
-            part.CanCollide = true
-            part.CanQuery = on
-            part.CollisionGroup = on and "Default" or BODY_GROUP
+            part.CanQuery = true
+            part.CanTouch = true
+            if on then
+                part.CanCollide = true
+                part.CollisionGroup = "Default"
+            else
+                part.CanQuery = false
+                part.CollisionGroup = B.groupsReady and BODY_GROUP or "Default"
+                part.CanCollide = (part == root) and B.groupsReady
+            end
         end
     end
 end
 
 local function killGhost()
-    if ghost then ghost:Destroy() end
-    if ghostPad then ghostPad:Destroy() end
-    if bodyHold then
-        pcall(function() bodyHold:Destroy() end)
-        bodyHold = nil
-    end
+    if ghost then pcall(function() ghost:Destroy() end) end
+    if ghostPad then pcall(function() ghostPad:Destroy() end) end
     ghost, ghostRoot, ghostPad = nil, nil, nil
+end
+
+local function makePad(x, y, z)
+    if ghostPad and ghostPad.Parent then
+        ghostPad.CFrame = CFrame.new(x, y, z)
+        return ghostPad
+    end
+    local pad = Instance.new("Part")
+    pad.Name = "dnxPad"
+    pad.Size = Vector3.new(600, 2, 600)
+    pad.Anchored = true
+    pad.CanCollide = true
+    pad.CanQuery = false
+    pad.CanTouch = false
+    pad.CastShadow = false
+    pad.Transparency = 1
+    if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
+    pad.CFrame = CFrame.new(x, y, z)
+    pad.Parent = workspace
+    ghostPad = pad
+    return pad
 end
 
 local function makeGhost()
@@ -931,34 +960,20 @@ local function makeGhost()
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
 
-    local pad = Instance.new("Part")
-    pad.Name = "dnxPad"
-    pad.Size = Vector3.new(60, 1, 60)
-    pad.Anchored = true
-    pad.CanCollide = true
-    pad.CanQuery = false
-    pad.CanTouch = false
-    pad.Transparency = 1
-    if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
-    pad.CFrame = CFrame.new(root.Position - Vector3.new(0, 3.1, 0))
-    pad.Parent = workspace
-    ghostPad = pad
-
     local g = c:Clone()
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
-        if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator") then
-            table.insert(strip, d)
-        elseif d:IsA("BodyPosition") or d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyAngularVelocity") then
+        if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
+            or d:IsA("BodyPosition") or d:IsA("BodyVelocity") or d:IsA("BodyGyro")
+            or d:IsA("BodyAngularVelocity") or d:IsA("AlignPosition") or d:IsA("AlignOrientation") then
             table.insert(strip, d)
         end
     end
     for _, d in ipairs(strip) do d:Destroy() end
+
     local gRoot = g:FindFirstChild("HumanoidRootPart")
-    if not gRoot then
-        g:Destroy()
-        return
-    end
+    if not gRoot then g:Destroy() return end
+
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("BasePart") then
             d.Anchored = true
@@ -966,8 +981,11 @@ local function makeGhost()
             d.CanQuery = false
             d.CanTouch = false
             d.Massless = true
+            d.Transparency = 0
         elseif d:IsA("Decal") then
             d.Transparency = 0
+        elseif d:IsA("BillboardGui") or d:IsA("TextLabel") then
+            pcall(function() d.Enabled = false end)
         end
     end
     gRoot.Transparency = 1
@@ -977,61 +995,59 @@ local function makeGhost()
     g.Parent = workspace
 end
 
-local function invisStep(dt)
+-- runs AFTER physics, so nothing gets a chance to push the body back up
+local function invisStep()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
-    if not root then return end
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+
     local base = B.invisBaseY
+    local holdY = B.invisHoldY
+    if base == nil or holdY == nil then return end
+
     local px, pz = root.Position.X, root.Position.Z
     if B.spyTarget then
         local tc = B.spyTarget.Character
         local tr = tc and tc:FindFirstChild("HumanoidRootPart")
         if tr then
-            px, pz, base = tr.Position.X, tr.Position.Z, tr.Position.Y
+            px, pz = tr.Position.X, tr.Position.Z
+            holdY = tr.Position.Y - B.INV_DEPTH
+            B.invisHoldY = holdY
         end
     end
-    if not base then return end
-    local holdY = base - B.INV_DEPTH
 
-    if not bodyHold or not bodyHold.Parent then
-        local h = Instance.new("BodyPosition")
-        h.Name = "dnxHold"
-        h.MaxForce = Vector3.new(0, 1e6, 0)
-        h.Position = Vector3.new(px, holdY, pz)
-        h.Parent = root
-        bodyHold = h
+    local floorY = holdY - (hum.HipHeight or 2) - 1.5
+    makePad(px, floorY, pz)
+
+    local rot = root.CFrame - root.CFrame.Position
+    root.CFrame = CFrame.new(px, holdY, pz) * rot
+    root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+
+    if not B.groupsReady then
+        local st = hum:GetState()
+        if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown then
+            hum:ChangeState(Enum.HumanoidStateType.Running)
+        end
     end
-    bodyHold.Position = Vector3.new(px, holdY, pz)
-
-    local hum = c:FindFirstChildOfClass("Humanoid")
-    if hum then hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0) end
-
-    if not ghostPad or not ghostPad.Parent then
-        local pad = Instance.new("Part")
-        pad.Name = "dnxPad"
-        pad.Size = Vector3.new(60, 1, 60)
-        pad.Anchored = true
-        pad.CanCollide = true
-        pad.CanQuery = false
-        pad.CanTouch = false
-        pad.Transparency = 1
-        if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
-        pad.Parent = workspace
-        ghostPad = pad
-    end
-    ghostPad.CFrame = CFrame.new(px, holdY - 3.1, pz)
 
     if not ghost or not ghost.Parent then makeGhost() end
     if ghost and ghostRoot then
-        spinAngle = spinAngle + dt * 3.0
-        flipAngle = flipAngle + dt * 4.2
-        ghost:PivotTo(CFrame.new(px, base, pz) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
+        spinAngle = spinAngle + 0.033 * 3.0
+        flipAngle = flipAngle + 0.033 * 4.2
+        local showY = B.spyTarget and holdY or base
+        ghost:PivotTo(CFrame.new(px, showY, pz) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
     end
 end
 
 local function sinkEnd()
+    if B.physConn then
+        pcall(function() B.physConn:Disconnect() end)
+        B.physConn = nil
+    end
     if B.invisBound then
-        RunService:UnbindFromRenderStep("dnxInvis")
+        pcall(function() RunService:UnbindFromRenderStep("dnxInvis") end)
         B.invisBound = false
     end
     killGhost()
@@ -1044,10 +1060,11 @@ local function sinkEnd()
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
         local rot = root.CFrame - root.CFrame.Position
-        root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * rot
+        pcall(function() root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * rot end)
     end
     invisCollide(true)
     B.invisBaseY = nil
+    B.invisHoldY = nil
 end
 
 local function setInvisible(on)
@@ -1059,26 +1076,31 @@ local function setInvisible(on)
     end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
-    if not root then
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then
         B.invisActive = false
         say("no character")
         return
     end
     B.invisBaseY = root.Position.Y
+    B.invisHoldY = root.Position.Y - B.INV_DEPTH
     ensureGroups()
     invisCollide(false)
+    -- floor is placed at the absolute depth first
+    makePad(root.Position.X, B.invisHoldY - (hum.HipHeight or 2) - 1.5, root.Position.Z)
+    local rot = root.CFrame - root.CFrame.Position
+    root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
-    local hum = c:FindFirstChildOfClass("Humanoid")
-    if hum then
-        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-        hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
-    end
+    hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+
     makeGhost()
     spinAngle, flipAngle = 0, 0
-    RunService:BindToRenderStep("dnxInvis", Enum.RenderPriority.Camera.Value - 1, invisStep)
+    B.physConn = RunService.Heartbeat:Connect(invisStep)
     B.invisBound = true
     if invisRow then mark(invisRow, "ON", true) end
 end
+
 
 -- spy --------------------------------------------------------------
 local function stopSpy(reveal)
@@ -1678,6 +1700,10 @@ S.saveEmotes = function()
 end
 
 S.stopEmote = function()
+    if S.emoteAnim then
+        pcall(function() S.emoteAnim:Destroy() end)
+        S.emoteAnim = nil
+    end
     if S.emoteTrack then
         pcall(function() S.emoteTrack:Stop(0.15) end)
         S.emoteTrack = nil
@@ -1705,20 +1731,36 @@ S.playEmote = function(chip, id)
         say("no character")
         return
     end
-    local anim = Instance.new("Animation")
-    anim.AnimationId = "rbxassetid://" .. tostring(id)
     local animator = hum:FindFirstChildOfClass("Animator")
     if not animator then
         animator = Instance.new("Animator")
         animator.Parent = hum
     end
+    local anim = Instance.new("Animation")
+    anim.AnimationId = "rbxassetid://" .. tostring(id)
+    anim.Parent = animator
+    pcall(function() B.ContentProvider:PreloadAsync({ anim }) end)
     local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
     if not ok or not track then
-        say("bad emote id")
+        say("emote " .. tostring(id) .. " will not load")
+        S.emoteActive = nil
         return
     end
+    track.Priority = Enum.AnimationPriority.Action4
+    track.Looped = false
     S.emoteTrack = track
-    pcall(function() track:Play(0.1) end)
+    S.emoteAnim = anim
+    local played = pcall(function() track:Play(0.1) end)
+    if not played then
+        say("emote " .. tostring(id) .. " refused")
+        S.emoteActive = nil
+        return
+    end
+    task.delay(0.4, function()
+        if S.emoteTrack == track and not track.IsPlaying then
+            say("emote " .. tostring(id) .. " played nothing")
+        end
+    end)
     chip.play.TextColor3 = CLR.pink
     S.emoteMoveConn = hum.Running:Connect(function(spd)
         if spd > 0.6 then S.stopEmote() end
