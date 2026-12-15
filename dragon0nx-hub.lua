@@ -71,6 +71,9 @@ B.ARROW = "  >  "
 B.PAD = Instance.new("UIPadding")
 B.WARNED = false
 S.hoverCards = {}
+S.tints = {}
+S.friends = {}
+S.friendName = {}
 
 local function warn300()
     if B.WARNED then return end
@@ -121,6 +124,127 @@ local function pad(obj, l, t, r, b)
     p.PaddingBottom = UDim.new(0, b or 0)
     p.Parent = obj
     return p
+end
+
+-- sha256 (only used to spot friends in the public server list: the
+-- servers endpoint hands back sha256 hashes of player ids) -------------
+local function sha256hex(msg)
+    local M = 4294967295
+    local K = {
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    }
+    local H = {
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    }
+    local data = {}
+    for i = 1, #msg do data[i] = string.byte(msg, i) end
+    local bits = #msg * 8
+    table.insert(data, 0x80)
+    while #data % 64 ~= 56 do table.insert(data, 0) end
+    for i = 7, 0, -1 do
+        table.insert(data, math.floor(bits / 2 ^ (i * 8)) % 256)
+    end
+
+    local function rr(x, n)
+        return bit32.bor(bit32.rshift(x, n), bit32.lshift(x, 32 - n))
+    end
+
+    for off = 0, #data - 1, 64 do
+        local w = {}
+        for i = 0, 15 do
+            local j = off + i * 4 + 1
+            w[i] = bit32.bor(
+                bit32.lshift(data[j] or 0, 24),
+                bit32.lshift(data[j + 1] or 0, 16),
+                bit32.lshift(data[j + 2] or 0, 8),
+                data[j + 3] or 0
+            )
+        end
+        for i = 16, 63 do
+            local x = w[i - 15]
+            local y = w[i - 2]
+            local s0 = bit32.bxor(rr(x, 7), rr(x, 18), bit32.rshift(x, 3))
+            local s1 = bit32.bxor(rr(y, 17), rr(y, 19), bit32.rshift(y, 10))
+            w[i] = bit32.band(w[i - 16] + s0 + w[i - 7] + s1, M)
+        end
+        local a, b, c, d, e, f, g, h = H[1], H[2], H[3], H[4], H[5], H[6], H[7], H[8]
+        for i = 0, 63 do
+            local s1 = bit32.bxor(rr(e, 6), rr(e, 11), rr(e, 25))
+            local ch = bit32.bxor(bit32.band(e, f), bit32.band(bit32.bnot(e), g))
+            local t1 = bit32.band(h + s1 + ch + K[i + 1] + w[i], M)
+            local s0 = bit32.bxor(rr(a, 2), rr(a, 13), rr(a, 22))
+            local mj = bit32.bxor(bit32.band(a, b), bit32.band(a, c), bit32.band(b, c))
+            local t2 = bit32.band(s0 + mj, M)
+            h = g
+            g = f
+            f = e
+            e = bit32.band(d + t1, M)
+            d = c
+            c = b
+            b = a
+            a = bit32.band(t1 + t2, M)
+        end
+        H[1] = bit32.band(H[1] + a, M)
+        H[2] = bit32.band(H[2] + b, M)
+        H[3] = bit32.band(H[3] + c, M)
+        H[4] = bit32.band(H[4] + d, M)
+        H[5] = bit32.band(H[5] + e, M)
+        H[6] = bit32.band(H[6] + f, M)
+        H[7] = bit32.band(H[7] + g, M)
+        H[8] = bit32.band(H[8] + h, M)
+    end
+
+    local out = {}
+    for i = 1, 8 do out[i] = string.format("%08x", H[i]) end
+    return table.concat(out)
+end
+
+S.hashCache = {}
+local function hashOf(id)
+    local h = S.hashCache[id]
+    if not h then
+        h = sha256hex(tostring(id))
+        S.hashCache[id] = h
+    end
+    return h
+end
+
+-- two-button switch row, used by the players tab and the server list ---
+local function tabBtn(parent, text)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 0, 1, 0)
+    b.AutomaticSize = Enum.AutomaticSize.X
+    b.BackgroundColor3 = CLR.card
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 10
+    b.TextColor3 = CLR.muted
+    b.Text = text
+    b.Parent = parent
+    corner(b, 7)
+    pad(b, 10, 0, 10, 0)
+    return b
+end
+
+local function paintTabs(tbl, current)
+    for k, btn in pairs(tbl) do
+        if k == current then
+            btn.BackgroundColor3 = CLR.pinkDim
+            btn.TextColor3 = CLR.pink
+        else
+            btn.BackgroundColor3 = CLR.card
+            btn.TextColor3 = CLR.muted
+        end
+    end
 end
 
 -- root ---------------------------------------------------------------
@@ -293,7 +417,7 @@ B.logo.BorderSizePixel = 0
 B.logo.Parent = U.header
 B.logo.ZIndex = 5
 corner(B.logo, 7)
-stroke(B.logo, CLR.pink, 1)
+B.logoStroke = stroke(B.logo, CLR.pink, 1)
 
 B.logoText = Instance.new("TextLabel")
 B.logoText.Size = UDim2.new(1, 0, 1, 0)
@@ -846,6 +970,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode, 
         star.TextColor3 = B.favorites[key] and CLR.pink or CLR.txt
         star.TextTransparency = B.favorites[key] and 0 or 0.35
     end
+    S.tints[star] = paintStar
     paintStar()
     if favMode then
         S.mirrors[key] = S.mirrors[key] or {}
@@ -866,6 +991,7 @@ local function mark(row, text, on)
     if lbl then
         lbl.Text = text
         lbl.TextColor3 = on and CLR.pink or CLR.muted
+        S.tints[lbl] = function() lbl.TextColor3 = on and CLR.pink or CLR.muted end
     end
     local list = S.mirrors[string.lower(row.Name)]
     if list then
@@ -874,6 +1000,7 @@ local function mark(row, text, on)
             if ml then
                 ml.Text = text
                 ml.TextColor3 = on and CLR.pink or CLR.muted
+                S.tints[ml] = function() ml.TextColor3 = on and CLR.pink or CLR.muted end
             end
         end
     end
@@ -2961,7 +3088,8 @@ U.playersPage = newPage("players")
 
 B.pScroll = Instance.new("ScrollingFrame")
 B.pScroll.Name = "PList"
-B.pScroll.Size = UDim2.new(1, 0, 1, -6)
+B.pScroll.Size = UDim2.new(1, 0, 1, -38)
+B.pScroll.Position = UDim2.fromOffset(0, 32)
 B.pScroll.BackgroundTransparency = 1
 B.pScroll.BorderSizePixel = 0
 B.pScroll.ScrollBarThickness = 3
@@ -2973,6 +3101,61 @@ B.pScroll.Parent = U.playersPage
 pad(B.pScroll, 0, 0, 6, 0)
 
 B.pList = list(B.pScroll, 6)
+
+B.pBar = Instance.new("Frame")
+B.pBar.Name = "PTabs"
+B.pBar.Size = UDim2.new(1, 0, 0, 26)
+B.pBar.BackgroundTransparency = 1
+B.pBar.Parent = U.playersPage
+list(B.pBar, 6, true)
+
+S.pTab = "server"
+S.friendBusy = false
+B.pSwitch = {}
+local selectPTab
+
+local function loadFriends(cb)
+    if S.friendBusy then return end
+    S.friendBusy = true
+    task.spawn(function()
+        local set = {}
+        pcall(function()
+            local pages = LP:GetFriendsAsync()
+            while true do
+                for _, f in ipairs(pages:GetCurrentPage()) do
+                    set[f.Id] = f.Username
+                end
+                if pages.IsFinished then break end
+                pages:AdvanceToNextPageAsync()
+            end
+        end)
+        S.friends = set
+        S.friendHash = {}
+        for id, nm in pairs(set) do S.friendHash[hashOf(id)] = nm end
+        S.friendBusy = false
+        if cb then cb() end
+    end)
+end
+
+local function friendIn(srv)
+    local toks = srv.playerTokens
+    if not toks or not S.friendHash then return nil end
+    for _, tk in ipairs(toks) do
+        local nm = S.friendHash[tk]
+        if nm then return nm end
+    end
+    return nil
+end
+
+for _, def in ipairs({ { "server", "server" }, { "friends", "friends" } }) do
+    local btn = tabBtn(B.pBar, def[2])
+    B.pSwitch[def[1]] = btn
+    S.tints[btn] = function() paintTabs(B.pSwitch, S.pTab) end
+    btn.MouseButton1Click:Connect(function()
+        if selectPTab then selectPTab(def[1]) end
+    end)
+end
+paintTabs(B.pSwitch, S.pTab)
 
 local profPanel, profName, profAvatar, profStats, profCounts
 local profTarget
@@ -3200,7 +3383,7 @@ end
 
 local buildPlayers
 
-local function playerRow(p)
+local function playerRow(p, isFriend)
     local row = Instance.new("Frame")
     row.Name = "PRow"
     row.Size = UDim2.new(1, 0, 0, 36)
@@ -3218,8 +3401,8 @@ local function playerRow(p)
     lbl.Font = Enum.Font.Gotham
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.TextColor3 = p == LP and CLR.pink or CLR.txt
-    lbl.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
+    lbl.TextColor3 = isFriend and CLR.green or (p == LP and CLR.pink or CLR.txt)
+    lbl.Text = (isFriend and "★  " or "") .. p.DisplayName .. "  (@" .. p.Name .. ")"
     lbl.ZIndex = 2
     lbl.Parent = row
 
@@ -3273,14 +3456,47 @@ end
 
 buildPlayers = function()
     for _, child in ipairs(B.pScroll:GetChildren()) do
-        if child.Name == "PRow" then child:Destroy() end
+        if child.Name == "PRow" or child.Name == "PHint" then child:Destroy() end
     end
     local n = 0
-    for _, p in ipairs(Players:GetPlayers()) do
-        n = n + 1
-        local r = playerRow(p)
-        r.LayoutOrder = n
+    if S.pTab == "friends" then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and S.friends[p.UserId] then
+                n = n + 1
+                local r = playerRow(p, true)
+                r.LayoutOrder = n
+            end
+        end
+        if n == 0 then
+            local hint = Instance.new("TextLabel")
+            hint.Name = "PHint"
+            hint.Size = UDim2.new(1, 0, 0, 30)
+            hint.BackgroundTransparency = 1
+            hint.Font = Enum.Font.Gotham
+            hint.TextSize = 11
+            hint.TextXAlignment = Enum.TextXAlignment.Left
+            hint.TextColor3 = CLR.muted
+            hint.Text = S.friendBusy and "checking your friends..." or "none of your friends are in this server"
+            hint.Parent = B.pScroll
+        end
+    else
+        for _, p in ipairs(Players:GetPlayers()) do
+            n = n + 1
+            local r = playerRow(p)
+            r.LayoutOrder = n
+        end
     end
+end
+
+selectPTab = function(mode)
+    S.pTab = mode
+    paintTabs(B.pSwitch, mode)
+    if mode == "friends" and not next(S.friends) then
+        buildPlayers()
+        loadFriends(buildPlayers)
+        return
+    end
+    buildPlayers()
 end
 
 Players.PlayerAdded:Connect(function() task.wait(0.5) buildPlayers() end)
@@ -3610,6 +3826,10 @@ applyTheme = function(idx)
     B.winStroke.Color = CLR.line
     B.keyPill.BackgroundColor3 = CLR.card
     B.dot.BackgroundColor3 = CLR.green
+    if B.logoStroke then B.logoStroke.Color = CLR.pink end
+    for ob, fn in pairs(S.tints) do
+        if ob.Parent then fn() else S.tints[ob] = nil end
+    end
     if styleRow then mark(styleRow, a[1], true) end
 end
 
@@ -3663,6 +3883,26 @@ U.keyBox.InputBegan:Connect(function(input)
 end)
 
 heading("server")
+
+U.srvBar = Instance.new("Frame")
+U.srvBar.Size = UDim2.new(1, 0, 0, 26)
+U.srvBar.BackgroundTransparency = 1
+U.srvBar.Parent = B.settingsBox
+list(U.srvBar, 6, true)
+
+S.srvTab = "all"
+B.srvSwitch = {}
+for _, def in ipairs({ { "all", "all servers" }, { "friends", "friends' servers" } }) do
+    local btn = tabBtn(U.srvBar, def[2])
+    B.srvSwitch[def[1]] = btn
+    S.tints[btn] = function() paintTabs(B.srvSwitch, S.srvTab) end
+    btn.MouseButton1Click:Connect(function()
+        S.srvTab = def[1]
+        paintTabs(B.srvSwitch, def[1])
+        if B.refreshServers then B.refreshServers() end
+    end)
+end
+paintTabs(B.srvSwitch, S.srvTab)
 
 U.serverHead = Instance.new("TextLabel")
 U.serverHead.Size = UDim2.new(1, 0, 0, 20)
@@ -3769,7 +4009,7 @@ local function renderServers()
         local srv = B.serverAll[i]
         local id = srv.id
         local short = string.sub(id, 1, 8)
-        serverRow("server " .. short, (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
+        serverRow(srv.who and ("friend: " .. srv.who) or ("server " .. short), (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
             say("joining " .. short, true)
             pcall(function() B.TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
         end)
@@ -3807,6 +4047,19 @@ local function refreshServers()
     U.serverHead.Text = "current server " .. tag .. "  -  loading list..."
 
     task.spawn(function()
+        if S.srvTab == "friends" then
+            if not S.friendHash then
+                U.serverHead.Text = "checking your friends..."
+                loadFriends()
+            end
+            local guard = 0
+            while S.friendBusy and guard < 80 do
+                guard = guard + 1
+                task.wait(0.5)
+            end
+            pageTag = tag
+            U.serverHead.Text = "current server " .. tag .. "  -  scanning servers..."
+        end
         local ok, raw = pcall(function()
             return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100")
         end)
@@ -3819,21 +4072,33 @@ local function refreshServers()
             U.serverHead.Text = "server list unavailable - press refresh"
             return
         end
+        local wantFriends = S.srvTab == "friends"
         for _, srv in ipairs(data.data) do
             if srv.id ~= game.JobId then
-                table.insert(B.serverAll, srv)
+                if wantFriends then
+                    local who = friendIn(srv)
+                    if who then
+                        srv.who = who
+                        table.insert(B.serverAll, srv)
+                    end
+                else
+                    table.insert(B.serverAll, srv)
+                end
             end
         end
         if #B.serverAll == 0 then
             clearServerBox()
             local here = #Players:GetPlayers()
             serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function() end)
-            U.serverHead.Text = "no other servers found for this place"
+            U.serverHead.Text = (S.srvTab == "friends")
+                and "no friends in other servers right now"
+                or "no other servers found for this place"
             return
         end
         renderServers()
     end)
 end
+B.refreshServers = refreshServers
 U.serverRefresh.MouseButton1Click:Connect(refreshServers)
 
 heading("window")
