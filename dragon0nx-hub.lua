@@ -14,6 +14,10 @@ end
 if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
+if _G.dragon0nxFlingConn then
+    pcall(function() _G.dragon0nxFlingConn:Disconnect() end)
+    _G.dragon0nxFlingConn = nil
+end
 if _G.dragon0nxHexThread then
     pcall(function() task.cancel(_G.dragon0nxHexThread) end)
 end
@@ -1200,11 +1204,84 @@ LP.CharacterAdded:Connect(function(c)
     task.wait(0.4)
     applyAll()
     if B.invisActive then setInvisible(true) end
+    if B.flingOn then hookFling() end
     if S.flying then
         stopFly()
         startFly()
     end
 end)
+
+-- fling -------------------------------------------------------------
+B.flingCd = {}
+
+local function flingTarget(char)
+    if not B.flingOn then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local tRoot = char and char:FindFirstChild("HumanoidRootPart")
+    if not root or not tRoot then return end
+    local now = os.clock()
+    if B.flingCd[char] and now - B.flingCd[char] < 0.6 then return end
+    B.flingCd[char] = now
+
+    local dir = tRoot.Position - root.Position
+    if dir.Magnitude < 0.2 then dir = Vector3.new(0, 0, 1) end
+    dir = dir.Unit
+
+    -- huge velocity on the target: this is what actually throws them
+    tRoot.AssemblyLinearVelocity = dir * 4200 + Vector3.new(0, 2600, 0)
+    pcall(function()
+        tRoot.AssemblyAngularVelocity = Vector3.new(
+            math.random(-900, 900), math.random(-900, 900), math.random(-900, 900))
+    end)
+
+    -- a short-lived constraint holds the throw instead of letting it decay at once
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bv.Velocity = dir * 2600 + Vector3.new(0, 1500, 0)
+    bv.Parent = tRoot
+    game:GetService("Debris"):AddItem(bv, 0.3)
+
+    -- spike our own velocity for a frame so the server registers the transfer
+    local saved = root.AssemblyLinearVelocity
+    root.AssemblyLinearVelocity = saved * 400 + Vector3.new(0, 900, 0)
+    task.delay(0.07, function()
+        if root.Parent then pcall(function() root.AssemblyLinearVelocity = saved end) end
+    end)
+
+    say("flung " .. char.Name, true)
+end
+
+local function hookFling()
+    if _G.dragon0nxFlingConn then
+        pcall(function() _G.dragon0nxFlingConn:Disconnect() end)
+        _G.dragon0nxFlingConn = nil
+    end
+    local c = LP.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if not h then return end
+    _G.dragon0nxFlingConn = h.Touched:Connect(function(hit)
+        if not B.flingOn then return end
+        local other = hit.Parent
+        if not other or other == c then return end
+        if not Players:GetPlayerFromCharacter(other) then return end
+        if other:FindFirstChildOfClass("Humanoid") then
+            flingTarget(other)
+        end
+    end)
+end
+
+local function setFling(on)
+    B.flingOn = on
+    if on then
+        hookFling()
+    else
+        if _G.dragon0nxFlingConn then
+            pcall(function() _G.dragon0nxFlingConn:Disconnect() end)
+            _G.dragon0nxFlingConn = nil
+        end
+    end
+end
 
 -- teleport ----------------------------------------------------------
 local function teleportTo(target)
@@ -1496,7 +1573,7 @@ end
 
 local nocRow, ctRow, airRow
 local flySpeedRow, speedRow
-local invisRow, ragRow, brightRow, espRow, styleRow, roundRow
+local invisRow, ragRow, flingRow, brightRow, espRow, styleRow, roundRow
 
 homeSection("favorites")
 
@@ -1690,6 +1767,15 @@ invisRow = card("Invisible", "OFF", function()
     setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
     say(on and "invisible - your copy stays above the ground" or "invisible off", on)
+end)
+
+flingRow = card("Fling Touch", "OFF", function()
+    local on = flingRow:GetAttribute("on")
+    on = not on
+    flingRow:SetAttribute("on", on)
+    setFling(on)
+    mark(flingRow, on and "ON" or "OFF", on)
+    say(on and "touch someone to fling them" or "fling off", on)
 end)
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
