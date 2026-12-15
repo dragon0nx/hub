@@ -1212,39 +1212,39 @@ LP.CharacterAdded:Connect(function(c)
 end)
 
 -- fling -------------------------------------------------------------
--- Their client owns their body, so a velocity write alone gets overwritten by
--- their own physics step on the very next frame. Position writes do not lose
--- that race, so the target is carried along a ballistic path instead: the
--- root CFrame is written every frame for just over a second, out and up and
--- back down. Velocity is written with it so the momentum is carried over on
--- release and they keep going on their own.
+-- Their client owns their body, so a velocity write alone is overwritten by
+-- their own physics step on the very next frame. Position is not: the root is
+-- ANCHORED for the duration of the carry so nothing on their side can fight
+-- the writes, moved along a ballistic path every frame, then unanchored with
+-- the momentum handed over so they keep going and tumble.
 B.flingCd = {}
-B.flingCarry = {}
+B.flingBusy = {}
 
-local FLING_RADIUS = 5.2
-local FLING_CARRY = 1.05
-local FLING_DIST = 165
-local FLING_LIFT = 78
-local FLING_CD = 1.3
+local FLING_RADIUS = 6.5
+local FLING_CARRY = 1.0
+local FLING_DIST = 230
+local FLING_LIFT = 95
+local FLING_CD = 1.2
 
-local function flingTarget(char)
-    if not B.flingOn then return end
-    if B.flingCarry[char] then return end
-    local c = LP.Character
-    local root = c and c:FindFirstChild("HumanoidRootPart")
-    local tRoot = char and char:FindFirstChild("HumanoidRootPart")
+-- true while the local character is never the subject of a carry
+local function flingTarget(char, forced)
+    if not forced and not B.flingOn then return end
+    if not char or char == LP.Character then return end
+    if B.flingBusy[char] then return end
+    local myc = LP.Character
+    local root = myc and myc:FindFirstChild("HumanoidRootPart")
+    local tRoot = char:FindFirstChild("HumanoidRootPart")
     if not root or not tRoot then return end
-
     local now = os.clock()
     if B.flingCd[char] and now - B.flingCd[char] < FLING_CD then return end
     B.flingCd[char] = now
-    B.flingCarry[char] = true
+    B.flingBusy[char] = true
 
-    -- aim: straight away from me, or where I am facing when we are stacked
+    -- aim: straight away from me along the ground, or where I face when stacked
     local delta = tRoot.Position - root.Position
     local flat = Vector3.new(delta.X, 0, delta.Z)
     local dir
-    if flat.Magnitude < 0.4 then
+    if flat.Magnitude < 0.6 then
         local lv = root.CFrame.LookVector
         dir = Vector3.new(lv.X, 0, lv.Z)
         if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, 1) end
@@ -1253,48 +1253,80 @@ local function flingTarget(char)
     end
     dir = dir.Unit
 
-    local startPos = tRoot.Position
-    local baseRot = tRoot.CFrame - tRoot.Position
-    local spin = Vector3.new(math.random(-1300, 1300), math.random(-1300, 1300), math.random(-1300, 1300))
     local tHum = char:FindFirstChildOfClass("Humanoid")
     local wasStand = false
+    local wasAnchor = tRoot.Anchored
     if tHum then
         wasStand = tHum.PlatformStand
-        -- hands off the controls while we drive them
         pcall(function() tHum.PlatformStand = true end)
+        pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Physics) end)
     end
+    -- anchored means their own client cannot pull the part back mid-flight
+    pcall(function() tRoot.Anchored = true end)
 
+    local startPos = tRoot.Position
+    local baseRot = tRoot.CFrame - tRoot.Position
+    local spin = Vector3.new(math.random(-1500, 1500), math.random(-1500, 1500), math.random(-1500, 1500))
     local t0 = os.clock()
+    local done = false
     local conn
     conn = RunService.Heartbeat:Connect(function()
+        if done then return end
         local elapsed = os.clock() - t0
-        if not tRoot.Parent or elapsed >= FLING_CARRY then
+        if not tRoot.Parent then
+            done = true
             pcall(function() conn:Disconnect() end)
-            B.flingCarry[char] = nil
-            if tRoot.Parent then
-                -- hand the momentum over as they leave our hands
-                pcall(function()
-                    tRoot.AssemblyLinearVelocity = dir * 1500 + Vector3.new(0, 520, 0)
-                    tRoot.AssemblyAngularVelocity = spin
-                end)
-            end
-            if tHum and tHum.Parent then
-                pcall(function() tHum.PlatformStand = wasStand end)
-            end
+            B.flingBusy[char] = nil
             return
         end
         local prog = elapsed / FLING_CARRY
+        if prog > 1 then prog = 1 end
         local arc = math.sin(math.pi * prog)
         local pos = startPos + dir * (FLING_DIST * prog) + Vector3.new(0, FLING_LIFT * arc, 0)
-        local climb = (FLING_LIFT * math.pi * math.cos(math.pi * prog)) / FLING_CARRY
         pcall(function()
             tRoot.CFrame = CFrame.new(pos) * baseRot
-            tRoot.AssemblyLinearVelocity = dir * (FLING_DIST / FLING_CARRY) + Vector3.new(0, climb, 0)
             tRoot.AssemblyAngularVelocity = spin
         end)
+        if prog >= 1 then
+            done = true
+            pcall(function() conn:Disconnect() end)
+            pcall(function() tRoot.Anchored = wasAnchor end)
+            -- hand the momentum over as they leave our hands
+            pcall(function()
+                tRoot.AssemblyLinearVelocity = dir * (FLING_DIST * 2.2) + Vector3.new(0, 480, 0)
+                tRoot.AssemblyAngularVelocity = spin
+            end)
+            task.delay(0.4, function()
+                B.flingBusy[char] = nil
+                if tHum and tHum.Parent and tHum.Health > 0 then
+                    pcall(function() tHum.PlatformStand = wasStand end)
+                end
+            end)
+        end
     end)
 
+    print("dragon0nx fling -> " .. char.Name)
     say("flung " .. char.Name, true)
+end
+
+local function nearestChar(maxDist)
+    local myc = LP.Character
+    local root = myc and myc:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local best, bestD = nil, maxDist or FLING_RADIUS
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character and plr.Character ~= myc then
+            local orp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if orp then
+                local d = orp.Position - root.Position
+                local flatD = Vector3.new(d.X, 0, d.Z).Magnitude
+                if math.abs(d.Y) < 13 and flatD < bestD then
+                    best, bestD = plr.Character, flatD
+                end
+            end
+        end
+    end
+    return best
 end
 
 -- a detection bubble rather than Touched: Touched needs the two characters to
@@ -1305,23 +1337,8 @@ local function hookFling()
     end
     _G.dragon0nxFlingScan = RunService.Heartbeat:Connect(function()
         if not B.flingOn then return end
-        local c = LP.Character
-        local root = c and c:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        local here = root.Position
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LP then
-                local oc = plr.Character
-                local orp = oc and oc:FindFirstChild("HumanoidRootPart")
-                if orp and not B.flingCarry[oc] then
-                    local d = orp.Position - here
-                    local flatD = Vector3.new(d.X, 0, d.Z).Magnitude
-                    if math.abs(d.Y) < 13 and flatD < FLING_RADIUS then
-                        flingTarget(oc)
-                    end
-                end
-            end
-        end
+        local hit = nearestChar()
+        if hit then flingTarget(hit, false) end
     end)
 end
 
@@ -1334,7 +1351,7 @@ local function setFling(on)
             pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
         end
         _G.dragon0nxFlingScan = nil
-        B.flingCarry = {}
+        B.flingBusy = {}
     end
 end
 
@@ -1629,7 +1646,7 @@ end
 
 local nocRow, ctRow, airRow
 local flySpeedRow, speedRow
-local invisRow, ragRow, flingRow, brightRow, espRow, styleRow, roundRow
+local invisRow, ragRow, flingRow, flingNowRow, brightRow, espRow, styleRow, roundRow
 
 homeSection("favorites")
 
@@ -1831,7 +1848,16 @@ flingRow = card("Fling Touch", "OFF", function()
     flingRow:SetAttribute("on", on)
     setFling(on)
     mark(flingRow, on and "ON" or "OFF", on)
-    say(on and "touch someone to fling them" or "fling off", on)
+    say(on and "walk into someone to fling them" or "fling off", on)
+end)
+
+flingNowRow = card("Fling Nearest", "fire", function()
+    local hit = nearestChar(45)
+    if hit then
+        flingTarget(hit, true)
+    else
+        say("nobody within 45 studs", false)
+    end
 end)
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
