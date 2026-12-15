@@ -831,78 +831,86 @@ local function setNoclip(on)
 end
 
 -- invisible ---------------------------------------------------------
-local invisConn, invisActive = nil, false
-local invisSaved = {}
+local INV_DEPTH = 9
+local invisActive = false
+local invisBound = false
+local invisBaseY = nil
+local spyTarget = nil
 
-local function invisPaint()
+local function invisCollide(on)
     local c = LP.Character
     if not c then return end
     for _, part in ipairs(c:GetDescendants()) do
-        if part:IsA("BasePart") then
-            if invisSaved[part] == nil then invisSaved[part] = part.Transparency end
-            if part.Transparency ~= 1 then part.Transparency = 1 end
-            if part.CanCollide and part.Name ~= "HumanoidRootPart" then part.CanCollide = false end
-        elseif part:IsA("BillboardGui") then
-            if part:GetAttribute("dnxTag") == nil then
-                part:SetAttribute("dnxTag", part.Enabled and 1 or 0)
-            end
-            if part.Enabled then part.Enabled = false end
-        end
+        if part:IsA("BasePart") then part.CanCollide = on end
     end
 end
 
-local function clearInvisible()
-    if invisConn then invisConn:Disconnect() invisConn = nil end
+local function invisStep()
     local c = LP.Character
-    if c then
-        for part, t in pairs(invisSaved) do
-            if part and part.Parent then part.Transparency = t end
-        end
-        for _, part in ipairs(c:GetDescendants()) do
-            if part:IsA("BillboardGui") then
-                local was = part:GetAttribute("dnxTag")
-                if was ~= nil then part.Enabled = (was == 1) end
-            end
-        end
-    end
-    if c then
-        for _, part in ipairs(c:GetDescendants()) do
-            if part:IsA("BasePart") then part.CanCollide = true end
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local base = invisBaseY
+    local px, pz = root.Position.X, root.Position.Z
+    if spyTarget then
+        local tc = spyTarget.Character
+        local tr = tc and tc:FindFirstChild("HumanoidRootPart")
+        if tr then
+            px, pz, base = tr.Position.X, tr.Position.Z, tr.Position.Y
         end
     end
-    invisSaved = {}
+    if not base then return end
+    local rot = root.CFrame - root.CFrame.Position
+    root.CFrame = CFrame.new(px, base - INV_DEPTH, pz) * rot
+    local cam = workspace.CurrentCamera
+    if cam then cam.CFrame = cam.CFrame + Vector3.new(0, INV_DEPTH, 0) end
+end
+
+local function sinkEnd()
+    if invisBound then
+        RunService:UnbindFromRenderStep("dnxInvis")
+        invisBound = false
+    end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if root and invisBaseY then
+        root.CFrame = CFrame.new(root.Position.X, invisBaseY, root.Position.Z)
+    end
+    invisCollide(true)
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer end
+    invisBaseY = nil
 end
 
 local function setInvisible(on)
     invisActive = on
-    clearInvisible()
+    sinkEnd()
     if not on then
         if invisRow then mark(invisRow, "OFF", false) end
         return
     end
     local c = LP.Character
-    local hum = c and c:FindFirstChildOfClass("Humanoid")
-    if not hum then
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then
         invisActive = false
         say("no character")
         return
     end
-    hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    invisPaint()
-    invisConn = RunService.RenderStepped:Connect(invisPaint)
+    invisBaseY = root.Position.Y
+    invisCollide(false)
+    local hum = c:FindFirstChildOfClass("Humanoid")
+    if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+    RunService:BindToRenderStep("dnxInvis", Enum.RenderPriority.Camera.Value + 1, invisStep)
+    invisBound = true
     if invisRow then mark(invisRow, "ON", true) end
 end
 
 -- spy --------------------------------------------------------------
-local spyConn, spyTarget
-
 local function stopSpy(reveal)
-    if spyConn then spyConn:Disconnect() spyConn = nil end
     if spyTarget and reveal ~= false then
+        spyTarget = nil
         setInvisible(false)
         if invisRow then mark(invisRow, "OFF", false) end
+        return
     end
     spyTarget = nil
 end
@@ -910,18 +918,8 @@ end
 local function startSpy(p)
     stopSpy()
     spyTarget = p
-    setInvisible(true)
+    if not invisActive then setInvisible(true) end
     if invisRow then mark(invisRow, "ON", true) end
-    spyConn = RunService.RenderStepped:Connect(function()
-        local tc = p.Character
-        local tr = tc and tc:FindFirstChild("HumanoidRootPart")
-        local mc = LP.Character
-        local mr = mc and mc:FindFirstChild("HumanoidRootPart")
-        if tr and mr then
-            mr.CFrame = tr.CFrame
-            mr.AssemblyLinearVelocity = Vector3.zero
-        end
-    end)
     say("spy: following " .. p.Name .. " unseen", true)
 end
 
@@ -1620,6 +1618,20 @@ end)
 local profDrag = false
 local profFrom
 
+local profGrab = Instance.new("TextButton")
+profGrab.Name = "Grab"
+profGrab.Size = UDim2.new(1, 0, 1, 0)
+profGrab.BackgroundTransparency = 1
+profGrab.Text = ""
+profGrab.AutoButtonColor = false
+profGrab.ZIndex = 46
+profGrab.Parent = profBar
+profGrab.MouseButton1Down:Connect(function()
+    profDrag = true
+    profFrom = UIS:GetMouseLocation()
+end)
+profGrab.MouseButton1Up:Connect(function() profDrag = false end)
+
 profBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
         profDrag = true
@@ -1633,7 +1645,7 @@ UIS.InputChanged:Connect(function(input)
         local d = now - profFrom
         local pos = profPanel.Position
         local vp = Camera.ViewportSize
-        local nx = math.clamp(pos.X.Offset + d.X, -120, vp.X - 140)
+        local nx = math.clamp(pos.X.Offset + d.X, -150, vp.X - 150)
         local ny = math.clamp(pos.Y.Offset + d.Y, -10, vp.Y - 40)
         profPanel.Position = UDim2.fromOffset(nx, ny)
         profFrom = now
@@ -1785,6 +1797,12 @@ pad(settingsBox, 0, 0, 6, 20)
 
 local sList = list(settingsBox, 7)
 sList.SortOrder = Enum.SortOrder.LayoutOrder
+
+local settingsSeq = 0
+settingsBox.ChildAdded:Connect(function(ch)
+    settingsSeq = settingsSeq + 1
+    ch.LayoutOrder = settingsSeq
+end)
 local function settingsNext()
     S.order = S.order + 1
     return S.order
@@ -1799,7 +1817,6 @@ local function heading(text, parent)
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.TextColor3 = CLR.muted
     l.Text = string.upper(text)
-    l.LayoutOrder = settingsNext()
     l.Parent = parent or settingsBox
     return l
 end
@@ -1833,7 +1850,6 @@ local swatchRow = Instance.new("Frame")
 swatchRow.Size = UDim2.new(1, 0, 0, 42)
 swatchRow.BackgroundTransparency = 1
 swatchRow.Parent = settingsBox
-swatchRow.LayoutOrder = settingsNext()
 
 local currentSwatch = Instance.new("TextLabel")
 currentSwatch.Size = UDim2.new(0, 120, 1, 0)
@@ -1901,7 +1917,6 @@ local hexRow = Instance.new("Frame")
 hexRow.Size = UDim2.new(1, 0, 0, 30)
 hexRow.BackgroundTransparency = 1
 hexRow.Parent = settingsBox
-hexRow.LayoutOrder = settingsNext()
 
 local hexBox = Instance.new("TextBox")
 hexBox.Size = UDim2.new(1, -76, 1, 0)
@@ -1964,7 +1979,6 @@ U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
 U.hexHint.Text = "colour resets when you re-run the script."
 U.hexHint.Parent = settingsBox
-U.hexHint.LayoutOrder = settingsNext()
 
 applyTheme = function(idx)
     local a = ACCENTS[idx]
@@ -2015,7 +2029,6 @@ U.keyBox.BackgroundColor3 = CLR.card
 U.keyBox.BackgroundTransparency = 0.2
 U.keyBox.BorderSizePixel = 0
 U.keyBox.Parent = settingsBox
-U.keyBox.LayoutOrder = settingsNext()
 corner(U.keyBox, 8)
 stroke(U.keyBox, CLR.line, 1)
 pad(U.keyBox, 12, 0, 12, 0)
@@ -2068,7 +2081,6 @@ U.serverHead.TextXAlignment = Enum.TextXAlignment.Left
 U.serverHead.TextColor3 = CLR.muted
 U.serverHead.Text = "reading current server..."
 U.serverHead.Parent = settingsBox
-U.serverHead.LayoutOrder = settingsNext()
 
 U.serverRefresh = Instance.new("TextButton")
 U.serverRefresh.Size = UDim2.new(1, 0, 0, 28)
@@ -2081,7 +2093,6 @@ U.serverRefresh.TextSize = 10
 U.serverRefresh.TextColor3 = CLR.txt
 U.serverRefresh.Text = "refresh server list"
 U.serverRefresh.Parent = settingsBox
-U.serverRefresh.LayoutOrder = settingsNext()
 corner(U.serverRefresh, 8)
 table.insert(S.themed, U.serverRefresh)
 table.insert(S.themedLines, stroke(U.serverRefresh, CLR.line, 1))
@@ -2091,7 +2102,6 @@ U.serverBox.Size = UDim2.new(1, 0, 0, 0)
 U.serverBox.AutomaticSize = Enum.AutomaticSize.Y
 U.serverBox.BackgroundTransparency = 1
 U.serverBox.Parent = settingsBox
-U.serverBox.LayoutOrder = settingsNext()
 list(U.serverBox, 5)
 
 local function serverRow(label, sub, joinFn)
@@ -2247,7 +2257,6 @@ U.hideBtn.TextSize = 11
 U.hideBtn.TextColor3 = CLR.txt
 U.hideBtn.Text = "hide window"
 U.hideBtn.Parent = settingsBox
-U.hideBtn.LayoutOrder = settingsNext()
 corner(U.hideBtn, 8)
 stroke(U.hideBtn, CLR.line, 1)
 U.hideBtn.MouseButton1Click:Connect(function() U.win.Visible = false end)
@@ -2261,13 +2270,11 @@ U.scaleText.TextXAlignment = Enum.TextXAlignment.Left
 U.scaleText.TextColor3 = CLR.muted
 U.scaleText.Text = "UI SCALE"
 U.scaleText.Parent = settingsBox
-U.scaleText.LayoutOrder = settingsNext()
 
 U.scaleRow = Instance.new("Frame")
 U.scaleRow.Size = UDim2.new(1, 0, 0, 28)
 U.scaleRow.BackgroundTransparency = 1
 U.scaleRow.Parent = settingsBox
-U.scaleRow.LayoutOrder = settingsNext()
 U.scaleList = list(U.scaleRow, 6, true)
 
 for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
