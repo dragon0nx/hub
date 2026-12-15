@@ -1474,22 +1474,45 @@ local profTarget
 
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
-profPanel.Size = UDim2.new(1, 0, 0, 176)
+profPanel.Size = UDim2.fromOffset(276, 200)
+profPanel.Position = UDim2.fromOffset(16, 64)
 profPanel.BackgroundColor3 = CLR.card
-profPanel.BackgroundTransparency = 0.05
+profPanel.BackgroundTransparency = 0.02
 profPanel.BorderSizePixel = 0
-profPanel.LayoutOrder = -5
 profPanel.Visible = false
-profPanel.Parent = U.playersPage
+profPanel.ZIndex = 40
+profPanel.Parent = main
 corner(profPanel, 9)
-stroke(profPanel, CLR.line, 1)
+
+local profBar = Instance.new("Frame")
+profBar.Name = "Bar"
+profBar.Size = UDim2.new(1, 0, 0, 24)
+profBar.BackgroundColor3 = CLR.panel
+profBar.BackgroundTransparency = 0.05
+profBar.BorderSizePixel = 0
+profBar.ZIndex = 41
+profBar.Parent = profPanel
+corner(profBar, 9)
+
+local profBarLbl = Instance.new("TextLabel")
+profBarLbl.Size = UDim2.new(1, -14, 1, 0)
+profBarLbl.Position = UDim2.fromOffset(11, 0)
+profBarLbl.BackgroundTransparency = 1
+profBarLbl.Font = Enum.Font.GothamBold
+profBarLbl.TextSize = 9
+profBarLbl.TextXAlignment = Enum.TextXAlignment.Left
+profBarLbl.TextColor3 = CLR.muted
+profBarLbl.Text = "PROFILE  -  drag to move"
+profBarLbl.ZIndex = 42
+profBarLbl.Parent = profBar
 
 profAvatar = Instance.new("ImageLabel")
 profAvatar.Name = "Avatar"
 profAvatar.Size = UDim2.fromOffset(66, 66)
-profAvatar.Position = UDim2.fromOffset(12, 12)
+profAvatar.Position = UDim2.fromOffset(12, 36)
 profAvatar.BackgroundColor3 = CLR.panel
 profAvatar.BorderSizePixel = 0
+profAvatar.ZIndex = 42
 profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
 profAvatar.Parent = profPanel
 corner(profAvatar, 8)
@@ -1497,41 +1520,44 @@ stroke(profAvatar, CLR.line, 1)
 
 profName = Instance.new("TextLabel")
 profName.Size = UDim2.new(1, -96, 0, 18)
-profName.Position = UDim2.fromOffset(90, 12)
+profName.Position = UDim2.fromOffset(90, 34)
 profName.BackgroundTransparency = 1
 profName.Font = Enum.Font.GothamBold
 profName.TextSize = 13
 profName.TextXAlignment = Enum.TextXAlignment.Left
 profName.TextColor3 = CLR.txt
 profName.Text = "player"
+profName.ZIndex = 42
 profName.Parent = profPanel
 
 profStats = Instance.new("TextLabel")
 profStats.Size = UDim2.new(1, -96, 0, 16)
-profStats.Position = UDim2.fromOffset(90, 31)
+profStats.Position = UDim2.fromOffset(90, 53)
 profStats.BackgroundTransparency = 1
 profStats.Font = Enum.Font.Gotham
 profStats.TextSize = 10
 profStats.TextXAlignment = Enum.TextXAlignment.Left
 profStats.TextColor3 = CLR.muted
 profStats.Text = "loading..."
+profStats.ZIndex = 42
 profStats.Parent = profPanel
 
 profCounts = Instance.new("TextLabel")
-profCounts.Size = UDim2.new(1, -24, 0, 16)
-profCounts.Position = UDim2.fromOffset(90, 48)
+profCounts.Size = UDim2.new(1, -104, 0, 16)
+profCounts.Position = UDim2.fromOffset(90, 70)
 profCounts.BackgroundTransparency = 1
 profCounts.Font = Enum.Font.Gotham
 profCounts.TextSize = 10
 profCounts.TextXAlignment = Enum.TextXAlignment.Left
 profCounts.TextColor3 = CLR.muted
 profCounts.Text = ""
+profCounts.ZIndex = 42
 profCounts.Parent = profPanel
 
 local function profButton(text, x, wide, click)
     local b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(wide, 26)
-    b.Position = UDim2.new(0, x, 1, -38)
+    b.Position = UDim2.new(0, x, 1, -40)
     b.BackgroundColor3 = CLR.panel
     b.BackgroundTransparency = 0.1
     b.BorderSizePixel = 0
@@ -1540,6 +1566,7 @@ local function profButton(text, x, wide, click)
     b.TextSize = 10
     b.TextColor3 = CLR.txt
     b.Text = text
+    b.ZIndex = 42
     b.Parent = profPanel
     corner(b, 7)
     stroke(b, CLR.line, 1)
@@ -1567,6 +1594,30 @@ end)
 
 profButton("close", 164, 56, function()
     profPanel.Visible = false
+end)
+
+local profDrag = false
+local profFrom
+
+profBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        profDrag = true
+        profFrom = UIS:GetMouseLocation()
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if profDrag and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local now = UIS:GetMouseLocation()
+        local d = now - profFrom
+        local pos = profPanel.Position
+        profPanel.Position = UDim2.fromOffset(pos.X.Offset + d.X, pos.Y.Offset + d.Y)
+        profFrom = now
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then profDrag = false end
 end)
 
 local function openProfile(p)
@@ -1620,7 +1671,7 @@ local function playerRow(p)
     stroke(row, CLR.line, 1)
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -120, 1, 0)
+    lbl.Size = UDim2.new(1, -184, 1, 0)
     lbl.Position = UDim2.fromOffset(12, 0)
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.Gotham
@@ -1639,6 +1690,22 @@ local function playerRow(p)
     hitR.ZIndex = 3
     hitR.Parent = row
     hitR.MouseButton1Click:Connect(function() openProfile(p) end)
+
+    local view = Instance.new("TextButton")
+    view.Size = UDim2.fromOffset(52, 22)
+    view.Position = UDim2.new(1, -126, 0, 7)
+    view.BackgroundColor3 = CLR.panel
+    view.BorderSizePixel = 0
+    view.AutoButtonColor = false
+    view.Font = Enum.Font.GothamBold
+    view.TextSize = 10
+    view.TextColor3 = CLR.txt
+    view.Text = "view"
+    view.ZIndex = 4
+    view.Parent = row
+    corner(view, 6)
+    stroke(view, CLR.line, 1)
+    view.MouseButton1Click:Connect(function() openProfile(p) end)
 
     if p ~= LP then
         local go = Instance.new("TextButton")
@@ -2029,14 +2096,63 @@ end
 
 local TS = game:GetService("TeleportService")
 
-local function refreshServers()
+local serverAll = {}
+local serverShown = 15
+
+local function clearServerBox()
     for _, ch in ipairs(U.serverBox:GetChildren()) do
-        if ch:IsA("Frame") then ch:Destroy() end
+        if ch:IsA("Frame") or ch:IsA("TextButton") then ch:Destroy() end
     end
+end
+
+local function renderServers()
+    clearServerBox()
     local tag = string.sub(game.JobId, 1, 8)
-    U.serverHead.Text = "current server " .. tag .. "  -  loading list..."
     local here = #Players:GetPlayers()
     serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function() end)
+
+    local total = #serverAll
+    local upto = math.min(serverShown, total)
+    for i = 1, upto do
+        local srv = serverAll[i]
+        local id = srv.id
+        local short = string.sub(id, 1, 8)
+        serverRow("server " .. short, (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
+            say("joining " .. short, true)
+            pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
+        end)
+    end
+
+    if upto < total then
+        local more = Instance.new("TextButton")
+        more.Size = UDim2.new(1, 0, 0, 28)
+        more.BackgroundColor3 = CLR.card
+        more.BackgroundTransparency = 0.15
+        more.BorderSizePixel = 0
+        more.AutoButtonColor = false
+        more.Font = Enum.Font.GothamBold
+        more.TextSize = 10
+        more.TextColor3 = CLR.txt
+        more.Text = "more  (" .. (total - upto) .. " left)"
+        more.Parent = U.serverBox
+        corner(more, 8)
+        table.insert(S.themed, more)
+        table.insert(S.themedLines, stroke(more, CLR.line, 1))
+        more.MouseButton1Click:Connect(function()
+            serverShown = serverShown + 15
+            renderServers()
+        end)
+    end
+
+    U.serverHead.Text = "current server " .. tag .. "  -  " .. total .. " found"
+end
+
+local function refreshServers()
+    serverAll = {}
+    serverShown = 15
+    clearServerBox()
+    local tag = string.sub(game.JobId, 1, 8)
+    U.serverHead.Text = "current server " .. tag .. "  -  loading list..."
 
     task.spawn(function()
         local ok, raw = pcall(function()
@@ -2051,25 +2167,21 @@ local function refreshServers()
             U.serverHead.Text = "server list unavailable - press refresh"
             return
         end
-        local shown = 0
         for _, srv in ipairs(data.data) do
-            if shown >= 18 then break end
-            shown = shown + 1
-            local id = srv.id
-            local short = string.sub(id, 1, 8)
-            serverRow("server " .. short, (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
-                say("joining " .. short, true)
-                pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
-            end)
+            if srv.id ~= game.JobId then
+                table.insert(serverAll, srv)
+            end
         end
-        if shown == 0 then
+        if #serverAll == 0 then
+            clearServerBox()
+            local here = #Players:GetPlayers()
+            serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function() end)
             U.serverHead.Text = "no other servers found for this place"
-        else
-            U.serverHead.Text = "current server " .. tag .. "  -  " .. shown .. " found"
+            return
         end
+        renderServers()
     end)
 end
-
 U.serverRefresh.MouseButton1Click:Connect(refreshServers)
 
 heading("window")
