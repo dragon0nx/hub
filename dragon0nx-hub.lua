@@ -18,6 +18,10 @@ if _G.dragon0nxFlingScan then
     pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
 end
 _G.dragon0nxFlingScan = nil
+if _G.dragon0nxFlingPlate then
+    pcall(function() _G.dragon0nxFlingPlate:Destroy() end)
+end
+_G.dragon0nxFlingPlate = nil
 if _G.dragon0nxHexThread then
     pcall(function() task.cancel(_G.dragon0nxHexThread) end)
 end
@@ -1204,7 +1208,7 @@ LP.CharacterAdded:Connect(function(c)
     task.wait(0.4)
     applyAll()
     if B.invisActive then setInvisible(true) end
-    if B.flingOn then hookFling() end
+    if B.flingOn then buildPlate() end
     if S.flying then
         stopFly()
         startFly()
@@ -1212,24 +1216,24 @@ LP.CharacterAdded:Connect(function(c)
 end)
 
 -- fling -------------------------------------------------------------
--- Their client owns their body and streams its own position, so anything we
--- write that their client never saw gets overwritten on the next frame --
--- that is the rubber-band. Anchoring locally made it look fixed and then it
--- snapped straight back for the same reason.
+-- Their client owns their body, so a lone velocity write is thrown away on
+-- their next simulation step -- that is why it looked like nothing happened.
+-- What the server actually accepts is an *impulse*: a real collision. So the
+-- trigger is physical contact with a solid plate welded to my torso, and the
+-- throw is that contact's momentum amplified hard, plus a short position carry
+-- so it cannot rubber-band back before the momentum lands.
 --
--- So no anchoring and no position writes. Velocity is what we drive, every
--- frame, because that is the one value their own simulation integrates: they
--- keep the distance instead of it being undone. The launch is then held
--- against the snap-back, and if their position still collapses back to where
--- they started, the drive restarts once automatically.
+-- My own root is re-pinned every frame a throw is running, so the equal and
+-- opposite impulse cannot launch me instead of them.
 B.flingCd = {}
 B.flingBusy = {}
+B.flingPlate = nil
 
-local FLING_RADIUS = 6.5
-local FLING_DRIVE = 0.9
-local FLING_RESTART = 1
-local FLING_SPEED = 255
-local FLING_CD = 2.0
+local FLING_SIZE = Vector3.new(4.6, 4.8, 2.4)
+local FLING_CARRY = 0.55
+local FLING_SPEED = 300
+local FLING_CD = 1.6
+local FLING_RADIUS = 5.5
 
 -- aim: straight away from me along the ground, or where I face when stacked
 local function flingAim(root, tRoot)
@@ -1240,6 +1244,13 @@ local function flingAim(root, tRoot)
     local d = Vector3.new(lv.X, 0, lv.Z)
     if d.Magnitude < 0.1 then return Vector3.new(0, 0, 1) end
     return d.Unit
+end
+
+local function killPlate()
+    if B.flingPlate then
+        pcall(function() B.flingPlate:Destroy() end)
+    end
+    B.flingPlate = nil
 end
 
 local function flingTarget(char, forced)
@@ -1264,24 +1275,24 @@ local function flingTarget(char, forced)
         pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Physics) end)
     end
 
-    -- taken before we touch anything: if they come back to within a few studs
-    -- of it after travelling, the server rejected the whole thing
     local originPos = tRoot.Position
     local furthest = 0
-    local driveStart = os.clock()
+    local start = os.clock()
     local restarts = 0
-    local spin = Vector3.new(math.random(-1600, 1600), math.random(-1600, 1600), math.random(-1600, 1600))
     local done = false
     local conn
+    local spin = Vector3.new(math.random(-1800, 1800), math.random(-1800, 1800), math.random(-1800, 1800))
 
     local function finish()
         if done then return end
         done = true
         pcall(function() conn:Disconnect() end)
+        -- hand the momentum over instead of dropping them
         pcall(function()
-            tRoot.AssemblyLinearVelocity = dir * 90 + Vector3.new(0, 40, 0)
+            tRoot.AssemblyLinearVelocity = dir * 210 + Vector3.new(0, 140, 0)
+            tRoot.AssemblyAngularVelocity = spin
         end)
-        task.delay(0.3, function()
+        task.delay(0.35, function()
             B.flingBusy[char] = nil
             if tHum and tHum.Parent and tHum.Health > 0 then
                 pcall(function() tHum.PlatformStand = wasStand end)
@@ -1291,6 +1302,19 @@ local function flingTarget(char, forced)
 
     conn = RunService.Heartbeat:Connect(function()
         if done then return end
+
+        -- keep me on the floor: the collision pushes both ways, and my own
+        -- velocity is the one write that is always obeyed
+        local mine = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        if mine then
+            pcall(function()
+                local v = mine.AssemblyLinearVelocity
+                if v.Y > 0.5 then
+                    mine.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+                end
+            end)
+        end
+
         if not tRoot.Parent then
             B.flingBusy[char] = nil
             done = true
@@ -1301,29 +1325,25 @@ local function flingTarget(char, forced)
         local travelled = (tRoot.Position - originPos).Magnitude
         if travelled > furthest then furthest = travelled end
 
-        -- did the server put them back? restart the drive, once
-        if restarts < FLING_RESTART and furthest > 45 and travelled < 6 then
+        -- pushed and put back? restart the carry, once
+        if restarts < 1 and furthest > 40 and travelled < 6 then
             restarts = restarts + 1
             originPos = tRoot.Position
             furthest = 0
-            driveStart = os.clock()
+            start = os.clock()
         end
 
-        local elapsed = os.clock() - driveStart
-        if elapsed < FLING_DRIVE then
-            -- ramp in fast so the first frames are not a nudge
-            local ramp = elapsed / 0.12
-            if ramp < 0.4 then ramp = 0.4 end
-            if ramp > 1 then ramp = 1 end
-            local up = 150 * ramp
+        local elapsed = os.clock() - start
+        if elapsed < FLING_CARRY then
+            local accel = elapsed / 0.1
+            if accel > 1 then accel = 1 end
+            if accel < 0.45 then accel = 0.45 end
+            local dist = FLING_SPEED * 0.72 * elapsed
+            local lift = 210 * elapsed - 150 * elapsed * elapsed
             pcall(function()
-                tRoot.AssemblyLinearVelocity = dir * (FLING_SPEED * ramp) + Vector3.new(0, up, 0)
-                tRoot.AssemblyAngularVelocity = spin
-            end)
-        elseif travelled < 12 then
-            -- still being reset: keep pushing rather than letting go
-            pcall(function()
-                tRoot.AssemblyLinearVelocity = dir * FLING_SPEED + Vector3.new(0, 130, 0)
+                local rot = tRoot.CFrame - tRoot.CFrame.Position
+                tRoot.CFrame = CFrame.new(originPos + dir * dist + Vector3.new(0, lift, 0)) * rot
+                tRoot.AssemblyLinearVelocity = dir * (FLING_SPEED * accel) + Vector3.new(0, 150 * accel, 0)
                 tRoot.AssemblyAngularVelocity = spin
             end)
         else
@@ -1335,10 +1355,43 @@ local function flingTarget(char, forced)
     say("flung " .. char.Name, true)
 end
 
+-- the plate is the trigger: it is solid, so they bump it and Touched fires
+local function buildPlate()
+    killPlate()
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local p = Instance.new("Part")
+    p.Name = "dragon0nxFlingPlate"
+    p.Size = FLING_SIZE
+    p.CFrame = root.CFrame
+    p.Transparency = 1
+    p.CanCollide = true
+    p.CanQuery = false
+    p.CanTouch = true
+    p.Massless = true
+    p.Anchored = false
+    p.Parent = c
+    local w = Instance.new("WeldConstraint")
+    w.Part0 = p
+    w.Part1 = root
+    w.Parent = p
+    B.flingPlate = p
+    _G.dragon0nxFlingPlate = p
+
+    p.Touched:Connect(function(hit)
+        if not B.flingOn or not B.flingPlate then return end
+        local model = hit:FindFirstAncestorOfClass("Model")
+        if not model or model == LP.Character then return end
+        if not Players:GetPlayerFromCharacter(model) then return end
+        flingTarget(model, false)
+    end)
+end
+
 local function nearestChar(maxDist)
     local myc = LP.Character
     local root = myc and myc:FindFirstChild("HumanoidRootPart")
-    if not root then return nil end
+    if not root then return end
     local best, bestD = nil, maxDist or FLING_RADIUS
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LP and plr.Character and plr.Character ~= myc then
@@ -1346,7 +1399,7 @@ local function nearestChar(maxDist)
             if orp then
                 local d = orp.Position - root.Position
                 local flatD = Vector3.new(d.X, 0, d.Z).Magnitude
-                if math.abs(d.Y) < 13 and flatD < bestD then
+                if math.abs(d.Y) < 14 and flatD < bestD then
                     best, bestD = plr.Character, flatD
                 end
             end
@@ -1355,32 +1408,33 @@ local function nearestChar(maxDist)
     return best
 end
 
--- a detection bubble rather than Touched: Touched needs the two characters to
--- actually collide, which stops working when collisions or the body are moved
+-- backup trigger for when the plate cannot reach them, e.g. invisible with
+-- my body under the map: a short distance scan
 local function hookFling()
     if _G.dragon0nxFlingScan then
         pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
     end
     _G.dragon0nxFlingScan = RunService.Heartbeat:Connect(function()
         if not B.flingOn then return end
-        local hit = nearestChar()
+        local hit = nearestChar(FLING_RADIUS)
         if hit then flingTarget(hit, false) end
     end)
 end
 
 local function setFling(on)
     B.flingOn = on
+    B.flingBusy = {}
     if on then
+        buildPlate()
         hookFling()
     else
+        killPlate()
         if _G.dragon0nxFlingScan then
             pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
         end
         _G.dragon0nxFlingScan = nil
-        B.flingBusy = {}
     end
 end
-
 
 -- teleport ----------------------------------------------------------
 local function teleportTo(target)
@@ -1874,7 +1928,7 @@ flingRow = card("Fling Touch", "OFF", function()
     flingRow:SetAttribute("on", on)
     setFling(on)
     mark(flingRow, on and "ON" or "OFF", on)
-    say(on and "walk into someone to fling them" or "fling off", on)
+    say(on and "solid - anyone who touches you gets flung" or "fling off", on)
 end)
 
 flingNowRow = card("Fling Nearest", "fire", function()
