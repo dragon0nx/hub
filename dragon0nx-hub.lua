@@ -28,11 +28,12 @@ local RED = Color3.fromRGB(240, 118, 118)
 local HEX = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABMNDhEODBMRDxEVFBMXHTAfHRoaHToqLCMwRT1JR0Q9Q0FMVm1dTFFoUkFDX4JgaHF1e3x7SlyGkIV3j214e3b/2wBDARQVFR0ZHTgfHzh2T0NPdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnb/wAARCAC+AL4DASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwb/xAAnEAEBAAEEAgICAgIDAAAAAAAAARECITFRQWEScSKBMqEDkRNisf/EABYBAQEBAAAAAAAAAAAAAAAAAAABAv/EAB0RAQEBAAMAAwEAAAAAAAAAAAABEQIhMRJBUWH/2gAMAwEAAhEDEQA/APGgAAQFTyoAB6AhcigkDgzAKE7UDONOPN5QvoyLokUEQVACqgH6MgARf0AIpzQD0Ya06cy45gsmoinAgEhgEkUgCeVLMmIDWizTfleZx9spxVF3rEoqYEAwTeAIqAC4TgFQqwDHsip5BTg/ROQN+z7UwAJKt44BPOy79mFA1Yztx4Qu1P0Lbt1Lwb9xrb4+6gWYz9qtiSiCedi0A3IqUAE5BTjYIBknakAL2qXfYFzO052itaJLqxdpfIsm3EFsstl5gIzNtqq2GPQtS6bLvyNarm583lCHL3pEalxqmOUwH0unTmW+IyXjYC3pE9NJzuIIuE9AJVKBgip3gFJdzcnAGPtZAzgFOIfR5mQaurOMzNkw1oumap8pt3nhkTGpzu6urTdOqy+Ea135aNPc2+4x+XUIcpJei73E8GPZp49qrLPF+1NXCb9f2Bdkk2LzMqDNmwqeQEvLTMA/acXdpLAMqhAU4qpOwXJN7npUu1yDRZmBep5AlzFm5NlFmAXsC+9s38bnxT5RZvc/6URnm+orUmZe5uyLZiWZjOdlvrkxgRLSTZbwkBEu1aZ5oByqX0ASNXVLpx8NP3ugt6WW6eLZ9JL3yHkNrSXfY37Jtb2IuJ0WY3iluICiSXHJc4BrRqs3lxlbqt5uUExr5XzTGJOhqbf478t5eIxc9/0ReU8rWm/H8uuPtf8X/l1+v9RzlucVTN9Jz5cZnGmq3VvWVZmcKzbvdVnndbnAImEnSpeQVLcG55BTTjfNx+k54AW+tycBxQUvZmE3v0C5vRzZLsFmZ7BoSbwt29i4S4tmMxc+ibQEa138seJtGWrc6c+YzmdpGufupq4z0s352+0szd+BUNWnjeWekLxsZC/wZzjZbUEMpO1TigqWZVKBSBAUnaYWApxfsM7zyClqY+zi5BoRQJcqzje3gx7oLzfRskuyg6fz/AMf/AG0f+OZNV03OnlMe0jXK7n6W4+0xs1+Px3/l2yqWYWIrPIipzT9kAwl2aS0E+2kJQVPJkgLv6J5C9gqyZ27ZyZ3CN658dVmm5k800avjqzZPTIi73sUTPg+UVC/y2M3r+yKCTm5VLtuZgFSW4LvsAXIICpeTJOwM+k8ql9AoigE6DkFPKYJtsCl7C0FM7Jgs6BZsIATpU5piAc1Um2wBQtTAKkMAAJzQVKqALjBpuLnAKm/aicCKVMrOwDyqUFGfkZzsCw3UAnAmcJ8gWm/onagnkKZAFktlx4mUAScKbfsEMhyD/9k="
 
 local ACCENTS = {
-    { Color3.fromRGB(233, 137, 206), Color3.fromRGB(74, 38, 70), "pink" },
-    { Color3.fromRGB(126, 189, 255), Color3.fromRGB(30, 54, 82), "blue" },
-    { Color3.fromRGB(126, 220, 158), Color3.fromRGB(28, 68, 44), "green" },
-    { Color3.fromRGB(240, 160, 90), Color3.fromRGB(80, 50, 24), "amber" },
-    { Color3.fromRGB(196, 148, 255), Color3.fromRGB(56, 34, 82), "violet" },
+    { "pink",   Color3.fromRGB(233, 137, 206), Color3.fromRGB(74, 38, 70),  Color3.fromRGB(74, 44, 74),  Color3.fromRGB(30, 22, 32) },
+    { "blue",   Color3.fromRGB(116, 182, 255), Color3.fromRGB(28, 50, 78),  Color3.fromRGB(36, 54, 82),  Color3.fromRGB(18, 26, 38) },
+    { "green",  Color3.fromRGB(126, 220, 158), Color3.fromRGB(26, 64, 42),  Color3.fromRGB(34, 66, 50),  Color3.fromRGB(17, 30, 24) },
+    { "amber",  Color3.fromRGB(240, 168, 98),  Color3.fromRGB(76, 48, 22),  Color3.fromRGB(74, 54, 34),  Color3.fromRGB(32, 25, 18) },
+    { "violet", Color3.fromRGB(196, 148, 255), Color3.fromRGB(54, 32, 80),  Color3.fromRGB(54, 42, 80),  Color3.fromRGB(26, 21, 38) },
+    { "red",    Color3.fromRGB(255, 104, 122), Color3.fromRGB(78, 26, 36),  Color3.fromRGB(74, 38, 44),  Color3.fromRGB(32, 19, 24) },
 }
 
 local ARROW = "  >  "
@@ -151,6 +152,8 @@ hexLayer.Parent = win
 corner(hexLayer, 12)
 
 local hexBars = {}
+local themed = {}
+local themedLines = {}
 
 local function hexEdge(cx, cy, len, deg)
     local b = Instance.new("Frame")
@@ -426,6 +429,7 @@ for i = 1, #chipNames do
     corner(c, 11)
     pad(c, 12, 0, 12, 0)
     chipButtons[cname] = c
+    table.insert(themed, c)
     c.MouseButton1Click:Connect(function() selectChip(cname) end)
 end
 
@@ -483,28 +487,33 @@ local function tile(name, parentFrame, clickFn)
     b.MouseEnter:Connect(function() b.BackgroundTransparency = 0 end)
     b.MouseLeave:Connect(function() b.BackgroundTransparency = 0.15 end)
     b.MouseButton1Click:Connect(function() clickFn(name) end)
+    table.insert(themed, b)
     return b
 end
 
 local firstRun = false
 
-local function card(name, state, onclick, isValue)
+local function card(name, state, onclick, isValue, label, def)
     order = order + 1
-    local row = Instance.new("Frame")
+    local row = Instance.new("TextButton")
     row.Name = name
-    row.Size = UDim2.new(1, 0, 0, 46)
+    row.Size = UDim2.new(1, 0, 0, isValue and 76 or 46)
     row.BackgroundColor3 = CARD
     row.BackgroundTransparency = 0.02
     row.BorderSizePixel = 0
+    row.AutoButtonColor = false
+    row.Text = ""
     row.LayoutOrder = order
     row.Parent = body
     corner(row, 9)
     local s = stroke(row, LINE, 1)
     table.insert(commandCards, { row = row, name = string.lower(name) })
+    table.insert(themed, row)
+    table.insert(themedLines, s)
 
     local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -120, 0, 14)
-    nameLbl.Position = UDim2.fromOffset(12, 9)
+    nameLbl.Size = UDim2.new(1, -110, 0, 14)
+    nameLbl.Position = UDim2.fromOffset(12, 8)
     nameLbl.BackgroundTransparency = 1
     nameLbl.Font = Enum.Font.GothamBold
     nameLbl.TextSize = 12
@@ -513,66 +522,91 @@ local function card(name, state, onclick, isValue)
     nameLbl.Text = name
     nameLbl.Parent = row
 
-    local box = Instance.new("TextBox")
-    box.Name = "Value"
-    box.Size = UDim2.fromOffset(52, 22)
-    box.Position = UDim2.new(1, -104, 0, 12)
-    box.BackgroundColor3 = PANEL
-    box.BackgroundTransparency = 0.2
-    box.BorderSizePixel = 0
-    box.Font = Enum.Font.Gotham
-    box.TextSize = 10
-    box.TextColor3 = TXT
-    box.Text = state
-    box.ClearTextOnFocus = false
-    box.Parent = row
-    box.Visible = isValue
-    corner(box, 5)
-    stroke(box, LINE, 1)
-
     local stateLbl = Instance.new("TextLabel")
     stateLbl.Name = "State"
-    stateLbl.Size = UDim2.new(1, -120, 0, 12)
-    stateLbl.Position = UDim2.fromOffset(12, 25)
+    stateLbl.Size = UDim2.new(1, -110, 0, 12)
+    stateLbl.Position = UDim2.fromOffset(12, 23)
     stateLbl.BackgroundTransparency = 1
     stateLbl.Font = Enum.Font.Gotham
     stateLbl.TextSize = 10
     stateLbl.TextXAlignment = Enum.TextXAlignment.Left
     stateLbl.TextColor3 = MUTED
     stateLbl.Text = state
-    stateLbl.Visible = not isValue
     stateLbl.Parent = row
 
     local dots = Instance.new("TextButton")
     dots.Size = UDim2.fromOffset(24, 22)
     dots.Position = UDim2.new(1, -34, 0, 12)
     dots.BackgroundColor3 = PANEL
+    dots.BackgroundTransparency = 0.2
     dots.BorderSizePixel = 0
     dots.AutoButtonColor = false
     dots.Font = Enum.Font.GothamBold
     dots.TextSize = 11
     dots.TextColor3 = TXT
-    dots.Text = "···"
+    dots.Text = "..."
     dots.Parent = row
-    corner(dots, 5)
+    corner(dots, 6)
+    table.insert(themed, dots)
+
+    local box
+    if isValue then
+        local subRow = Instance.new("Frame")
+        subRow.Size = UDim2.new(1, -24, 0, 22)
+        subRow.Position = UDim2.fromOffset(12, 44)
+        subRow.BackgroundTransparency = 1
+        subRow.Parent = row
+
+        local subLbl = Instance.new("TextLabel")
+        subLbl.Size = UDim2.new(1, -150, 1, 0)
+        subLbl.BackgroundTransparency = 1
+        subLbl.Font = Enum.Font.GothamBold
+        subLbl.TextSize = 10
+        subLbl.TextXAlignment = Enum.TextXAlignment.Left
+        subLbl.TextColor3 = MUTED
+        subLbl.Text = label or name
+        subLbl.Parent = subRow
+
+        box = Instance.new("TextBox")
+        box.Name = "Value"
+        box.Size = UDim2.fromOffset(58, 22)
+        box.Position = UDim2.new(1, -118, 0, 0)
+        box.BackgroundColor3 = PANEL
+        box.BackgroundTransparency = 0.15
+        box.BorderSizePixel = 0
+        box.Font = Enum.Font.Gotham
+        box.TextSize = 10
+        box.TextColor3 = TXT
+        box.Text = tostring(def)
+        box.ClearTextOnFocus = false
+        box.Parent = subRow
+        corner(box, 6)
+        table.insert(themed, box)
+        table.insert(themedLines, stroke(box, LINE, 1))
+
+        local reset = Instance.new("TextButton")
+        reset.Size = UDim2.fromOffset(54, 22)
+        reset.Position = UDim2.new(1, -56, 0, 0)
+        reset.BackgroundColor3 = PANEL
+        reset.BackgroundTransparency = 0.15
+        reset.BorderSizePixel = 0
+        reset.AutoButtonColor = false
+        reset.Font = Enum.Font.GothamBold
+        reset.TextSize = 9
+        reset.TextColor3 = MUTED
+        reset.Text = "RESET"
+        reset.Parent = subRow
+        corner(reset, 6)
+        table.insert(themed, reset)
+        table.insert(themedLines, stroke(reset, LINE, 1))
+        reset.MouseButton1Click:Connect(function()
+            box.Text = tostring(def)
+        end)
+    end
 
     if onclick then
-        dots.MouseButton1Click:Connect(function()
-            if isValue then
-                firstRun = true
-            end
-            onclick()
-            firstRun = false
-        end)
-        row.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 then
-                if isValue then
-                    firstRun = true
-                end
-                onclick()
-                firstRun = false
-            end
-        end)
+        dots.MouseButton1Click:Connect(onclick)
+        row.MouseButton1Click:Connect(onclick)
         if isValue then
             box:GetPropertyChangedSignal("Text"):Connect(function()
                 if firstRun then return end
@@ -589,8 +623,9 @@ local function card(name, state, onclick, isValue)
     star.Font = Enum.Font.GothamBold
     star.TextSize = 12
     star.TextColor3 = LINE
-    star.Text = "★"
+    star.Text = "*"
     star.Parent = row
+    table.insert(themedLines, star)
 
     local starred = false
     star.MouseButton1Click:Connect(function()
@@ -624,7 +659,7 @@ local function say(msg, good)
 end
 
 local function valueOf(row)
-    local box = row and row:FindFirstChild("Value")
+    local box = row and row:FindFirstChild("Value", true)
     if box then
         local n = tonumber(box.Text)
         if n then return n end
@@ -995,6 +1030,8 @@ local function tileRow()
     return holder
 end
 
+local nocRow, ctRow, airRow
+
 homeSection("quick actions")
 local rowA = tileRow()
 tile("Fly", rowA, function(Name)
@@ -1062,7 +1099,7 @@ local flyRow = card("Fly", "OFF", function()
     else startFly() mark(flyRow, "ON", true) say("fly on", true) end
 end)
 
-local flySpeedRow = card("Fly Speed", tostring(flySpeed), function()
+local flySpeedRow = card("Fly Speed", "how fast you move while flying", function()
     local n = valueOf(flySpeedRow)
     if n and n > 0 and n < 2000 then
         flySpeed = n
@@ -1071,9 +1108,9 @@ local flySpeedRow = card("Fly Speed", tostring(flySpeed), function()
     else
         say("use 1 - 2000")
     end
-end, true)
+end, true, "fly speed", 60)
 
-local nocRow = card("Noclip", "OFF", function()
+nocRow = card("Noclip", "OFF", function()
     local on = nocRow:GetAttribute("on")
     on = not on
     nocRow:SetAttribute("on", on)
@@ -1081,7 +1118,7 @@ local nocRow = card("Noclip", "OFF", function()
     mark(nocRow, on and "ON" or "OFF", on)
 end)
 
-local ctRow = card("Click TP (E)", "OFF", function()
+ctRow = card("Click TP (E)", "OFF", function()
     local on = ctRow:GetAttribute("on")
     on = not on
     ctRow:SetAttribute("on", on)
@@ -1089,7 +1126,7 @@ local ctRow = card("Click TP (E)", "OFF", function()
     mark(ctRow, on and "ON" or "OFF", on)
 end)
 
-local airRow = card("Air Walk", "OFF", function()
+airRow = card("Air Walk", "OFF", function()
     local on = airRow:GetAttribute("on")
     on = not on
     airRow:SetAttribute("on", on)
@@ -1104,7 +1141,7 @@ local airRow = card("Air Walk", "OFF", function()
 end)
 
 section("walk")
-local speedRow = card("Walk Speed", tostring(speedValue), function()
+local speedRow = card("Walk Speed", "16 is normal", function()
     local n = valueOf(speedRow)
     if n and n > 0 and n <= 500 then
         speedValue = n
@@ -1113,9 +1150,9 @@ local speedRow = card("Walk Speed", tostring(speedValue), function()
     else
         say("use 1 - 500")
     end
-end, true)
+end, true, "walkspeed", 16)
 
-local jumpRow = card("Jump Power", tostring(jumpValue), function()
+local jumpRow = card("Jump Power", "50 is normal", function()
     local n = valueOf(jumpRow)
     if n and n >= 50 and n <= 500 then
         jumpValue = n
@@ -1124,9 +1161,9 @@ local jumpRow = card("Jump Power", tostring(jumpValue), function()
     else
         say("use 50 - 500")
     end
-end, true)
+end, true, "jump power", 50)
 
-local gravRow = card("Gravity", tostring(gravityValue), function()
+local gravRow = card("Gravity", "196.2 is normal", function()
     local n = valueOf(gravRow)
     if n and n >= 0 and n <= 500 then
         gravityValue = n
@@ -1135,10 +1172,10 @@ local gravRow = card("Gravity", tostring(gravityValue), function()
     else
         say("use 0 - 500")
     end
-end, true)
+end, true, "gravity", 196.2)
 
 -- character cards
-local hpRow = card("Hip Height", tostring(heightValue), function()
+local hpRow = card("Hip Height", "lower is closer to the floor", function()
     local n = valueOf(hpRow)
     if n and n >= -10 and n <= 20 then
         heightValue = n
@@ -1147,7 +1184,7 @@ local hpRow = card("Hip Height", tostring(heightValue), function()
     else
         say("use -10 - 20")
     end
-end, true)
+end, true, "hip height", 2)
 
 local invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
@@ -1189,20 +1226,13 @@ end)
 
 -- visual style ------------------------------------------------------
 section("appearance")
-local styleRow = card("Accent", "pink", function()
+local applyTheme
+
+local styleRow = card("Theme colour", "pink", function()
     local idx = (styleRow:GetAttribute("i") or 1) + 1
     if idx > #ACCENTS then idx = 1 end
     styleRow:SetAttribute("i", idx)
-    local a = ACCENTS[idx]
-    PINK = a[1]
-    PINK_DIM = a[2]
-    mark(styleRow, a[3], true)
-    logo.BackgroundColor3 = PINK
-    logoText.TextColor3 = PINK
-    winStroke.Color = LINE
-    dot.BackgroundColor3 = GREEN
-    hexApply.BackgroundColor3 = PINK
-    showPage(pageTitle.Text)
+    applyTheme(idx)
 end)
 
 local roundRow = card("Corners", "rounded", function()
@@ -1210,7 +1240,7 @@ local roundRow = card("Corners", "rounded", function()
     roundRow:SetAttribute("on", on)
     local r = on and 9 or 0
     for _, d in ipairs(body:GetDescendants()) do
-        if d:IsA("UICorner") and d.Parent:IsA("Frame") then
+        if d:IsA("UICorner") and d.Parent:IsA("GuiObject") then
             d.CornerRadius = UDim.new(0, r)
         end
     end
@@ -1429,6 +1459,39 @@ hexHint.TextColor3 = MUTED
 hexHint.Text = "colour resets when you re-run the script."
 hexHint.Parent = settingsPage
 
+applyTheme = function(idx)
+    local a = ACCENTS[idx]
+    if not a then return end
+    PINK = a[2]
+    PINK_DIM = a[3]
+    LINE = a[4]
+    CARD = a[5]
+    BG = a[6]
+
+    for _, ob in ipairs(themed) do
+        if ob.Parent then ob.BackgroundColor3 = CARD end
+    end
+    for _, st in ipairs(themedLines) do
+        if st.Parent then st.Color = LINE end
+    end
+    for _, bar in ipairs(hexBars) do
+        if bar.Parent then bar.BackgroundColor3 = PINK end
+    end
+
+    win.BackgroundColor3 = BG
+    shadow.BackgroundColor3 = BG
+    grad.BackgroundColor3 = BG
+    side.BackgroundColor3 = CARD
+    header.BackgroundColor3 = BG
+
+    logo.BackgroundColor3 = PINK
+    logoText.TextColor3 = PINK
+    winStroke.Color = LINE
+    keyPill.BackgroundColor3 = CARD
+    dot.BackgroundColor3 = GREEN
+    if styleRow then mark(styleRow, a[1], true) end
+end
+
 heading("shortcut")
 
 local keyBox = Instance.new("Frame")
@@ -1623,7 +1686,7 @@ end)
 showPage("home")
 buildPlayers()
 applyAll()
-PLAYER.CharacterAdded:Connect(function()
+LP.CharacterAdded:Connect(function()
     task.wait(1.2)
     applyAll()
     if NOFLY then stopFly() end
