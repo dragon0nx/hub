@@ -74,6 +74,8 @@ S.hoverCards = {}
 S.tints = {}
 S.friends = {}
 S.friendName = {}
+S.friendDisp = {}
+S.presenceById = {}
 
 local function warn300()
     if B.WARNED then return end
@@ -3069,40 +3071,70 @@ local function friendKey(v)
     return tonumber(v) or v
 end
 
+local function addFriend(set, id, nm, disp)
+    id = friendKey(id)
+    if type(id) == "number" and id > 0 then
+        set[id] = (type(nm) == "string" and nm ~= "" and nm) or "friend"
+        if type(disp) == "string" and disp ~= "" then S.friendDisp[id] = disp end
+        return true
+    end
+    return false
+end
+
+-- three independent sources, because any one of them can be blocked
+local function srcPages(set)
+    local got = false
+    local pages = LP:GetFriendsAsync()
+    local guard = 0
+    while true do
+        guard = guard + 1
+        for _, f in ipairs(pages:GetCurrentPage()) do
+            if addFriend(set, f.Id, f.Username, f.DisplayName) then got = true end
+        end
+        if pages.IsFinished or guard > 20 then break end
+        pages:AdvanceToNextPageAsync()
+    end
+    return got
+end
+
+local function srcWeb(set)
+    local got = false
+    local cursor = ""
+    for _ = 1, 6 do
+        local url = "https://friends.roblox.com/v1/users/" .. LP.UserId .. "/friends?limit=50&sortOrder=Desc"
+        if cursor ~= "" then url = url .. "&cursor=" .. cursor end
+        local data = B.HS:JSONDecode(game:HttpGet(url))
+        for _, f in ipairs(data.data or {}) do
+            if addFriend(set, f.id, f.name or f.username, f.displayName) then got = true end
+        end
+        cursor = data.nextCursor or ""
+        if cursor == "" then break end
+    end
+    return got
+end
+
+local function srcOnline(set)
+    local got = false
+    for _, f in ipairs(LP:GetFriendsOnline(200)) do
+        if addFriend(set, f.VisitorId, f.UserName, f.DisplayName) then got = true end
+    end
+    return got
+end
+
 local function loadFriends(cb)
     if S.friendBusy then return end
     S.friendBusy = true
+    S.friends = S.friends or {}
     task.spawn(function()
-        local set = {}
-        pcall(function()
-            local pages = LP:GetFriendsAsync()
-            while true do
-                for _, f in ipairs(pages:GetCurrentPage()) do
-                    local id = friendKey(f.Id)
-                    if id then set[id] = f.Username or f.DisplayName or "friend" end
-                end
-                if pages.IsFinished then break end
-                pages:AdvanceToNextPageAsync()
-            end
-        end)
-        if not next(set) then
-            local cursor = ""
-            for _ = 1, 4 do
-                local ok = pcall(function()
-                    local url = "https://friends.roblox.com/v1/users/" .. LP.UserId .. "/friends?limit=50&sortOrder=Desc"
-                    if cursor ~= "" then url = url .. "&cursor=" .. cursor end
-                    local data = B.HS:JSONDecode(game:HttpGet(url))
-                    for _, f in ipairs(data.data or {}) do
-                        local id = friendKey(f.id)
-                        if id then set[id] = f.name or f.username or f.displayName or "friend" end
-                    end
-                    cursor = data.nextCursor or ""
-                end)
-                if not ok or cursor == "" then break end
-            end
+        local set = S.friends
+        local anyOk = false
+        for _, fn in ipairs({ srcPages, srcWeb, srcOnline }) do
+            local ok, got = pcall(fn, set)
+            if ok and got then anyOk = true end
         end
-        S.friends = set
-        S.friendHash = set
+        S.friendsTried = true
+        S.friendsFailed = not anyOk and not next(set)
+        S.friendsDone = true
         S.friendBusy = false
         if cb then cb() end
     end)
@@ -3134,6 +3166,7 @@ local function loadPresence(cb)
         if type(id) == "number" then table.insert(ids, id) end
     end
     S.presence = S.presence or {}
+    S.presenceById = S.presenceById or {}
     local function finish()
         S.presenceReady = true
         if cb then cb() end
@@ -3163,7 +3196,10 @@ local function loadPresence(cb)
                 for _, pr in ipairs(data.userPresences) do
                     local gid = pr.gameId
                     local nm = S.friends[pr.userId]
-                    if gid and gid ~= "" and nm then S.presence[gid] = nm end
+                    if gid and gid ~= "" and nm then
+                        S.presence[gid] = nm
+                        if pr.userId then S.presenceById[pr.userId] = gid end
+                    end
                 end
             end
         end
@@ -3180,6 +3216,38 @@ for _, def in ipairs({ { "server", "server" }, { "friends", "friends" } }) do
     end)
 end
 paintTabs(B.pSwitch, S.pTab)
+
+U.pRejoin = Instance.new("TextButton")
+U.pRejoin.Size = UDim2.new(0, 0, 1, 0)
+U.pRejoin.AutomaticSize = Enum.AutomaticSize.X
+U.pRejoin.BackgroundColor3 = CLR.card
+U.pRejoin.BorderSizePixel = 0
+U.pRejoin.AutoButtonColor = false
+U.pRejoin.Font = Enum.Font.GothamBold
+U.pRejoin.TextSize = 10
+U.pRejoin.TextColor3 = CLR.muted
+U.pRejoin.Text = "rejoin"
+U.pRejoin.Parent = B.pBar
+corner(U.pRejoin, 7)
+pad(U.pRejoin, 10, 0, 10, 0)
+table.insert(S.themedLines, stroke(U.pRejoin, CLR.line, 1))
+U.pRejoin.MouseButton1Click:Connect(function() B.rejoin() end)
+
+U.pRefresh = Instance.new("TextButton")
+U.pRefresh.Size = UDim2.new(0, 0, 1, 0)
+U.pRefresh.AutomaticSize = Enum.AutomaticSize.X
+U.pRefresh.BackgroundColor3 = CLR.card
+U.pRefresh.BorderSizePixel = 0
+U.pRefresh.AutoButtonColor = false
+U.pRefresh.Font = Enum.Font.GothamBold
+U.pRefresh.TextSize = 10
+U.pRefresh.TextColor3 = CLR.muted
+U.pRefresh.Text = "refresh"
+U.pRefresh.Parent = B.pBar
+corner(U.pRefresh, 7)
+pad(U.pRefresh, 10, 0, 10, 0)
+table.insert(S.themedLines, stroke(U.pRefresh, CLR.line, 1))
+U.pRefresh.MouseButton1Click:Connect(function() B.reloadFriends() end)
 
 local profPanel, profName, profAvatar, profStats, profCounts
 local profTarget
@@ -3314,6 +3382,7 @@ end)
 
 B.profSpy = profButton("spy", 121, 64, function()
     if not profTarget then return end
+    if not profTarget.Character then say("they are not in this server") return end
     if B.spyTarget == profTarget then
         stopSpy()
         B.profSpy.Text = "spy"
@@ -3325,6 +3394,7 @@ end)
 
 B.profFly = profButton("fly", 191, 56, function()
     if not profTarget then return end
+    if not profTarget.Character then say("they are not in this server") return end
     local c = profTarget.Character
     if B.spins[c] then
         endSpin(c)
@@ -3383,6 +3453,9 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 local function openProfile(p)
+    if type(p) == "table" then
+        p = { UserId = p.UserId, Name = p.Name, DisplayName = p.DisplayName }
+    end
     profTarget = p
     profPanel.Visible = true
     profName.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
@@ -3441,7 +3514,7 @@ local function playerRow(p, isFriend)
     lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextColor3 = isFriend and CLR.green or (p == LP and CLR.pink or CLR.txt)
-    lbl.Text = (isFriend and "★  " or "") .. p.DisplayName .. "  (@" .. p.Name .. ")"
+    lbl.Text = (isFriend and "★  " or "") .. (p.DisplayName or p.Name) .. "  (@" .. p.Name .. ")"
     lbl.ZIndex = 2
     lbl.Parent = row
 
@@ -3480,15 +3553,21 @@ local function playerRow(p, isFriend)
         go.Font = Enum.Font.GothamBold
         go.TextSize = 10
         go.TextColor3 = Color3.fromRGB(24, 18, 30)
-        go.Text = "tp"
         go.ZIndex = 4
         go.Parent = row
         corner(go, 6)
-        go.MouseButton1Click:Connect(function()
-            local c = p.Character
-            local root = c and c:FindFirstChild("HumanoidRootPart")
-            if root then teleportTo(root.CFrame) else say("no character") end
-        end)
+        local gid = (not p.Character) and S.presenceById[p.UserId]
+        if gid then
+            go.Text = "join"
+            go.MouseButton1Click:Connect(function() B.joinFriend(gid) end)
+        else
+            go.Text = "tp"
+            go.MouseButton1Click:Connect(function()
+                local c = p.Character
+                local root = c and c:FindFirstChild("HumanoidRootPart")
+                if root then teleportTo(root.CFrame) else say("they are not in this server") end
+            end)
+        end
     end
     return row
 end
@@ -3498,26 +3577,45 @@ buildPlayers = function()
         if child.Name == "PRow" or child.Name == "PHint" then child:Destroy() end
     end
     local n = 0
+    local hintMsg
     if S.pTab == "friends" then
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and S.friends[p.UserId] then
+        local known = S.friends or {}
+        local here = {}
+        for _, pp in ipairs(Players:GetPlayers()) do
+            if pp ~= LP then here[pp.UserId] = pp end
+        end
+        for _, pp in ipairs(Players:GetPlayers()) do
+            if pp ~= LP and known[pp.UserId] then
                 n = n + 1
-                local r = playerRow(p, true)
+                local r = playerRow(pp, true)
                 r.LayoutOrder = n
             end
         end
+        local ids = {}
+        for id in pairs(known) do
+            if not here[id] then table.insert(ids, id) end
+        end
+        table.sort(ids)
+        for _, id in ipairs(ids) do
+            n = n + 1
+            local nm = known[id]
+            local r = playerRow({ UserId = id, Name = nm, DisplayName = (S.friendDisp and S.friendDisp[id]) or nm }, true)
+            r.LayoutOrder = n
+        end
         if n == 0 then
-            sweepFriends()
-            local hint = Instance.new("TextLabel")
-            hint.Name = "PHint"
-            hint.Size = UDim2.new(1, 0, 0, 30)
-            hint.BackgroundTransparency = 1
-            hint.Font = Enum.Font.Gotham
-            hint.TextSize = 11
-            hint.TextXAlignment = Enum.TextXAlignment.Left
-            hint.TextColor3 = CLR.muted
-            hint.Text = S.friendBusy and "checking your friends..." or "none of your friends are in this server"
-            hint.Parent = B.pScroll
+            loadFriends(buildPlayers)
+            if S.friendsFailed and not S.friendBusy then
+                for _, pp in ipairs(Players:GetPlayers()) do
+                    n = n + 1
+                    local r = playerRow(pp)
+                    r.LayoutOrder = n
+                end
+                hintMsg = "could not read your friend list - showing this server"
+            elseif S.friendBusy then
+                hintMsg = "loading your friends..."
+            else
+                hintMsg = "no friends to show yet - press refresh"
+            end
         end
     else
         for _, p in ipairs(Players:GetPlayers()) do
@@ -3526,14 +3624,59 @@ buildPlayers = function()
             r.LayoutOrder = n
         end
     end
+    if hintMsg then
+        local hint = Instance.new("TextLabel")
+        hint.Name = "PHint"
+        hint.Size = UDim2.new(1, 0, 0, 30)
+        hint.BackgroundTransparency = 1
+        hint.Font = Enum.Font.Gotham
+        hint.TextSize = 11
+        hint.TextXAlignment = Enum.TextXAlignment.Left
+        hint.TextColor3 = CLR.muted
+        hint.Text = hintMsg
+        hint.Parent = B.pScroll
+    end
+end
+
+B.reloadFriends = function()
+    S.friends = {}
+    S.friendDisp = {}
+    S.friendsTried = false
+    S.friendsFailed = false
+    S.friendBusy = false
+    S.presence = {}
+    S.presenceById = {}
+    S.presenceReady = false
+    buildPlayers()
+    loadFriends(buildPlayers)
+    task.spawn(function()
+        task.wait(0.2)
+        S.presenceBusy = true
+        loadPresence(function()
+            S.presenceBusy = false
+            if S.pTab == "friends" then buildPlayers() end
+        end)
+    end)
 end
 
 selectPTab = function(mode)
     S.pTab = mode
     paintTabs(B.pSwitch, mode)
-    if mode == "friends" and not next(S.friends) then
+    if mode == "friends" then
+        S.friends = S.friends or {}
+        if not S.friendsTried then loadFriends(buildPlayers) end
+        if not S.presenceReady and not S.presenceBusy then
+            S.presenceBusy = true
+            task.delay(10, function() S.presenceBusy = false end)
+            task.spawn(function()
+                loadPresence(function()
+                    S.presenceBusy = false
+                    if S.pTab == "friends" then buildPlayers() end
+                end)
+            end)
+        end
         buildPlayers()
-        loadFriends(buildPlayers)
+        sweepFriends()
         return
     end
     buildPlayers()
@@ -3542,19 +3685,23 @@ end
 sweepFriends = function()
     if S.sweeping then return end
     S.sweeping = true
+    S.friends = S.friends or {}
+    -- watchdog: never leave the guard stuck on if the loop dies
+    task.delay(8, function() S.sweeping = false end)
     task.spawn(function()
         local found = false
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LP and not S.friends[p.UserId] then
-                local ok, yes = pcall(function() return LP:IsFriendsWith(p.UserId) end)
+                local ok, yes = pcall(function() return LP:IsFriendsWith(tonumber(p.UserId)) end)
                 if ok and yes then
                     S.friends[p.UserId] = p.Name
                     found = true
                 end
+                task.wait(0.04)
             end
         end
         S.sweeping = false
-        if found then buildPlayers() end
+        if S.pTab == "friends" then buildPlayers() end
     end)
 end
 
@@ -4019,6 +4166,51 @@ corner(U.serverRefresh, 8)
 table.insert(S.themed, U.serverRefresh)
 table.insert(S.themedLines, stroke(U.serverRefresh, CLR.line, 1))
 
+B.rejoinBusy = false
+B.joinFriend = function(gid)
+    if type(gid) ~= "string" or gid == "" then
+        say("no server found for them")
+        return
+    end
+    say("joining their server...", true)
+    task.spawn(function()
+        pcall(function() queue_on_teleport(S.loadLine or "") end)
+        local ok = pcall(function() B.TS:TeleportToPlaceInstance(game.PlaceId, gid, LP) end)
+        if not ok then say("could not join that server", true) end
+    end)
+end
+
+B.rejoin = function()
+    if B.rejoinBusy then return end
+    B.rejoinBusy = true
+    local TS = game:GetService("TeleportService")
+    say("rejoining this server...", true)
+    task.spawn(function()
+        pcall(function() queue_on_teleport(S.loadLine or "") end)
+        local function attempt()
+            return pcall(function()
+                if game.JobId == nil or game.JobId == "" then error("no server id") end
+                TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, LP)
+            end)
+        end
+        local ok = attempt()
+        if not ok then
+            say("rejoin refused - trying again", true)
+            task.wait(1)
+            ok = attempt()
+        end
+        if not ok then
+            say("could not rejoin this server", true)
+        end
+        task.delay(2, function() B.rejoinBusy = false end)
+    end)
+end
+pcall(function()
+    game:GetService("TeleportService").TeleportInitFailed:Connect(function(_, _, msg)
+        if B.rejoinBusy then say("rejoin failed: " .. tostring(msg), false) end
+    end)
+end)
+
 U.rejoin = Instance.new("TextButton")
 U.rejoin.Size = UDim2.new(1, 0, 0, 28)
 U.rejoin.BackgroundColor3 = CLR.card
@@ -4033,13 +4225,7 @@ U.rejoin.Parent = B.settingsBox
 corner(U.rejoin, 8)
 table.insert(S.themed, U.rejoin)
 table.insert(S.themedLines, stroke(U.rejoin, CLR.line, 1))
-U.rejoin.MouseButton1Click:Connect(function()
-    say("rejoining...", true)
-    local ok = pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
-    if not ok then
-        task.delay(1, function() pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end) end)
-    end
-end)
+U.rejoin.MouseButton1Click:Connect(function() B.rejoin() end)
 
 U.serverBox = Instance.new("Frame")
 U.serverBox.Size = UDim2.new(1, 0, 0, 0)
@@ -4114,11 +4300,7 @@ local function renderServers()
     local tag = string.sub(game.JobId, 1, 8)
     local here = #Players:GetPlayers()
     serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function()
-        say("rejoining...", true)
-        local ok = pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
-        if not ok then
-            task.delay(1, function() pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end) end)
-        end
+        B.rejoin()
     end, "rejoin")
 
     local total = #B.serverAll
@@ -4177,6 +4359,7 @@ local function refreshServers()
             end
             U.serverHead.Text = "current server " .. tag .. "  -  finding friends..."
             S.presence = {}
+            S.presenceById = {}
             S.presenceReady = false
             task.spawn(loadPresence)
             local guard2 = 0
@@ -4216,11 +4399,7 @@ local function refreshServers()
             clearServerBox()
             local here = #Players:GetPlayers()
             serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function()
-        say("rejoining...", true)
-        local ok = pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LP) end)
-        if not ok then
-            task.delay(1, function() pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end) end)
-        end
+        B.rejoin()
     end, "rejoin")
             U.serverHead.Text = (S.srvTab == "friends")
                 and "no friends in other servers right now"
