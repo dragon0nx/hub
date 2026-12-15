@@ -363,6 +363,8 @@ local function tile(name, parentFrame, clickFn)
     return b
 end
 
+local firstRun = false
+
 local function card(name, state, onclick, isValue)
     order = order + 1
     local row = Instance.new("Frame")
@@ -431,12 +433,28 @@ local function card(name, state, onclick, isValue)
     corner(dots, 5)
 
     if onclick then
-        dots.MouseButton1Click:Connect(onclick)
+        dots.MouseButton1Click:Connect(function()
+            if isValue then
+                firstRun = true
+            end
+            onclick()
+            firstRun = false
+        end)
         row.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                if isValue then
+                    firstRun = true
+                end
                 onclick()
+                firstRun = false
             end
         end)
+        if isValue then
+            box:GetPropertyChangedSignal("Text"):Connect(function()
+                if firstRun then return end
+                onclick()
+            end)
+        end
     end
 
     local star = Instance.new("TextButton")
@@ -464,7 +482,11 @@ local function mark(row, text, on)
     local lbl = row:FindFirstChild("State")
     if lbl then
         lbl.Text = text
-        lbl.TextColor3 = on and PINK or MUTED
+        lbl.TextColor3 = on and GREEN or MUTED
+        local nameLbl = row:FindFirstChildWhichIsA("TextLabel")
+        if nameLbl then
+            nameLbl.TextColor3 = on and TXT or TXT
+        end
     end
 end
 
@@ -514,39 +536,39 @@ local function startFly()
     hum.PlatformStand = true
 
     flyBV = Instance.new("BodyVelocity")
-    flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    flyBV.Name = "dragon0nxFly"
+    flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
     flyBV.Velocity = Vector3.zero
     flyBV.Parent = root
 
     flyBG = Instance.new("BodyGyro")
-    flyBG.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    flyBG.Name = "dragon0nxGyro"
+    flyBG.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    flyBG.P = 3000
     flyBG.CFrame = root.CFrame
     flyBG.Parent = root
 
     flyConn = RunService.RenderStepped:Connect(function()
         if not flying then return end
+        local held = UIS:GetKeysPressed()
         local dir = Vector3.zero
-        if flyKeys[Enum.KeyCode.W] then dir = dir + Camera.CFrame.LookVector end
-        if flyKeys[Enum.KeyCode.S] then dir = dir - Camera.CFrame.LookVector end
-        if flyKeys[Enum.KeyCode.A] then dir = dir - Camera.CFrame.RightVector end
-        if flyKeys[Enum.KeyCode.D] then dir = dir + Camera.CFrame.RightVector end
-        if flyKeys[Enum.KeyCode.Space] then dir = dir + Vector3.yAxis end
-        if flyKeys[Enum.KeyCode.LeftControl] then dir = dir - Vector3.yAxis end
+        for _, k in ipairs(held) do
+            local code = k.KeyCode
+            if code == Enum.KeyCode.W or code == Enum.KeyCode.Up then dir = dir + Camera.CFrame.LookVector end
+            if code == Enum.KeyCode.S or code == Enum.KeyCode.Down then dir = dir - Camera.CFrame.LookVector end
+            if code == Enum.KeyCode.A or code == Enum.KeyCode.Left then dir = dir - Camera.CFrame.RightVector end
+            if code == Enum.KeyCode.D or code == Enum.KeyCode.Right then dir = dir + Camera.CFrame.RightVector end
+            if code == Enum.KeyCode.Space then dir = dir + Vector3.yAxis end
+            if code == Enum.KeyCode.LeftControl then dir = dir - Vector3.yAxis end
+        end
         if dir.Magnitude > 0 then
             flyBV.Velocity = dir.Unit * flySpeed
+            flyBG.CFrame = CFrame.new(root.Position, root.Position + Camera.CFrame.LookVector)
         else
             flyBV.Velocity = Vector3.zero
         end
     end)
 end
-
-UIS.InputBegan:Connect(function(input, proc)
-    if proc then return end
-    flyKeys[input.KeyCode] = true
-end)
-UIS.InputEnded:Connect(function(input)
-    flyKeys[input.KeyCode] = false
-end)
 
 -- noclip ------------------------------------------------------------
 local noclipConn
@@ -857,7 +879,7 @@ tile("Noclip", rowA, function()
     local on = not nocRow:GetAttribute("on")
     nocRow:SetAttribute("on", on)
     setNoclip(on)
-    mark(nocRow, on and "Enabled" or "Disabled", on)
+    mark(nocRow, on and "ON" or "OFF", on)
     say(on and "noclip on" or "noclip off", on)
 end)
 
@@ -910,38 +932,39 @@ commandPage("character")
 commandPage("visuals")
 
 -- movement cards
-local flyRow = card("Fly", "Disabled", function()
-    if flying then stopFly() mark(flyRow, "Disabled", false) say("fly off")
-    else startFly() mark(flyRow, "Enabled", true) say("fly on", true) end
+local flyRow = card("Fly", "OFF", function()
+    if flying then stopFly() mark(flyRow, "OFF", false) say("fly off")
+    else startFly() mark(flyRow, "ON", true) say("fly on", true) end
 end)
 
 local flySpeedRow = card("Fly Speed", tostring(flySpeed), function()
     local n = valueOf(flySpeedRow)
     if n and n > 0 and n < 2000 then
         flySpeed = n
+        if flying and flyBV then flyBV.Velocity = flyBV.Velocity.Unit * n end
         say("fly speed " .. n, true)
     else
         say("use 1 - 2000")
     end
 end, true)
 
-local nocRow = card("Noclip", "Disabled", function()
+local nocRow = card("Noclip", "OFF", function()
     local on = nocRow:GetAttribute("on")
     on = not on
     nocRow:SetAttribute("on", on)
     setNoclip(on)
-    mark(nocRow, on and "Enabled" or "Disabled", on)
+    mark(nocRow, on and "ON" or "OFF", on)
 end)
 
-local ctRow = card("Click TP (E)", "Disabled", function()
+local ctRow = card("Click TP (E)", "OFF", function()
     local on = ctRow:GetAttribute("on")
     on = not on
     ctRow:SetAttribute("on", on)
     setClickTP(on)
-    mark(ctRow, on and "Enabled" or "Disabled", on)
+    mark(ctRow, on and "ON" or "OFF", on)
 end)
 
-local airRow = card("Air Walk", "Disabled", function()
+local airRow = card("Air Walk", "OFF", function()
     local on = airRow:GetAttribute("on")
     on = not on
     airRow:SetAttribute("on", on)
@@ -952,7 +975,7 @@ local airRow = card("Air Walk", "Disabled", function()
         workspace.Gravity = gravityValue
         say("gravity back")
     end
-    mark(airRow, on and "Enabled" or "Disabled", on)
+    mark(airRow, on and "ON" or "OFF", on)
 end)
 
 section("walk")
@@ -1001,7 +1024,7 @@ local hpRow = card("Hip Height", tostring(heightValue), function()
     end
 end, true)
 
-local invisRow = card("Invisible", "Disabled", function()
+local invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
     invisRow:SetAttribute("on", on)
@@ -1011,7 +1034,7 @@ local invisRow = card("Invisible", "Disabled", function()
             if part:IsA("BasePart") then part.LocalTransparencyModifier = on and 1 or 0 end
         end
     end
-    mark(invisRow, on and "Enabled" or "Disabled", on)
+    mark(invisRow, on and "ON" or "OFF", on)
 end)
 
 local ragRow = card("Anti Ragdoll", "Disabled", function()
@@ -1022,20 +1045,20 @@ local ragRow = card("Anti Ragdoll", "Disabled", function()
 end)
 
 -- visuals cards
-local brightRow = card("Fullbright", "Disabled", function()
+local brightRow = card("Fullbright", "OFF", function()
     local on = brightRow:GetAttribute("on")
     on = not on
     brightRow:SetAttribute("on", on)
     setBright(on)
-    mark(brightRow, on and "Enabled" or "Disabled", on)
+    mark(brightRow, on and "ON" or "OFF", on)
 end)
 
-local espRow = card("ESP Players", "Disabled", function()
+local espRow = card("ESP Players", "OFF", function()
     local on = espRow:GetAttribute("on")
     on = not on
     espRow:SetAttribute("on", on)
     setESP(on)
-    mark(espRow, on and "Enabled" or "Disabled", on)
+    mark(espRow, on and "ON" or "OFF", on)
 end)
 
 
@@ -1409,16 +1432,24 @@ end)
 
 -- drag --------------------------------------------------------------
 local dragging, dragStart, startPos
-header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = true
-        dragStart = input.Position
-        startPos = win.Position
-    end
+win.Active = true
+local dragLayer = Instance.new("TextButton")
+dragLayer.Name = "DragLayer"
+dragLayer.Size = UDim2.new(1, 0, 0, 44)
+dragLayer.BackgroundTransparency = 1
+dragLayer.Text = ""
+dragLayer.AutoButtonColor = false
+dragLayer.Parent = header
+
+dragLayer.MouseButton1Down:Connect(function()
+    dragging = true
+    dragStart = UIS:GetMouseLocation()
+    startPos = win.Position
 end)
 UIS.InputChanged:Connect(function(input)
     if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local delta = input.Position - dragStart
+        local now = UIS:GetMouseLocation()
+        local delta = now - dragStart
         win.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
     end
 end)
