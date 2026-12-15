@@ -14,10 +14,12 @@ end
 if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
-if _G.dragon0nxFlingConn then
-    pcall(function() _G.dragon0nxFlingConn:Disconnect() end)
-    _G.dragon0nxFlingConn = nil
+if _G.dragon0nxFlingConns then
+    for _, cn in ipairs(_G.dragon0nxFlingConns) do
+        pcall(function() cn:Disconnect() end)
+    end
 end
+_G.dragon0nxFlingConns = {}
 if _G.dragon0nxHexThread then
     pcall(function() task.cancel(_G.dragon0nxHexThread) end)
 end
@@ -1221,54 +1223,85 @@ local function flingTarget(char)
     local tRoot = char and char:FindFirstChild("HumanoidRootPart")
     if not root or not tRoot then return end
     local now = os.clock()
-    if B.flingCd[char] and now - B.flingCd[char] < 0.6 then return end
+    if B.flingCd[char] and now - B.flingCd[char] < 0.8 then return end
     B.flingCd[char] = now
 
     local dir = tRoot.Position - root.Position
     if dir.Magnitude < 0.2 then dir = Vector3.new(0, 0, 1) end
     dir = dir.Unit
 
-    -- huge velocity on the target: this is what actually throws them
-    tRoot.AssemblyLinearVelocity = dir * 4200 + Vector3.new(0, 2600, 0)
-    pcall(function()
-        tRoot.AssemblyAngularVelocity = Vector3.new(
-            math.random(-900, 900), math.random(-900, 900), math.random(-900, 900))
+    -- their own client simulates them, so their walk code pulls them back the
+    -- instant we let go. PlatformStand takes the humanoid's hands off the
+    -- controls for the duration and we put it back exactly as we found it.
+    local tHum = char:FindFirstChildOfClass("Humanoid")
+    local wasStand = false
+    if tHum then
+        wasStand = tHum.PlatformStand
+        pcall(function() tHum.PlatformStand = true end)
+    end
+
+    local push = dir * 2600 + Vector3.new(0, 2100, 0)
+    local spin = Vector3.new(math.random(-900, 900), math.random(-900, 900), math.random(-900, 900))
+    local t0 = os.clock()
+
+    -- one velocity write loses the race against their physics step. Repeating
+    -- it every frame for half a second wins it, because the server applies each
+    -- write before their client simulates the next one.
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        local dead = not tRoot.Parent
+        if dead or os.clock() - t0 > 0.5 then
+            pcall(function() conn:Disconnect() end)
+            if tHum and tHum.Parent then pcall(function() tHum.PlatformStand = wasStand end) end
+            return
+        end
+        pcall(function()
+            tRoot.AssemblyLinearVelocity = push
+            tRoot.AssemblyAngularVelocity = spin
+            if tHum and tHum.Parent then tHum.PlatformStand = true end
+        end)
     end)
 
-    -- a short-lived constraint holds the throw instead of letting it decay at once
-    local bv = Instance.new("BodyVelocity")
-    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-    bv.Velocity = dir * 2600 + Vector3.new(0, 1500, 0)
-    bv.Parent = tRoot
-    game:GetService("Debris"):AddItem(bv, 0.3)
-
-    -- spike our own velocity for a frame so the server registers the transfer
+    -- a brief hop of our own so the collision reads as a real hit, but far
+    -- gentler than before so we don't launch ourselves with them
     local saved = root.AssemblyLinearVelocity
-    root.AssemblyLinearVelocity = saved * 400 + Vector3.new(0, 900, 0)
-    task.delay(0.07, function()
-        if root.Parent then pcall(function() root.AssemblyLinearVelocity = saved end) end
-    end)
+    if saved.Magnitude < 400 then
+        pcall(function() root.AssemblyLinearVelocity = saved + Vector3.new(0, 120, 0) end)
+    end
 
     say("flung " .. char.Name, true)
 end
 
 local function hookFling()
-    if _G.dragon0nxFlingConn then
-        pcall(function() _G.dragon0nxFlingConn:Disconnect() end)
-        _G.dragon0nxFlingConn = nil
+    if _G.dragon0nxFlingConns then
+        for _, cn in ipairs(_G.dragon0nxFlingConns) do
+            pcall(function() cn:Disconnect() end)
+        end
     end
+    _G.dragon0nxFlingConns = {}
+
     local c = LP.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    if not h then return end
-    _G.dragon0nxFlingConn = h.Touched:Connect(function(hit)
+    if not c then return end
+    local root = c:FindFirstChild("HumanoidRootPart")
+    local h = c:FindFirstChildOfClass("Humanoid")
+
+    local function onTouch(hit)
         if not B.flingOn then return end
-        local other = hit.Parent
+        local other = hit and hit.Parent
         if not other or other == c then return end
         if not Players:GetPlayerFromCharacter(other) then return end
         if other:FindFirstChildOfClass("Humanoid") then
             flingTarget(other)
         end
-    end)
+    end
+
+    -- both the root and the humanoid, so a shoulder or hip brush counts too
+    if root then
+        table.insert(_G.dragon0nxFlingConns, root.Touched:Connect(onTouch))
+    end
+    if h then
+        table.insert(_G.dragon0nxFlingConns, h.Touched:Connect(onTouch))
+    end
 end
 
 local function setFling(on)
@@ -1276,9 +1309,11 @@ local function setFling(on)
     if on then
         hookFling()
     else
-        if _G.dragon0nxFlingConn then
-            pcall(function() _G.dragon0nxFlingConn:Disconnect() end)
-            _G.dragon0nxFlingConn = nil
+        if _G.dragon0nxFlingConns then
+            for _, cn in ipairs(_G.dragon0nxFlingConns) do
+                pcall(function() cn:Disconnect() end)
+            end
+            _G.dragon0nxFlingConns = {}
         end
     end
 end
