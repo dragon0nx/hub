@@ -1,11 +1,12 @@
 -- dragon0nx hub v1.2  |  press J to open / close
 local UIS = game:GetService("UserInputService")
+local B = {}
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
-local HS = game:GetService("HttpService")
+B.HS = game:GetService("HttpService")
 local Camera = workspace.CurrentCamera
-local Lighting = game:GetService("Lighting")
+B.Lighting = game:GetService("Lighting")
 
 if game.CoreGui:FindFirstChild("dragon0nxHub") then
     game.CoreGui.dragon0nxHub:Destroy()
@@ -44,9 +45,9 @@ local S = {}
 local U = {}
 local heading
 
-local HEX = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABMNDhEODBMRDxEVFBMXHTAfHRoaHToqLCMwRT1JR0Q9Q0FMVm1dTFFoUkFDX4JgaHF1e3x7SlyGkIV3j214e3b/2wBDARQVFR0ZHTgfHzh2T0NPdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnb/wAARCAC+AL4DASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwb/xAAnEAEBAAEEAgICAgIDAAAAAAAAARECITFRQWEScSKBMqEDkRNisf/EABYBAQEBAAAAAAAAAAAAAAAAAAABAv/EAB0RAQEBAAMAAwEAAAAAAAAAAAABEQIhMRJBUWH/2gAMAwEAAhEDEQA/APGgAAQFTyoAB6AhcigkDgzAKE7UDONOPN5QvoyLokUEQVACqgH6MgARf0AIpzQD0Ya06cy45gsmoinAgEhgEkUgCeVLMmIDWizTfleZx9spxVF3rEoqYEAwTeAIqAC4TgFQqwDHsip5BTg/ROQN+z7UwAJKt44BPOy79mFA1Yztx4Qu1P0Lbt1Lwb9xrb4+6gWYz9qtiSiCedi0A3IqUAE5BTjYIBknakAL2qXfYFzO052itaJLqxdpfIsm3EFsstl5gIzNtqq2GPQtS6bLvyNarm583lCHL3pEalxqmOUwH0unTmW+IyXjYC3pE9NJzuIIuE9AJVKBgip3gFJdzcnAGPtZAzgFOIfR5mQaurOMzNkw1oumap8pt3nhkTGpzu6urTdOqy+Ea135aNPc2+4x+XUIcpJei73E8GPZp49qrLPF+1NXCb9f2Bdkk2LzMqDNmwqeQEvLTMA/acXdpLAMqhAU4qpOwXJN7npUu1yDRZmBep5AlzFm5NlFmAXsC+9s38bnxT5RZvc/6URnm+orUmZe5uyLZiWZjOdlvrkxgRLSTZbwkBEu1aZ5oByqX0ASNXVLpx8NP3ugt6WW6eLZ9JL3yHkNrSXfY37Jtb2IuJ0WY3iluICiSXHJc4BrRqs3lxlbqt5uUExr5XzTGJOhqbf478t5eIxc9/0ReU8rWm/H8uuPtf8X/l1+v9RzlucVTN9Jz5cZnGmq3VvWVZmcKzbvdVnndbnAImEnSpeQVLcG55BTTjfNx+k54AW+tycBxQUvZmE3v0C5vRzZLsFmZ7BoSbwt29i4S4tmMxc+ibQEa138seJtGWrc6c+YzmdpGufupq4z0s352+0szd+BUNWnjeWekLxsZC/wZzjZbUEMpO1TigqWZVKBSBAUnaYWApxfsM7zyClqY+zi5BoRQJcqzje3gx7oLzfRskuyg6fz/AMf/AG0f+OZNV03OnlMe0jXK7n6W4+0xs1+Px3/l2yqWYWIrPIipzT9kAwl2aS0E+2kJQVPJkgLv6J5C9gqyZ27ZyZ3CN658dVmm5k800avjqzZPTIi73sUTPg+UVC/y2M3r+yKCTm5VLtuZgFSW4LvsAXIICpeTJOwM+k8ql9AoigE6DkFPKYJtsCl7C0FM7Jgs6BZsIATpU5piAc1Um2wBQtTAKkMAAJzQVKqALjBpuLnAKm/aicCKVMrOwDyqUFGfkZzsCw3UAnAmcJ8gWm/onagnkKZAFktlx4mUAScKbfsEMhyD/9k="
+B.HEX = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABMNDhEODBMRDxEVFBMXHTAfHRoaHToqLCMwRT1JR0Q9Q0FMVm1dTFFoUkFDX4JgaHF1e3x7SlyGkIV3j214e3b/2wBDARQVFR0ZHTgfHzh2T0NPdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnb/wAARCAC+AL4DASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwb/xAAnEAEBAAEEAgICAgIDAAAAAAAAARECITFRQWEScSKBMqEDkRNisf/EABYBAQEBAAAAAAAAAAAAAAAAAAABAv/EAB0RAQEBAAMAAwEAAAAAAAAAAAABEQIhMRJBUWH/2gAMAwEAAhEDEQA/APGgAAQFTyoAB6AhcigkDgzAKE7UDONOPN5QvoyLokUEQVACqgH6MgARf0AIpzQD0Ya06cy45gsmoinAgEhgEkUgCeVLMmIDWizTfleZx9spxVF3rEoqYEAwTeAIqAC4TgFQqwDHsip5BTg/ROQN+z7UwAJKt44BPOy79mFA1Yztx4Qu1P0Lbt1Lwb9xrb4+6gWYz9qtiSiCedi0A3IqUAE5BTjYIBknakAL2qXfYFzO052itaJLqxdpfIsm3EFsstl5gIzNtqq2GPQtS6bLvyNarm583lCHL3pEalxqmOUwH0unTmW+IyXjYC3pE9NJzuIIuE9AJVKBgip3gFJdzcnAGPtZAzgFOIfR5mQaurOMzNkw1oumap8pt3nhkTGpzu6urTdOqy+Ea135aNPc2+4x+XUIcpJei73E8GPZp49qrLPF+1NXCb9f2Bdkk2LzMqDNmwqeQEvLTMA/acXdpLAMqhAU4qpOwXJN7npUu1yDRZmBep5AlzFm5NlFmAXsC+9s38bnxT5RZvc/6URnm+orUmZe5uyLZiWZjOdlvrkxgRLSTZbwkBEu1aZ5oByqX0ASNXVLpx8NP3ugt6WW6eLZ9JL3yHkNrSXfY37Jtb2IuJ0WY3iluICiSXHJc4BrRqs3lxlbqt5uUExr5XzTGJOhqbf478t5eIxc9/0ReU8rWm/H8uuPtf8X/l1+v9RzlucVTN9Jz5cZnGmq3VvWVZmcKzbvdVnndbnAImEnSpeQVLcG55BTTjfNx+k54AW+tycBxQUvZmE3v0C5vRzZLsFmZ7BoSbwt29i4S4tmMxc+ibQEa138seJtGWrc6c+YzmdpGufupq4z0s352+0szd+BUNWnjeWekLxsZC/wZzjZbUEMpO1TigqWZVKBSBAUnaYWApxfsM7zyClqY+zi5BoRQJcqzje3gx7oLzfRskuyg6fz/AMf/AG0f+OZNV03OnlMe0jXK7n6W4+0xs1+Px3/l2yqWYWIrPIipzT9kAwl2aS0E+2kJQVPJkgLv6J5C9gqyZ27ZyZ3CN658dVmm5k800avjqzZPTIi73sUTPg+UVC/y2M3r+yKCTm5VLtuZgFSW4LvsAXIICpeTJOwM+k8ql9AoigE6DkFPKYJtsCl7C0FM7Jgs6BZsIATpU5piAc1Um2wBQtTAKkMAAJzQVKqALjBpuLnAKm/aicCKVMrOwDyqUFGfkZzsCw3UAnAmcJ8gWm/onagnkKZAFktlx4mUAScKbfsEMhyD/9k="
 
-local ACCENTS = {
+B.ACCENTS = {
     { "pink",   Color3.fromRGB(233, 137, 206), Color3.fromRGB(74, 38, 70),  Color3.fromRGB(74, 44, 74),  Color3.fromRGB(30, 22, 32) },
     { "blue",   Color3.fromRGB(116, 182, 255), Color3.fromRGB(28, 50, 78),  Color3.fromRGB(36, 54, 82),  Color3.fromRGB(18, 26, 38) },
     { "green",  Color3.fromRGB(126, 220, 158), Color3.fromRGB(26, 64, 42),  Color3.fromRGB(34, 66, 50),  Color3.fromRGB(17, 30, 24) },
@@ -55,14 +56,14 @@ local ACCENTS = {
     { "red",    Color3.fromRGB(255, 104, 122), Color3.fromRGB(78, 26, 36),  Color3.fromRGB(74, 38, 44),  Color3.fromRGB(32, 19, 24) },
 }
 
-local ARROW = "  >  "
-local PAD = Instance.new("UIPadding")
-local WARNED = false
+B.ARROW = "  >  "
+B.PAD = Instance.new("UIPadding")
+B.WARNED = false
 S.hoverCards = {}
 
 local function warn300()
-    if WARNED then return end
-    WARNED = true
+    if B.WARNED then return end
+    B.WARNED = true
     warn("dragon0nx hub: for the background image to work, Potassium settings > Editor > RichText/image must be ON")
 end
 
@@ -112,22 +113,22 @@ local function pad(obj, l, t, r, b)
 end
 
 -- root ---------------------------------------------------------------
-local gui = Instance.new("ScreenGui")
-gui.Name = "dragon0nxHub"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = game.CoreGui
+B.gui = Instance.new("ScreenGui")
+B.gui.Name = "dragon0nxHub"
+B.gui.ResetOnSpawn = false
+B.gui.IgnoreGuiInset = true
+B.gui.DisplayOrder = 999
+B.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+B.gui.Parent = game.CoreGui
 
-local glow = Instance.new("ImageLabel")
-glow.Name = "Glow"
-glow.Size = UDim2.new(0, 120, 0, 120)
-glow.Position = UDim2.new(0, -30, 0, -30)
-glow.BackgroundTransparency = 1
-glow.Image = HEX
-glow.ImageTransparency = 1
-glow.Parent = gui
+B.glow = Instance.new("ImageLabel")
+B.glow.Name = "Glow"
+B.glow.Size = UDim2.new(0, 120, 0, 120)
+B.glow.Position = UDim2.new(0, -30, 0, -30)
+B.glow.BackgroundTransparency = 1
+B.glow.Image = B.HEX
+B.glow.ImageTransparency = 1
+B.glow.Parent = B.gui
 
 U.win = Instance.new("Frame")
 U.win.Name = "Window"
@@ -138,38 +139,38 @@ U.win.BackgroundTransparency = 0
 U.win.BorderSizePixel = 0
 U.win.Active = true
 U.win.ClipsDescendants = true
-U.win.Parent = gui
+U.win.Parent = B.gui
 corner(U.win, 12)
 
-local shadow = Instance.new("Frame")
-shadow.Size = UDim2.new(1, 0, 1, 0)
-shadow.BackgroundColor3 = CLR.bg
-shadow.BackgroundTransparency = 0
-shadow.BorderSizePixel = 0
-shadow.Parent = U.win
-corner(shadow, 12)
-local shadowStroke = stroke(shadow, Color3.fromRGB(0, 0, 0), 1)
-shadowStroke.Transparency = 0.55
+B.shadow = Instance.new("Frame")
+B.shadow.Size = UDim2.new(1, 0, 1, 0)
+B.shadow.BackgroundColor3 = CLR.bg
+B.shadow.BackgroundTransparency = 0
+B.shadow.BorderSizePixel = 0
+B.shadow.Parent = U.win
+corner(B.shadow, 12)
+B.shadowStroke = stroke(B.shadow, Color3.fromRGB(0, 0, 0), 1)
+B.shadowStroke.Transparency = 0.55
 
-local grad = Instance.new("Frame")
-grad.Name = "Veil"
-grad.Size = UDim2.new(1, 0, 1, 0)
-grad.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
-grad.BackgroundTransparency = 0.42
-grad.BorderSizePixel = 0
-grad.Parent = U.win
-corner(grad, 12)
+B.grad = Instance.new("Frame")
+B.grad.Name = "Veil"
+B.grad.Size = UDim2.new(1, 0, 1, 0)
+B.grad.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
+B.grad.BackgroundTransparency = 0.42
+B.grad.BorderSizePixel = 0
+B.grad.Parent = U.win
+corner(B.grad, 12)
 
 -- honeycomb background ----------------------------------------------
-local hexLayer = Instance.new("Frame")
-hexLayer.Name = "Background"
-hexLayer.Size = UDim2.new(1, 0, 1, 0)
-hexLayer.BackgroundTransparency = 1
-hexLayer.BorderSizePixel = 0
-hexLayer.ClipsDescendants = true
-hexLayer.ZIndex = 1
-hexLayer.Parent = U.win
-corner(hexLayer, 12)
+B.hexLayer = Instance.new("Frame")
+B.hexLayer.Name = "Background"
+B.hexLayer.Size = UDim2.new(1, 0, 1, 0)
+B.hexLayer.BackgroundTransparency = 1
+B.hexLayer.BorderSizePixel = 0
+B.hexLayer.ClipsDescendants = true
+B.hexLayer.ZIndex = 1
+B.hexLayer.Parent = U.win
+corner(B.hexLayer, 12)
 
 S.hexBars = {}
 S.hexMain = {}
@@ -187,7 +188,7 @@ local function hexEdge(cx, cy, len, deg, host, z)
     b.BorderSizePixel = 0
     b.BackgroundTransparency = 0.3
     b.ZIndex = z or 1
-    b.Parent = host or hexLayer
+    b.Parent = host or B.hexLayer
     table.insert(S.hexBars, b)
     local band = (z == 40) and S.hexProf or S.hexMain
     table.insert(band, { b = b, p = ((cx * 0.62) + (cy * 0.95)) / 340 })
@@ -221,9 +222,9 @@ local function buildHexes(host, w, h, r, z)
         row = row + 1
     end
 end
-buildHexes(hexLayer, 620, 620, 38, 1)
+buildHexes(B.hexLayer, 620, 620, 38, 1)
 
-local TAU = math.pi * 2
+B.TAU = math.pi * 2
 
 local function recolourHex(col)
     CLR.hexline = col
@@ -241,7 +242,7 @@ local function paintBand(band, phase)
     for _, e in ipairs(band) do
         local bar = e.b
         if bar.Parent then
-            local t = (math.sin(e.p * TAU - phase * TAU) + 1) * 0.5
+            local t = (math.sin(e.p * B.TAU - phase * B.TAU) + 1) * 0.5
             bar.BackgroundColor3 = Color3.new(dr + (hr - dr) * t, dg + (hg - dg) * t, db + (hb - db) * t)
             bar.BackgroundTransparency = 0.88 - 0.56 * t
         end
@@ -250,7 +251,7 @@ end
 
 _G.dragon0nxHexThread = task.spawn(function()
     local phase, acc = 0, 0
-    while gui.Parent do
+    while B.gui.Parent do
         local dt = RunService.Heartbeat:Wait()
         acc = acc + dt
         phase = (phase + dt * 0.20) % 1
@@ -263,7 +264,7 @@ _G.dragon0nxHexThread = task.spawn(function()
     end
 end)
 
-local winStroke = stroke(U.win, CLR.line, 1)
+B.winStroke = stroke(U.win, CLR.line, 1)
 
 -- U.header -------------------------------------------------------------
 U.header = Instance.new("Frame")
@@ -272,71 +273,71 @@ U.header.Size = UDim2.new(1, 0, 0, 44)
 U.header.BackgroundTransparency = 1
 U.header.Parent = U.win
 
-local logo = Instance.new("Frame")
-logo.Size = UDim2.fromOffset(24, 24)
-logo.Position = UDim2.fromOffset(16, 10)
-logo.BackgroundColor3 = CLR.pink
-logo.BackgroundTransparency = 0.82
-logo.BorderSizePixel = 0
-logo.Parent = U.header
-logo.ZIndex = 5
-corner(logo, 7)
-stroke(logo, CLR.pink, 1)
+B.logo = Instance.new("Frame")
+B.logo.Size = UDim2.fromOffset(24, 24)
+B.logo.Position = UDim2.fromOffset(16, 10)
+B.logo.BackgroundColor3 = CLR.pink
+B.logo.BackgroundTransparency = 0.82
+B.logo.BorderSizePixel = 0
+B.logo.Parent = U.header
+B.logo.ZIndex = 5
+corner(B.logo, 7)
+stroke(B.logo, CLR.pink, 1)
 
-local logoText = Instance.new("TextLabel")
-logoText.Size = UDim2.new(1, 0, 1, 0)
-logoText.BackgroundTransparency = 1
-logoText.Font = Enum.Font.GothamBold
-logoText.TextSize = 12
-logoText.TextColor3 = CLR.pink
-logoText.Text = "d"
-logoText.Parent = logo
-logoText.ZIndex = 6
+B.logoText = Instance.new("TextLabel")
+B.logoText.Size = UDim2.new(1, 0, 1, 0)
+B.logoText.BackgroundTransparency = 1
+B.logoText.Font = Enum.Font.GothamBold
+B.logoText.TextSize = 12
+B.logoText.TextColor3 = CLR.pink
+B.logoText.Text = "d"
+B.logoText.Parent = B.logo
+B.logoText.ZIndex = 6
 
-local brand = Instance.new("TextLabel")
-brand.Size = UDim2.new(0, 150, 0, 16)
-brand.Position = UDim2.fromOffset(50, 8)
-brand.BackgroundTransparency = 1
-brand.Font = Enum.Font.GothamBold
-brand.TextSize = 13
-brand.TextXAlignment = Enum.TextXAlignment.Left
-brand.TextColor3 = CLR.txt
-brand.Text = "dragon0nx"
-brand.Parent = U.header
-brand.ZIndex = 5
+B.brand = Instance.new("TextLabel")
+B.brand.Size = UDim2.new(0, 150, 0, 16)
+B.brand.Position = UDim2.fromOffset(50, 8)
+B.brand.BackgroundTransparency = 1
+B.brand.Font = Enum.Font.GothamBold
+B.brand.TextSize = 13
+B.brand.TextXAlignment = Enum.TextXAlignment.Left
+B.brand.TextColor3 = CLR.txt
+B.brand.Text = "dragon0nx"
+B.brand.Parent = U.header
+B.brand.ZIndex = 5
 
-local ver = Instance.new("TextLabel")
-ver.Size = UDim2.new(0, 150, 0, 12)
-ver.Position = UDim2.fromOffset(50, 24)
-ver.BackgroundTransparency = 1
-ver.Font = Enum.Font.Gotham
-ver.TextSize = 10
-ver.TextXAlignment = Enum.TextXAlignment.Left
-ver.TextColor3 = CLR.muted
-ver.Text = "mic up  ·  v1.2"
-ver.Parent = U.header
-ver.ZIndex = 5
+B.ver = Instance.new("TextLabel")
+B.ver.Size = UDim2.new(0, 150, 0, 12)
+B.ver.Position = UDim2.fromOffset(50, 24)
+B.ver.BackgroundTransparency = 1
+B.ver.Font = Enum.Font.Gotham
+B.ver.TextSize = 10
+B.ver.TextXAlignment = Enum.TextXAlignment.Left
+B.ver.TextColor3 = CLR.muted
+B.ver.Text = "mic up  ·  v1.2"
+B.ver.Parent = U.header
+B.ver.ZIndex = 5
 
-local dot = Instance.new("Frame")
-dot.Size = UDim2.fromOffset(6, 6)
-dot.Position = UDim2.new(1, -142, 0, 19)
-dot.BackgroundColor3 = CLR.green
-dot.BorderSizePixel = 0
-dot.Parent = U.header
-dot.ZIndex = 5
-corner(dot, 3)
+B.dot = Instance.new("Frame")
+B.dot.Size = UDim2.fromOffset(6, 6)
+B.dot.Position = UDim2.new(1, -142, 0, 19)
+B.dot.BackgroundColor3 = CLR.green
+B.dot.BorderSizePixel = 0
+B.dot.Parent = U.header
+B.dot.ZIndex = 5
+corner(B.dot, 3)
 
-local dotLabel = Instance.new("TextLabel")
-dotLabel.Size = UDim2.fromOffset(60, 12)
-dotLabel.Position = UDim2.new(1, -132, 0, 16)
-dotLabel.BackgroundTransparency = 1
-dotLabel.Font = Enum.Font.Gotham
-dotLabel.TextSize = 10
-dotLabel.TextXAlignment = Enum.TextXAlignment.Left
-dotLabel.TextColor3 = CLR.muted
-dotLabel.Text = "attached"
-dotLabel.Parent = U.header
-dotLabel.ZIndex = 5
+B.dotLabel = Instance.new("TextLabel")
+B.dotLabel.Size = UDim2.fromOffset(60, 12)
+B.dotLabel.Position = UDim2.new(1, -132, 0, 16)
+B.dotLabel.BackgroundTransparency = 1
+B.dotLabel.Font = Enum.Font.Gotham
+B.dotLabel.TextSize = 10
+B.dotLabel.TextXAlignment = Enum.TextXAlignment.Left
+B.dotLabel.TextColor3 = CLR.muted
+B.dotLabel.Text = "attached"
+B.dotLabel.Parent = U.header
+B.dotLabel.ZIndex = 5
 
 local function winBtn(x, label)
     local b = Instance.new("TextButton")
@@ -358,61 +359,61 @@ local function winBtn(x, label)
     return b
 end
 
-local minBtn = winBtn(-72, "_")
-local closeBtn = winBtn(-42, "X")
-closeBtn.MouseEnter:Connect(function() closeBtn.TextColor3 = CLR.red end)
+B.minBtn = winBtn(-72, "_")
+B.closeBtn = winBtn(-42, "X")
+B.closeBtn.MouseEnter:Connect(function() B.closeBtn.TextColor3 = CLR.red end)
 
 -- shortcut pill
-local keyPill = Instance.new("TextLabel")
-keyPill.Size = UDim2.fromOffset(46, 18)
-keyPill.Position = UDim2.new(1, -40, 1, -26)
-keyPill.BackgroundColor3 = CLR.card
-keyPill.BackgroundTransparency = 0.2
-keyPill.BorderSizePixel = 0
-keyPill.Font = Enum.Font.GothamBold
-keyPill.TextSize = 9
-keyPill.TextColor3 = CLR.muted
-keyPill.Text = "J HIDE"
-keyPill.Parent = U.win
-corner(keyPill, 6)
-stroke(keyPill, CLR.line, 1)
+B.keyPill = Instance.new("TextLabel")
+B.keyPill.Size = UDim2.fromOffset(46, 18)
+B.keyPill.Position = UDim2.new(1, -40, 1, -26)
+B.keyPill.BackgroundColor3 = CLR.card
+B.keyPill.BackgroundTransparency = 0.2
+B.keyPill.BorderSizePixel = 0
+B.keyPill.Font = Enum.Font.GothamBold
+B.keyPill.TextSize = 9
+B.keyPill.TextColor3 = CLR.muted
+B.keyPill.Text = "J HIDE"
+B.keyPill.Parent = U.win
+corner(B.keyPill, 6)
+stroke(B.keyPill, CLR.line, 1)
 
 -- sidebar ------------------------------------------------------------
-local side = Instance.new("Frame")
-side.Name = "Sidebar"
-side.Size = UDim2.new(0, 152, 1, -44)
-side.Position = UDim2.fromOffset(0, 44)
-side.BackgroundColor3 = CLR.panel
-side.BackgroundTransparency = 0.05
-side.BorderSizePixel = 0
-side.Parent = U.win
+B.side = Instance.new("Frame")
+B.side.Name = "Sidebar"
+B.side.Size = UDim2.new(0, 152, 1, -44)
+B.side.Position = UDim2.fromOffset(0, 44)
+B.side.BackgroundColor3 = CLR.panel
+B.side.BackgroundTransparency = 0.05
+B.side.BorderSizePixel = 0
+B.side.Parent = U.win
 
-local sidePad = pad(side, 10, 12, 10, 12)
+B.sidePad = pad(B.side, 10, 12, 10, 12)
 
-local navHolder = Instance.new("Frame")
-navHolder.Size = UDim2.new(1, 0, 1, 0)
-navHolder.BackgroundTransparency = 1
-navHolder.Parent = side
+B.navHolder = Instance.new("Frame")
+B.navHolder.Size = UDim2.new(1, 0, 1, 0)
+B.navHolder.BackgroundTransparency = 1
+B.navHolder.Parent = B.side
 
-local navList = list(navHolder, 4)
+B.navList = list(B.navHolder, 4)
 
-local main = Instance.new("Frame")
-main.Name = "Main"
-main.Size = UDim2.new(1, -152, 1, -44)
-main.Position = UDim2.fromOffset(152, 44)
-main.BackgroundTransparency = 1
-main.Parent = U.win
-pad(main, 14, 4, 14, 10)
+B.main = Instance.new("Frame")
+B.main.Name = "Main"
+B.main.Size = UDim2.new(1, -152, 1, -44)
+B.main.Position = UDim2.fromOffset(152, 44)
+B.main.BackgroundTransparency = 1
+B.main.Parent = U.win
+pad(B.main, 14, 4, 14, 10)
 
-local pageTitle = Instance.new("TextLabel")
-pageTitle.Size = UDim2.new(1, 0, 0, 22)
-pageTitle.BackgroundTransparency = 1
-pageTitle.Font = Enum.Font.GothamBold
-pageTitle.TextSize = 16
-pageTitle.TextXAlignment = Enum.TextXAlignment.Left
-pageTitle.TextColor3 = CLR.txt
-pageTitle.Text = "home"
-pageTitle.Parent = main
+B.pageTitle = Instance.new("TextLabel")
+B.pageTitle.Size = UDim2.new(1, 0, 0, 22)
+B.pageTitle.BackgroundTransparency = 1
+B.pageTitle.Font = Enum.Font.GothamBold
+B.pageTitle.TextSize = 16
+B.pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+B.pageTitle.TextColor3 = CLR.txt
+B.pageTitle.Text = "home"
+B.pageTitle.Parent = B.main
 
 U.searchBox = Instance.new("TextBox")
 U.searchBox.Name = "Search"
@@ -429,25 +430,25 @@ U.searchBox.PlaceholderText = "search commands..."
 U.searchBox.Text = ""
 U.searchBox.ClearTextOnFocus = false
 U.searchBox.TextXAlignment = Enum.TextXAlignment.Left
-U.searchBox.Parent = main
+U.searchBox.Parent = B.main
 corner(U.searchBox, 8)
 stroke(U.searchBox, CLR.line, 1)
 pad(U.searchBox, 10, 0, 8, 0)
 
 -- chip filters -------------------------------------------------------
-local chipsRow = Instance.new("Frame")
-chipsRow.Name = "Chips"
-chipsRow.Size = UDim2.new(1, 0, 0, 22)
-chipsRow.Position = UDim2.fromOffset(0, 62)
-chipsRow.BackgroundTransparency = 1
-chipsRow.Parent = main
-local chipList = list(chipsRow, 5, true)
+B.chipsRow = Instance.new("Frame")
+B.chipsRow.Name = "Chips"
+B.chipsRow.Size = UDim2.new(1, 0, 0, 22)
+B.chipsRow.Position = UDim2.fromOffset(0, 62)
+B.chipsRow.BackgroundTransparency = 1
+B.chipsRow.Parent = B.main
+B.chipList = list(B.chipsRow, 5, true)
 
-local chipNames = { "favorites", "all", "movement", "character", "visuals" }
-local chipButtons = {}
+B.chipNames = { "favorites", "all", "movement", "character", "visuals" }
+B.chipButtons = {}
 
 local function selectChip(name)
-    for k, c in pairs(chipButtons) do
+    for k, c in pairs(B.chipButtons) do
         if k == name then
             c.BackgroundColor3 = CLR.pinkDim
             c.TextColor3 = CLR.pink
@@ -458,8 +459,8 @@ local function selectChip(name)
     end
 end
 
-for i = 1, #chipNames do
-    local cname = chipNames[i]
+for i = 1, #B.chipNames do
+    local cname = B.chipNames[i]
     local c = Instance.new("TextButton")
     c.Size = UDim2.new(0, 0, 1, 0)
     c.AutomaticSize = Enum.AutomaticSize.X
@@ -472,17 +473,17 @@ for i = 1, #chipNames do
     c.TextColor3 = CLR.muted
     c.Text = cname
     c.LayoutOrder = i
-    c.Parent = chipsRow
+    c.Parent = B.chipsRow
     corner(c, 11)
     pad(c, 12, 0, 12, 0)
-    chipButtons[cname] = c
+    B.chipButtons[cname] = c
     table.insert(S.themed, c)
     c.MouseButton1Click:Connect(function() selectChip(cname) end)
 end
 
-local cmdHome = Instance.new("ScrollingFrame")
-U.body = cmdHome
-cmdHome.Visible = false
+B.cmdHome = Instance.new("ScrollingFrame")
+U.body = B.cmdHome
+B.cmdHome.Visible = false
 U.body.Name = "Body"
 U.body.Size = UDim2.new(1, 0, 1, -96)
 U.body.Position = UDim2.fromOffset(0, 90)
@@ -492,11 +493,11 @@ U.body.ScrollBarThickness = 3
 U.body.ScrollBarImageColor3 = CLR.line
 U.body.CanvasSize = UDim2.new(0, 0, 0, 0)
 U.body.AutomaticCanvasSize = Enum.AutomaticSize.Y
-U.body.Parent = main
+U.body.Parent = B.main
 pad(U.body, 0, 0, 6, 0)
 
-local bodyList = list(U.body, 7)
-bodyList.SortOrder = Enum.SortOrder.LayoutOrder
+B.bodyList = list(U.body, 7)
+B.bodyList.SortOrder = Enum.SortOrder.LayoutOrder
 
 S.order = 0
 S.commandCards = {}
@@ -547,12 +548,12 @@ local function tile(name, parentFrame, clickFn)
     return b
 end
 
-local firstRun = false
-local favorites = {}
+B.firstRun = false
+B.favorites = {}
 S.favFile = "dragon0nx_favourites.txt"
 local function saveFavs()
     local out = {}
-    for k, v in pairs(favorites) do
+    for k, v in pairs(B.favorites) do
         if v then table.insert(out, k) end
     end
     pcall(function() writefile(S.favFile, table.concat(out, string.char(10))) end)
@@ -561,7 +562,7 @@ pcall(function()
     local raw = readfile(S.favFile)
     if not raw or raw == "" then return end
     for line in string.gmatch(raw, "[^%c]+") do
-        favorites[string.lower(line)] = true
+        B.favorites[string.lower(line)] = true
     end
 end)
 S.cardRows = {}
@@ -715,7 +716,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
         hit.MouseButton1Click:Connect(onclick)
         if isValue then
             box:GetPropertyChangedSignal("Text"):Connect(function()
-                if firstRun then return end
+                if B.firstRun then return end
                 onclick()
             end)
         end
@@ -735,8 +736,8 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     star.Parent = row
 
     local function paintStar()
-        star.TextColor3 = favorites[key] and CLR.pink or CLR.txt
-        star.TextTransparency = favorites[key] and 0 or 0.35
+        star.TextColor3 = B.favorites[key] and CLR.pink or CLR.txt
+        star.TextTransparency = B.favorites[key] and 0 or 0.35
     end
     paintStar()
     if favMode then
@@ -744,7 +745,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
         table.insert(S.mirrors[key], row)
     end
     star.MouseButton1Click:Connect(function()
-        favorites[key] = (not favorites[key]) and true or nil
+        B.favorites[key] = (not B.favorites[key]) and true or nil
         paintStar()
         saveFavs()
         rebuildFavorites()
@@ -791,8 +792,8 @@ end
 
 -- fly ---------------------------------------------------------------
 S.flying = false
-local flySpeed = 60
-local flyKeys = {}
+B.flySpeed = 60
+B.flyKeys = {}
 local flyConn, flyBV, flyBG
 
 local function stopFly()
@@ -843,7 +844,7 @@ local function startFly()
             if code == Enum.KeyCode.LeftControl then dir = dir - Vector3.yAxis end
         end
         if dir.Magnitude > 0 then
-            flyBV.Velocity = dir.Unit * flySpeed
+            flyBV.Velocity = dir.Unit * B.flySpeed
             flyBG.CFrame = CFrame.new(root.Position, root.Position + Camera.CFrame.LookVector)
         else
             flyBV.Velocity = Vector3.zero
@@ -875,29 +876,29 @@ local function setNoclip(on)
 end
 
 -- invisible ---------------------------------------------------------
-local INV_DEPTH = 12
-local PhysicsService = game:GetService("PhysicsService")
+B.INV_DEPTH = 12
+B.PhysicsService = game:GetService("PhysicsService")
 local BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
-local groupsReady = false
-local invisActive = false
-local invisBound = false
-local invisBaseY = nil
-local spyTarget = nil
+B.groupsReady = false
+B.invisActive = false
+B.invisBound = false
+B.invisBaseY = nil
+B.spyTarget = nil
 local ghost, ghostRoot, ghostPad, camProxy = nil, nil, nil, nil
 local spinAngle, flipAngle = 0, 0
 
 local function ensureGroups()
-    if groupsReady then return true end
-    groupsReady = pcall(function()
+    if B.groupsReady then return true end
+    B.groupsReady = pcall(function()
         local have = {}
-        for _, name in ipairs(PhysicsService:GetCollisionGroups()) do have[name] = true end
-        if not have[BODY_GROUP] then PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
-        if not have[PAD_GROUP] then PhysicsService:RegisterCollisionGroup(PAD_GROUP) end
-        PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, "Default", false)
-        PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, PAD_GROUP, true)
-        PhysicsService:CollisionGroupSetCollidable(PAD_GROUP, "Default", false)
+        for _, name in ipairs(B.PhysicsService:GetCollisionGroups()) do have[name] = true end
+        if not have[BODY_GROUP] then B.PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
+        if not have[PAD_GROUP] then B.PhysicsService:RegisterCollisionGroup(PAD_GROUP) end
+        B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, "Default", false)
+        B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, PAD_GROUP, true)
+        B.PhysicsService:CollisionGroupSetCollidable(PAD_GROUP, "Default", false)
     end)
-    return groupsReady
+    return B.groupsReady
 end
 
 local function invisCollide(on)
@@ -936,7 +937,7 @@ local function makeGhost()
     pad.Size = Vector3.new(7, 1, 7)
     pad.Anchored = true
     pad.CanCollide = true
-    if groupsReady then pad.CollisionGroup = PAD_GROUP end
+    if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
     pad.CanQuery = false
     pad.CanTouch = false
     pad.Transparency = 1
@@ -978,10 +979,10 @@ local function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
-    local base = invisBaseY
+    local base = B.invisBaseY
     local px, pz = root.Position.X, root.Position.Z
-    if spyTarget then
-        local tc = spyTarget.Character
+    if B.spyTarget then
+        local tc = B.spyTarget.Character
         local tr = tc and tc:FindFirstChild("HumanoidRootPart")
         if tr then
             px, pz, base = tr.Position.X, tr.Position.Z, tr.Position.Y
@@ -989,11 +990,11 @@ local function invisStep(dt)
     end
     if not base then return end
     local rot = root.CFrame - root.CFrame.Position
-    root.CFrame = CFrame.new(px, base - INV_DEPTH, pz) * rot
+    root.CFrame = CFrame.new(px, base - B.INV_DEPTH, pz) * rot
     if not ghost or not ghost.Parent then makeGhost() end
     if camProxy then camProxy.CFrame = CFrame.new(px, base, pz) end
     if ghostPad and ghostPad.Parent then
-        ghostPad.CFrame = CFrame.new(px, base - INV_DEPTH - 3.3, pz)
+        ghostPad.CFrame = CFrame.new(px, base - B.INV_DEPTH - 3.3, pz)
     end
     if ghost and ghostRoot then
         spinAngle = spinAngle + dt * 3.0
@@ -1003,9 +1004,9 @@ local function invisStep(dt)
 end
 
 local function sinkEnd()
-    if invisBound then
+    if B.invisBound then
         RunService:UnbindFromRenderStep("dnxInvis")
-        invisBound = false
+        B.invisBound = false
     end
     killGhost()
     local c = LP.Character
@@ -1014,16 +1015,16 @@ local function sinkEnd()
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
-    if root and invisBaseY then
+    if root and B.invisBaseY then
         local rot = root.CFrame - root.CFrame.Position
-        root.CFrame = CFrame.new(root.Position.X, invisBaseY, root.Position.Z) * rot
+        root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * rot
     end
     invisCollide(true)
-    invisBaseY = nil
+    B.invisBaseY = nil
 end
 
 local function setInvisible(on)
-    invisActive = on
+    B.invisActive = on
     sinkEnd()
     if not on then
         if invisRow then mark(invisRow, "OFF", false) end
@@ -1032,11 +1033,11 @@ local function setInvisible(on)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then
-        invisActive = false
+        B.invisActive = false
         say("no character")
         return
     end
-    invisBaseY = root.Position.Y
+    B.invisBaseY = root.Position.Y
     ensureGroups()
     invisCollide(false)
     local hum = c:FindFirstChildOfClass("Humanoid")
@@ -1056,25 +1057,25 @@ local function setInvisible(on)
     spinAngle, flipAngle = 0, 0
     makeGhost()
     RunService:BindToRenderStep("dnxInvis", Enum.RenderPriority.Camera.Value - 1, invisStep)
-    invisBound = true
+    B.invisBound = true
     if invisRow then mark(invisRow, "ON", true) end
 end
 
 -- spy --------------------------------------------------------------
 local function stopSpy(reveal)
-    if spyTarget and reveal ~= false then
-        spyTarget = nil
+    if B.spyTarget and reveal ~= false then
+        B.spyTarget = nil
         setInvisible(false)
         if invisRow then mark(invisRow, "OFF", false) end
         return
     end
-    spyTarget = nil
+    B.spyTarget = nil
 end
 
 local function startSpy(p)
     stopSpy()
-    spyTarget = p
-    if not invisActive then setInvisible(true) end
+    B.spyTarget = p
+    if not B.invisActive then setInvisible(true) end
     if invisRow then mark(invisRow, "ON", true) end
     say("spy: following " .. p.Name .. " unseen", true)
 end
@@ -1103,20 +1104,20 @@ local function applyGravity(v)
     workspace.Gravity = v
 end
 
-local speedValue = 16
-local jumpValue = 50
-local heightValue = 2
-local gravityValue = 196.2
+B.speedValue = 16
+B.jumpValue = 50
+B.heightValue = 2
+B.gravityValue = 196.2
 
 local function applyAll()
-    applySpeed(speedValue)
+    applySpeed(B.speedValue)
 end
 
 LP.CharacterAdded:Connect(function(c)
     c:WaitForChild("Humanoid")
     task.wait(0.4)
     applyAll()
-    if invisActive then setInvisible(true) end
+    if B.invisActive then setInvisible(true) end
     if S.flying then
         stopFly()
         startFly()
@@ -1136,7 +1137,7 @@ local function teleportTo(target)
     say("teleported", true)
 end
 
-local landing = {}
+B.landing = {}
 
 local function setClickTP(on)
     if on then
@@ -1159,10 +1160,10 @@ local function setClickTP(on)
                 say("no floor under the cursor")
             end
         end)
-        table.insert(landing, conn)
+        table.insert(B.landing, conn)
     else
-        for _, c in ipairs(landing) do c:Disconnect() end
-        landing = {}
+        for _, c in ipairs(B.landing) do c:Disconnect() end
+        B.landing = {}
     end
 end
 
@@ -1179,7 +1180,7 @@ end
 local function setAirWalk(on)
     clearAirPad()
     if not on then
-        workspace.Gravity = gravityValue
+        workspace.Gravity = B.gravityValue
         return
     end
     local c = LP.Character
@@ -1214,26 +1215,26 @@ local oldBright
 
 local function setBright(on)
     if on then
-        oldBright = Lighting.Brightness
-        Lighting.Brightness = 3
-        Lighting.ClockTime = 14
+        oldBright = B.Lighting.Brightness
+        B.Lighting.Brightness = 3
+        B.Lighting.ClockTime = 14
         brightConn = RunService.Stepped:Connect(function()
-            if Lighting.Brightness < 2 then Lighting.Brightness = 3 end
+            if B.Lighting.Brightness < 2 then B.Lighting.Brightness = 3 end
         end)
     else
         if brightConn then brightConn:Disconnect() brightConn = nil end
-        if oldBright then Lighting.Brightness = oldBright end
+        if oldBright then B.Lighting.Brightness = oldBright end
     end
 end
 
-local espParts = {}
+B.espParts = {}
 local espConn
 
 local function clearESP()
-    for _, guiObj in ipairs(espParts) do
+    for _, guiObj in ipairs(B.espParts) do
         if guiObj then guiObj:Destroy() end
     end
-    espParts = {}
+    B.espParts = {}
     if espConn then espConn:Disconnect() espConn = nil end
 end
 
@@ -1246,7 +1247,7 @@ local function highlight(player)
     hl.OutlineColor = Color3.new(1, 1, 1)
     hl.FillTransparency = 0.6
     hl.Parent = c
-    table.insert(espParts, hl)
+    table.insert(B.espParts, hl)
 end
 
 local function setESP(on)
@@ -1288,11 +1289,11 @@ local function showPage(name)
             btn.TextColor3 = CLR.muted
         end
     end
-    pageTitle.Text = name
+    B.pageTitle.Text = name
     local isCmd = (name == "movement" or name == "character" or name == "visuals")
     U.searchBox.Visible = isCmd
-    chipsRow.Visible = isCmd
-    cmdHome.Visible = false
+    B.chipsRow.Visible = isCmd
+    B.cmdHome.Visible = false
 end
 
 for i = 1, #S.pages do
@@ -1313,15 +1314,15 @@ for i = 1, #S.pages do
     b.TextColor3 = CLR.muted
     b.Text = " " .. (ICON[pname] or ">") .. "   " .. string.upper(pname)
     b.LayoutOrder = i
-    b.Parent = navHolder
+    b.Parent = B.navHolder
     S.navRows[pname] = b
     corner(b, 7)
     pad(b, 10, 0, 10, 0)
     b.MouseEnter:Connect(function()
-        if pageTitle.Text ~= pname then b.TextColor3 = CLR.txt end
+        if B.pageTitle.Text ~= pname then b.TextColor3 = CLR.txt end
     end)
     b.MouseLeave:Connect(function()
-        if pageTitle.Text ~= pname then b.TextColor3 = CLR.muted end
+        if B.pageTitle.Text ~= pname then b.TextColor3 = CLR.muted end
     end)
     b.MouseButton1Click:Connect(function() showPage(pname) end)
 end
@@ -1333,47 +1334,47 @@ local function newPage(name)
     page.Position = UDim2.fromOffset(0, 50)
     page.BackgroundTransparency = 1
     page.Visible = false
-    page.Parent = main
+    page.Parent = B.main
     S.pageViews[name] = page
     return page
 end
 
 -- HOME page ---------------------------------------------------------
 U.homePage = newPage("favorites")
-local homeList = list(U.homePage, 8)
+B.homeList = list(U.homePage, 8)
 
-local homeScroller = Instance.new("ScrollingFrame")
-homeScroller.Size = UDim2.new(1, 0, 1, -70)
-homeScroller.BackgroundTransparency = 1
-homeScroller.BorderSizePixel = 0
-homeScroller.ScrollBarThickness = 3
-homeScroller.ScrollBarImageColor3 = CLR.line
-homeScroller.CanvasSize = UDim2.new(0, 0, 0, 0)
-homeScroller.AutomaticCanvasSize = Enum.AutomaticSize.Y
-homeScroller.Parent = U.homePage
-pad(homeScroller, 0, 0, 6, 0)
+B.homeScroller = Instance.new("ScrollingFrame")
+B.homeScroller.Size = UDim2.new(1, 0, 1, -70)
+B.homeScroller.BackgroundTransparency = 1
+B.homeScroller.BorderSizePixel = 0
+B.homeScroller.ScrollBarThickness = 3
+B.homeScroller.ScrollBarImageColor3 = CLR.line
+B.homeScroller.CanvasSize = UDim2.new(0, 0, 0, 0)
+B.homeScroller.AutomaticCanvasSize = Enum.AutomaticSize.Y
+B.homeScroller.Parent = U.homePage
+pad(B.homeScroller, 0, 0, 6, 0)
 
-local homeInner = list(homeScroller, 6)
+B.homeInner = list(B.homeScroller, 6)
 
-local titleBox = Instance.new("Frame")
-titleBox.Size = UDim2.new(1, 0, 0, 58)
-titleBox.BackgroundColor3 = CLR.card
-titleBox.BackgroundTransparency = 0.35
-titleBox.BorderSizePixel = 0
-titleBox.Parent = homeScroller
-corner(titleBox, 10)
-stroke(titleBox, CLR.line, 1)
-pad(titleBox, 14, 8, 14, 8)
+B.titleBox = Instance.new("Frame")
+B.titleBox.Size = UDim2.new(1, 0, 0, 58)
+B.titleBox.BackgroundColor3 = CLR.card
+B.titleBox.BackgroundTransparency = 0.35
+B.titleBox.BorderSizePixel = 0
+B.titleBox.Parent = B.homeScroller
+corner(B.titleBox, 10)
+stroke(B.titleBox, CLR.line, 1)
+pad(B.titleBox, 14, 8, 14, 8)
 
-local welcome = Instance.new("TextLabel")
-welcome.Size = UDim2.new(1, 0, 0, 22)
-welcome.BackgroundTransparency = 1
-welcome.Font = Enum.Font.GothamBold
-welcome.TextSize = 15
-welcome.TextXAlignment = Enum.TextXAlignment.Left
-welcome.TextColor3 = CLR.txt
-welcome.Text = "dragon0nx hub"
-welcome.Parent = titleBox
+B.welcome = Instance.new("TextLabel")
+B.welcome.Size = UDim2.new(1, 0, 0, 22)
+B.welcome.BackgroundTransparency = 1
+B.welcome.Font = Enum.Font.GothamBold
+B.welcome.TextSize = 15
+B.welcome.TextXAlignment = Enum.TextXAlignment.Left
+B.welcome.TextColor3 = CLR.txt
+B.welcome.Text = "dragon0nx hub"
+B.welcome.Parent = B.titleBox
 
 local sub = Instance.new("TextLabel")
 sub.Size = UDim2.new(1, 0, 0, 16)
@@ -1384,7 +1385,7 @@ sub.TextSize = 10
 sub.TextXAlignment = Enum.TextXAlignment.Left
 sub.TextColor3 = CLR.muted
 sub.Text = "built for mic up  ·  press J to hide"
-sub.Parent = titleBox
+sub.Parent = B.titleBox
 
 local function homeSection(text)
     local l = Instance.new("TextLabel")
@@ -1395,7 +1396,7 @@ local function homeSection(text)
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.TextColor3 = CLR.muted
     l.Text = string.upper(text)
-    l.Parent = homeScroller
+    l.Parent = B.homeScroller
     return l
 end
 
@@ -1403,7 +1404,7 @@ local function tileRow()
     local holder = Instance.new("Frame")
     holder.Size = UDim2.new(1, 0, 0, 54)
     holder.BackgroundTransparency = 1
-    holder.Parent = homeScroller
+    holder.Parent = B.homeScroller
     local layout = Instance.new("UIListLayout")
     layout.FillDirection = Enum.FillDirection.Horizontal
     layout.Padding = UDim.new(0, 8)
@@ -1421,11 +1422,11 @@ U.favHolder = Instance.new("Frame")
 U.favHolder.Size = UDim2.new(1, 0, 0, 0)
 U.favHolder.AutomaticSize = Enum.AutomaticSize.Y
 U.favHolder.BackgroundTransparency = 1
-U.favHolder.Parent = homeScroller
-local favList = Instance.new("UIListLayout")
-favList.Padding = UDim.new(0, 6)
-favList.SortOrder = Enum.SortOrder.LayoutOrder
-favList.Parent = U.favHolder
+U.favHolder.Parent = B.homeScroller
+B.favList = Instance.new("UIListLayout")
+B.favList.Padding = UDim.new(0, 6)
+B.favList.SortOrder = Enum.SortOrder.LayoutOrder
+B.favList.Parent = U.favHolder
 
 rebuildFavorites = function()
     for k in pairs(S.mirrors) do S.mirrors[k] = {} end
@@ -1434,7 +1435,7 @@ rebuildFavorites = function()
     end
     local any = false
     for key, meta in pairs(S.cardMeta) do
-        if favorites[key] and S.cardActions[key] then
+        if B.favorites[key] and S.cardActions[key] then
             any = true
             local src = S.cardRows[key]
             local st = "OFF"
@@ -1459,10 +1460,10 @@ rebuildFavorites = function()
 end
 
 homeSection("quick actions")
-local rowA = tileRow()
+B.rowA = tileRow()
 local toggleFly, flyRow, flyTile
-flyTile = tile("Fly", rowA, function() toggleFly() end)
-tile("Noclip", rowA, function()
+flyTile = tile("Fly", B.rowA, function() toggleFly() end)
+tile("Noclip", B.rowA, function()
     local on = not nocRow:GetAttribute("on")
     nocRow:SetAttribute("on", on)
     setNoclip(on)
@@ -1471,28 +1472,28 @@ tile("Noclip", rowA, function()
 end)
 
 homeSection("toolbox")
-local rowB = tileRow()
-tile("Speed x3", rowB, function()
-    speedValue = 90
-    applySpeed(speedValue)
+B.rowB = tileRow()
+tile("Speed x3", B.rowB, function()
+    B.speedValue = 90
+    applySpeed(B.speedValue)
     say("speed 90", true)
 end)
-tile("Reset Physics", rowB, function()
-    speedValue = 16
+tile("Reset Physics", B.rowB, function()
+    B.speedValue = 16
     applyAll()
     workspace.Gravity = 196.2
     say("physics reset", true)
 end)
 
-local statusBox = Instance.new("Frame")
-statusBox.Size = UDim2.new(1, 0, 0, 26)
-statusBox.BackgroundColor3 = CLR.card
-statusBox.BackgroundTransparency = 0.35
-statusBox.BorderSizePixel = 0
-statusBox.Parent = homeScroller
-corner(statusBox, 8)
-stroke(statusBox, CLR.line, 1)
-pad(statusBox, 12, 0, 12, 0)
+B.statusBox = Instance.new("Frame")
+B.statusBox.Size = UDim2.new(1, 0, 0, 26)
+B.statusBox.BackgroundColor3 = CLR.card
+B.statusBox.BackgroundTransparency = 0.35
+B.statusBox.BorderSizePixel = 0
+B.statusBox.Parent = B.homeScroller
+corner(B.statusBox, 8)
+stroke(B.statusBox, CLR.line, 1)
+pad(B.statusBox, 12, 0, 12, 0)
 
 statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, 0, 1, 0)
@@ -1502,7 +1503,7 @@ statusLabel.TextSize = 10
 statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusLabel.TextColor3 = CLR.muted
 statusLabel.Text = "ready"
-statusLabel.Parent = statusBox
+statusLabel.Parent = B.statusBox
 
 -- COMMAND S.pages -----------------------------------------------------
 S.bodies = {}
@@ -1554,7 +1555,7 @@ end
 flySpeedRow = card("Fly Speed", "how fast you move while S.flying", function()
     local n = valueOf(flySpeedRow)
     if n and n > 0 and n < 2000 then
-        flySpeed = n
+        B.flySpeed = n
         if S.flying and flyBV then flyBV.Velocity = flyBV.Velocity.Unit * n end
         say("fly speed " .. n, true)
     else
@@ -1590,7 +1591,7 @@ end)
 speedRow = card("Walk Speed", "16 is normal", function()
     local n = valueOf(speedRow)
     if n and n > 0 and n <= 500 then
-        speedValue = n
+        B.speedValue = n
         applySpeed(n)
         say("walk speed " .. n, true)
     else
@@ -1603,7 +1604,7 @@ invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
     invisRow:SetAttribute("on", on)
-    if not on and spyTarget then stopSpy(false) end
+    if not on and B.spyTarget then stopSpy(false) end
     setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
     say(on and "invisible - your copy stays above the ground" or "invisible off", on)
@@ -1776,7 +1777,7 @@ S.addEmote = function(raw)
     end
     local nm = "Emote " .. id
     pcall(function()
-        local d = HS:JSONDecode(game:HttpGet("https://economy.roblox.com/v2/assets/" .. id .. "/details"))
+        local d = B.HS:JSONDecode(game:HttpGet("https://economy.roblox.com/v2/assets/" .. id .. "/details"))
         if d and d.Name then nm = d.Name end
     end)
     table.insert(S.emotes, { id = id, name = nm })
@@ -1842,30 +1843,30 @@ S.buildEmotes()
 -- PLAYERS page ------------------------------------------------------
 U.playersPage = newPage("players")
 
-local pScroll = Instance.new("ScrollingFrame")
-pScroll.Name = "PList"
-pScroll.Size = UDim2.new(1, 0, 1, -6)
-pScroll.BackgroundTransparency = 1
-pScroll.BorderSizePixel = 0
-pScroll.ScrollBarThickness = 3
-pScroll.ScrollBarImageColor3 = CLR.line
-pScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-pScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-pScroll.ClipsDescendants = true
-pScroll.Parent = U.playersPage
-pad(pScroll, 0, 0, 6, 0)
+B.pScroll = Instance.new("ScrollingFrame")
+B.pScroll.Name = "PList"
+B.pScroll.Size = UDim2.new(1, 0, 1, -6)
+B.pScroll.BackgroundTransparency = 1
+B.pScroll.BorderSizePixel = 0
+B.pScroll.ScrollBarThickness = 3
+B.pScroll.ScrollBarImageColor3 = CLR.line
+B.pScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+B.pScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+B.pScroll.ClipsDescendants = true
+B.pScroll.Parent = U.playersPage
+pad(B.pScroll, 0, 0, 6, 0)
 
-local pList = list(pScroll, 6)
+B.pList = list(B.pScroll, 6)
 
 local profPanel, profName, profAvatar, profStats, profCounts
 local profTarget
 
-local profGui = Instance.new("ScreenGui")
-profGui.Name = "dragon0nxProfile"
-profGui.ResetOnSpawn = false
-profGui.IgnoreGuiInset = true
-profGui.DisplayOrder = 90
-profGui.Parent = game.CoreGui
+B.profGui = Instance.new("ScreenGui")
+B.profGui.Name = "dragon0nxProfile"
+B.profGui.ResetOnSpawn = false
+B.profGui.IgnoreGuiInset = true
+B.profGui.DisplayOrder = 90
+B.profGui.Parent = game.CoreGui
 
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
@@ -1877,41 +1878,41 @@ profPanel.BorderSizePixel = 0
 profPanel.Visible = false
 profPanel.ZIndex = 40
 profPanel.ClipsDescendants = true
-profPanel.Parent = profGui
+profPanel.Parent = B.profGui
 corner(profPanel, 9)
 
-local profHex = Instance.new("Frame")
-profHex.Name = "Hex"
-profHex.Size = UDim2.new(1, 0, 1, 0)
-profHex.BackgroundTransparency = 1
-profHex.BorderSizePixel = 0
-profHex.ClipsDescendants = true
-profHex.ZIndex = 40
-profHex.Parent = profPanel
-corner(profHex, 9)
-buildHexes(profHex, 356, 296, 24, 40)
+B.profHex = Instance.new("Frame")
+B.profHex.Name = "Hex"
+B.profHex.Size = UDim2.new(1, 0, 1, 0)
+B.profHex.BackgroundTransparency = 1
+B.profHex.BorderSizePixel = 0
+B.profHex.ClipsDescendants = true
+B.profHex.ZIndex = 40
+B.profHex.Parent = profPanel
+corner(B.profHex, 9)
+buildHexes(B.profHex, 356, 296, 24, 40)
 
-local profBar = Instance.new("Frame")
-profBar.Name = "Bar"
-profBar.Size = UDim2.new(1, 0, 0, 24)
-profBar.BackgroundColor3 = CLR.panel
-profBar.BackgroundTransparency = 0.05
-profBar.BorderSizePixel = 0
-profBar.ZIndex = 41
-profBar.Parent = profPanel
-corner(profBar, 9)
+B.profBar = Instance.new("Frame")
+B.profBar.Name = "Bar"
+B.profBar.Size = UDim2.new(1, 0, 0, 24)
+B.profBar.BackgroundColor3 = CLR.panel
+B.profBar.BackgroundTransparency = 0.05
+B.profBar.BorderSizePixel = 0
+B.profBar.ZIndex = 41
+B.profBar.Parent = profPanel
+corner(B.profBar, 9)
 
-local profBarLbl = Instance.new("TextLabel")
-profBarLbl.Size = UDim2.new(1, -14, 1, 0)
-profBarLbl.Position = UDim2.fromOffset(11, 0)
-profBarLbl.BackgroundTransparency = 1
-profBarLbl.Font = Enum.Font.GothamBold
-profBarLbl.TextSize = 9
-profBarLbl.TextXAlignment = Enum.TextXAlignment.Left
-profBarLbl.TextColor3 = CLR.muted
-profBarLbl.Text = "PROFILE  -  drag to move"
-profBarLbl.ZIndex = 42
-profBarLbl.Parent = profBar
+B.profBarLbl = Instance.new("TextLabel")
+B.profBarLbl.Size = UDim2.new(1, -14, 1, 0)
+B.profBarLbl.Position = UDim2.fromOffset(11, 0)
+B.profBarLbl.BackgroundTransparency = 1
+B.profBarLbl.Font = Enum.Font.GothamBold
+B.profBarLbl.TextSize = 9
+B.profBarLbl.TextXAlignment = Enum.TextXAlignment.Left
+B.profBarLbl.TextColor3 = CLR.muted
+B.profBarLbl.Text = "PROFILE  -  drag to move"
+B.profBarLbl.ZIndex = 42
+B.profBarLbl.Parent = B.profBar
 
 profAvatar = Instance.new("ImageLabel")
 profAvatar.Name = "Avatar"
@@ -1981,21 +1982,21 @@ local function profButton(text, x, wide, click)
     return b
 end
 
-local profTp = profButton("teleport", 15, 96, function()
+B.profTp = profButton("teleport", 15, 96, function()
     if not profTarget then return end
     local c = profTarget.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root then teleportTo(root.CFrame) else say("no character") end
 end)
 
-local profSpy = profButton("spy", 121, 72, function()
+B.profSpy = profButton("spy", 121, 72, function()
     if not profTarget then return end
-    if spyTarget == profTarget then
+    if B.spyTarget == profTarget then
         stopSpy()
-        profSpy.Text = "spy"
+        B.profSpy.Text = "spy"
     else
         startSpy(profTarget)
-        profSpy.Text = "stop spy"
+        B.profSpy.Text = "stop spy"
     end
 end)
 
@@ -2003,32 +2004,32 @@ profButton("close", 203, 72, function()
     profPanel.Visible = false
 end)
 
-local profDrag = false
+B.profDrag = false
 local profFrom
 
-local profGrab = Instance.new("TextButton")
-profGrab.Name = "Grab"
-profGrab.Size = UDim2.new(1, 0, 1, 0)
-profGrab.BackgroundTransparency = 1
-profGrab.Text = ""
-profGrab.AutoButtonColor = false
-profGrab.ZIndex = 46
-profGrab.Parent = profBar
-profGrab.MouseButton1Down:Connect(function()
-    profDrag = true
+B.profGrab = Instance.new("TextButton")
+B.profGrab.Name = "Grab"
+B.profGrab.Size = UDim2.new(1, 0, 1, 0)
+B.profGrab.BackgroundTransparency = 1
+B.profGrab.Text = ""
+B.profGrab.AutoButtonColor = false
+B.profGrab.ZIndex = 46
+B.profGrab.Parent = B.profBar
+B.profGrab.MouseButton1Down:Connect(function()
+    B.profDrag = true
     profFrom = UIS:GetMouseLocation()
 end)
-profGrab.MouseButton1Up:Connect(function() profDrag = false end)
+B.profGrab.MouseButton1Up:Connect(function() B.profDrag = false end)
 
-profBar.InputBegan:Connect(function(input)
+B.profBar.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        profDrag = true
+        B.profDrag = true
         profFrom = UIS:GetMouseLocation()
     end
 end)
 
 UIS.InputChanged:Connect(function(input)
-    if profDrag and input.UserInputType == Enum.UserInputType.MouseMovement then
+    if B.profDrag and input.UserInputType == Enum.UserInputType.MouseMovement then
         local now = UIS:GetMouseLocation()
         local d = now - profFrom
         local pos = profPanel.Position
@@ -2041,7 +2042,7 @@ UIS.InputChanged:Connect(function(input)
 end)
 
 UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then profDrag = false end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then B.profDrag = false end
 end)
 
 local function openProfile(p)
@@ -2051,11 +2052,11 @@ local function openProfile(p)
     profStats.Text = "loading..."
     profCounts.Text = ""
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
-    profSpy.Text = (spyTarget == p) and "stop spy" or "spy"
+    B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
 
     task.spawn(function()
         local ok, info = pcall(function()
-            return HS:JSONDecode(game:HttpGet("https://users.roblox.com/v1/users/" .. p.UserId))
+            return B.HS:JSONDecode(game:HttpGet("https://users.roblox.com/v1/users/" .. p.UserId))
         end)
         if profTarget ~= p then return end
         if ok and info and info.created then
@@ -2069,7 +2070,7 @@ local function openProfile(p)
 
         local function cnt(path)
             local okc, n = pcall(function()
-                return HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/" .. p.UserId .. "/" .. path)).count
+                return B.HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/" .. p.UserId .. "/" .. path)).count
             end)
             if okc and type(n) == "number" then return tostring(n) end
             return "-"
@@ -2090,7 +2091,7 @@ local function playerRow(p)
     row.BackgroundColor3 = CLR.card
     row.BackgroundTransparency = 0.15
     row.BorderSizePixel = 0
-    row.Parent = pScroll
+    row.Parent = B.pScroll
     corner(row, 8)
     stroke(row, CLR.line, 1)
 
@@ -2155,7 +2156,7 @@ local function playerRow(p)
 end
 
 buildPlayers = function()
-    for _, child in ipairs(pScroll:GetChildren()) do
+    for _, child in ipairs(B.pScroll:GetChildren()) do
         if child.Name == "PRow" then child:Destroy() end
     end
     local n = 0
@@ -2168,33 +2169,33 @@ end
 
 Players.PlayerAdded:Connect(function() task.wait(0.5) buildPlayers() end)
 Players.PlayerRemoving:Connect(function(p)
-    if spyTarget == p then stopSpy() end
+    if B.spyTarget == p then stopSpy() end
     task.wait(0.2)
     buildPlayers()
 end)
 
 -- SETTINGS page -----------------------------------------------------
-local settingsPage = newPage("settings")
+B.settingsPage = newPage("settings")
 
-local settingsBox = Instance.new("ScrollingFrame")
-settingsBox.Name = "Box"
-settingsBox.Size = UDim2.new(1, 0, 1, 0)
-settingsBox.BackgroundTransparency = 1
-settingsBox.BorderSizePixel = 0
-settingsBox.ScrollBarThickness = 3
-settingsBox.ScrollBarImageColor3 = CLR.line
-settingsBox.CanvasSize = UDim2.new(0, 0, 0, 0)
-settingsBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
-settingsBox.Parent = settingsPage
-pad(settingsBox, 0, 0, 6, 20)
+B.settingsBox = Instance.new("ScrollingFrame")
+B.settingsBox.Name = "Box"
+B.settingsBox.Size = UDim2.new(1, 0, 1, 0)
+B.settingsBox.BackgroundTransparency = 1
+B.settingsBox.BorderSizePixel = 0
+B.settingsBox.ScrollBarThickness = 3
+B.settingsBox.ScrollBarImageColor3 = CLR.line
+B.settingsBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+B.settingsBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+B.settingsBox.Parent = B.settingsPage
+pad(B.settingsBox, 0, 0, 6, 20)
 
-local sList = list(settingsBox, 7)
-sList.SortOrder = Enum.SortOrder.LayoutOrder
+B.sList = list(B.settingsBox, 7)
+B.sList.SortOrder = Enum.SortOrder.LayoutOrder
 
-local settingsSeq = 0
-settingsBox.ChildAdded:Connect(function(ch)
-    settingsSeq = settingsSeq + 1
-    ch.LayoutOrder = settingsSeq
+B.settingsSeq = 0
+B.settingsBox.ChildAdded:Connect(function(ch)
+    B.settingsSeq = B.settingsSeq + 1
+    ch.LayoutOrder = B.settingsSeq
 end)
 local function settingsNext()
     S.order = S.order + 1
@@ -2210,7 +2211,7 @@ heading = function(text, parent)
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.TextColor3 = CLR.muted
     l.Text = string.upper(text)
-    l.Parent = parent or settingsBox
+    l.Parent = parent or B.settingsBox
     return l
 end
 
@@ -2220,10 +2221,10 @@ heading("appearance")
 
 styleRow = card("Theme colour", "pink", function()
     local idx = (styleRow:GetAttribute("i") or 1) + 1
-    if idx > #ACCENTS then idx = 1 end
+    if idx > #B.ACCENTS then idx = 1 end
     styleRow:SetAttribute("i", idx)
     applyTheme(idx)
-end, nil, nil, nil, settingsBox)
+end, nil, nil, nil, B.settingsBox)
 
 roundRow = card("Corners", "rounded", function()
     local on = not roundRow:GetAttribute("on")
@@ -2235,26 +2236,26 @@ roundRow = card("Corners", "rounded", function()
         end
     end
     mark(roundRow, on and "rounded" or "square", on)
-end, nil, nil, nil, settingsBox)
+end, nil, nil, nil, B.settingsBox)
 
 heading("background colour")
 
-local swatchRow = Instance.new("Frame")
-swatchRow.Size = UDim2.new(1, 0, 0, 42)
-swatchRow.BackgroundTransparency = 1
-swatchRow.Parent = settingsBox
+B.swatchRow = Instance.new("Frame")
+B.swatchRow.Size = UDim2.new(1, 0, 0, 42)
+B.swatchRow.BackgroundTransparency = 1
+B.swatchRow.Parent = B.settingsBox
 
-local currentSwatch = Instance.new("TextLabel")
-currentSwatch.Size = UDim2.new(0, 120, 1, 0)
-currentSwatch.BackgroundColor3 = CLR.bg
-currentSwatch.BorderSizePixel = 0
-currentSwatch.Font = Enum.Font.GothamBold
-currentSwatch.TextSize = 10
-currentSwatch.TextColor3 = CLR.txt
-currentSwatch.Text = "current"
-currentSwatch.Parent = swatchRow
-corner(currentSwatch, 8)
-stroke(currentSwatch, CLR.line, 1)
+B.currentSwatch = Instance.new("TextLabel")
+B.currentSwatch.Size = UDim2.new(0, 120, 1, 0)
+B.currentSwatch.BackgroundColor3 = CLR.bg
+B.currentSwatch.BorderSizePixel = 0
+B.currentSwatch.Font = Enum.Font.GothamBold
+B.currentSwatch.TextSize = 10
+B.currentSwatch.TextColor3 = CLR.txt
+B.currentSwatch.Text = "current"
+B.currentSwatch.Parent = B.swatchRow
+corner(B.currentSwatch, 8)
+stroke(B.currentSwatch, CLR.line, 1)
 
 S.presets = {
     { name = "void", r = 14, g = 12, b = 20 },
@@ -2266,24 +2267,24 @@ S.presets = {
     { name = "bone", r = 210, g = 205, b = 190 },
 }
 
-local presetHolder = Instance.new("Frame")
-presetHolder.Size = UDim2.new(1, -130, 1, 0)
-presetHolder.Position = UDim2.fromOffset(130, 0)
-presetHolder.BackgroundTransparency = 1
-presetHolder.Parent = swatchRow
+B.presetHolder = Instance.new("Frame")
+B.presetHolder.Size = UDim2.new(1, -130, 1, 0)
+B.presetHolder.Position = UDim2.fromOffset(130, 0)
+B.presetHolder.BackgroundTransparency = 1
+B.presetHolder.Parent = B.swatchRow
 
-local presetList = list(presetHolder, 5, true)
+B.presetList = list(B.presetHolder, 5, true)
 
 local function applyBackground(col)
     CLR.bg = col
     U.win.BackgroundColor3 = col
     recolourHex(col)
-    grad.BackgroundColor3 = col
-    currentSwatch.BackgroundColor3 = col
+    B.grad.BackgroundColor3 = col
+    B.currentSwatch.BackgroundColor3 = col
     local r = math.floor(col.R * 255)
     local g = math.floor(col.G * 255)
     local b = math.floor(col.B * 255)
-    currentSwatch.Text = r .. ", " .. g .. ", " .. b
+    B.currentSwatch.Text = r .. ", " .. g .. ", " .. b
 end
 
 for _, p in ipairs(S.presets) do
@@ -2296,7 +2297,7 @@ for _, p in ipairs(S.presets) do
     sw.TextSize = 8
     sw.TextColor3 = Color3.new(1, 1, 1)
     sw.Text = p.name
-    sw.Parent = presetHolder
+    sw.Parent = B.presetHolder
     corner(sw, 8)
     stroke(sw, CLR.line, 1)
     sw.MouseButton1Click:Connect(function()
@@ -2306,61 +2307,61 @@ end
 
 heading("custom hex")
 
-local hexRow = Instance.new("Frame")
-hexRow.Size = UDim2.new(1, 0, 0, 30)
-hexRow.BackgroundTransparency = 1
-hexRow.Parent = settingsBox
+B.hexRow = Instance.new("Frame")
+B.hexRow.Size = UDim2.new(1, 0, 0, 30)
+B.hexRow.BackgroundTransparency = 1
+B.hexRow.Parent = B.settingsBox
 
-local hexBox = Instance.new("TextBox")
-hexBox.Size = UDim2.new(1, -76, 1, 0)
-hexBox.BackgroundColor3 = CLR.card
-hexBox.BackgroundTransparency = 0.2
-hexBox.BorderSizePixel = 0
-hexBox.Font = Enum.Font.Gotham
-hexBox.TextSize = 11
-hexBox.TextColor3 = CLR.txt
-hexBox.PlaceholderColor3 = CLR.muted
-hexBox.PlaceholderText = "#0e0c14"
-hexBox.Text = ""
-hexBox.ClearTextOnFocus = false
-hexBox.TextXAlignment = Enum.TextXAlignment.Left
-hexBox.Parent = hexRow
-corner(hexBox, 8)
-pad(hexBox, 10, 0, 8, 0)
+B.hexBox = Instance.new("TextBox")
+B.hexBox.Size = UDim2.new(1, -76, 1, 0)
+B.hexBox.BackgroundColor3 = CLR.card
+B.hexBox.BackgroundTransparency = 0.2
+B.hexBox.BorderSizePixel = 0
+B.hexBox.Font = Enum.Font.Gotham
+B.hexBox.TextSize = 11
+B.hexBox.TextColor3 = CLR.txt
+B.hexBox.PlaceholderColor3 = CLR.muted
+B.hexBox.PlaceholderText = "#0e0c14"
+B.hexBox.Text = ""
+B.hexBox.ClearTextOnFocus = false
+B.hexBox.TextXAlignment = Enum.TextXAlignment.Left
+B.hexBox.Parent = B.hexRow
+corner(B.hexBox, 8)
+pad(B.hexBox, 10, 0, 8, 0)
 
-local hexApply = Instance.new("TextButton")
-hexApply.Size = UDim2.fromOffset(66, 30)
-hexApply.Position = UDim2.new(1, -66, 0, 0)
-hexApply.BackgroundColor3 = CLR.pink
-hexApply.BorderSizePixel = 0
-hexApply.AutoButtonColor = false
-hexApply.Font = Enum.Font.GothamBold
-hexApply.TextSize = 10
-hexApply.TextColor3 = Color3.fromRGB(24, 18, 30)
-hexApply.Text = "apply"
-hexApply.Parent = hexRow
-corner(hexApply, 8)
+B.hexApply = Instance.new("TextButton")
+B.hexApply.Size = UDim2.fromOffset(66, 30)
+B.hexApply.Position = UDim2.new(1, -66, 0, 0)
+B.hexApply.BackgroundColor3 = CLR.pink
+B.hexApply.BorderSizePixel = 0
+B.hexApply.AutoButtonColor = false
+B.hexApply.Font = Enum.Font.GothamBold
+B.hexApply.TextSize = 10
+B.hexApply.TextColor3 = Color3.fromRGB(24, 18, 30)
+B.hexApply.Text = "apply"
+B.hexApply.Parent = B.hexRow
+corner(B.hexApply, 8)
 
 local function applyHex()
-    local raw = string.gsub(hexBox.Text, "#", "")
+    local raw = string.gsub(B.hexBox.Text, "#", "")
     if #raw ~= 6 then
-        hexBox.Text = ""
-        hexBox.PlaceholderText = "needs 6 characters"
+        B.hexBox.Text = ""
+        B.hexBox.PlaceholderText = "needs 6 characters"
         return
     end
     local r = tonumber(string.sub(raw, 1, 2), 16)
     local g = tonumber(string.sub(raw, 3, 4), 16)
     local b = tonumber(string.sub(raw, 5, 6), 16)
     if not r or not g or not b then
-        hexBox.Text = ""
-        hexBox.PlaceholderText = "not a valid colour"
+        B.hexBox.Text = ""
+        B.hexBox.PlaceholderText = "not a valid colour"
         return
     end
     applyBackground(Color3.fromRGB(r, g, b))
 end
 
-hexApply.MouseButton1Click:Connect(applyHex)
-hexBox.FocusLost:Connect(applyHex)
+B.hexApply.MouseButton1Click:Connect(applyHex)
+B.hexBox.FocusLost:Connect(applyHex)
 
 U.hexHint = Instance.new("TextLabel")
 U.hexHint.Size = UDim2.new(1, 0, 0, 24)
@@ -2371,10 +2372,10 @@ U.hexHint.TextXAlignment = Enum.TextXAlignment.Left
 U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
 U.hexHint.Text = "colour resets when you re-run the script."
-U.hexHint.Parent = settingsBox
+U.hexHint.Parent = B.settingsBox
 
 applyTheme = function(idx)
-    local a = ACCENTS[idx]
+    local a = B.ACCENTS[idx]
     if not a then return end
     CLR.pink = a[2]
     CLR.pinkDim = a[3]
@@ -2399,16 +2400,16 @@ applyTheme = function(idx)
     recolourHex(CLR.pink)
 
     U.win.BackgroundColor3 = CLR.bg
-    shadow.BackgroundColor3 = CLR.bg
-    grad.BackgroundColor3 = CLR.bg
-    side.BackgroundColor3 = CLR.sidebg
+    B.shadow.BackgroundColor3 = CLR.bg
+    B.grad.BackgroundColor3 = CLR.bg
+    B.side.BackgroundColor3 = CLR.sidebg
     U.header.BackgroundColor3 = CLR.bg
 
-    logo.BackgroundColor3 = CLR.pink
-    logoText.TextColor3 = CLR.pink
-    winStroke.Color = CLR.line
-    keyPill.BackgroundColor3 = CLR.card
-    dot.BackgroundColor3 = CLR.green
+    B.logo.BackgroundColor3 = CLR.pink
+    B.logoText.TextColor3 = CLR.pink
+    B.winStroke.Color = CLR.line
+    B.keyPill.BackgroundColor3 = CLR.card
+    B.dot.BackgroundColor3 = CLR.green
     if styleRow then mark(styleRow, a[1], true) end
 end
 
@@ -2419,7 +2420,7 @@ U.keyBox.Size = UDim2.new(1, 0, 0, 28)
 U.keyBox.BackgroundColor3 = CLR.card
 U.keyBox.BackgroundTransparency = 0.2
 U.keyBox.BorderSizePixel = 0
-U.keyBox.Parent = settingsBox
+U.keyBox.Parent = B.settingsBox
 corner(U.keyBox, 8)
 stroke(U.keyBox, CLR.line, 1)
 pad(U.keyBox, 12, 0, 12, 0)
@@ -2471,7 +2472,7 @@ U.serverHead.TextSize = 10
 U.serverHead.TextXAlignment = Enum.TextXAlignment.Left
 U.serverHead.TextColor3 = CLR.muted
 U.serverHead.Text = "reading current server..."
-U.serverHead.Parent = settingsBox
+U.serverHead.Parent = B.settingsBox
 
 U.serverRefresh = Instance.new("TextButton")
 U.serverRefresh.Size = UDim2.new(1, 0, 0, 28)
@@ -2483,7 +2484,7 @@ U.serverRefresh.Font = Enum.Font.GothamBold
 U.serverRefresh.TextSize = 10
 U.serverRefresh.TextColor3 = CLR.txt
 U.serverRefresh.Text = "refresh server list"
-U.serverRefresh.Parent = settingsBox
+U.serverRefresh.Parent = B.settingsBox
 corner(U.serverRefresh, 8)
 table.insert(S.themed, U.serverRefresh)
 table.insert(S.themedLines, stroke(U.serverRefresh, CLR.line, 1))
@@ -2492,7 +2493,7 @@ U.serverBox = Instance.new("Frame")
 U.serverBox.Size = UDim2.new(1, 0, 0, 0)
 U.serverBox.AutomaticSize = Enum.AutomaticSize.Y
 U.serverBox.BackgroundTransparency = 1
-U.serverBox.Parent = settingsBox
+U.serverBox.Parent = B.settingsBox
 list(U.serverBox, 5)
 
 local function serverRow(label, sub, joinFn)
@@ -2545,10 +2546,10 @@ local function serverRow(label, sub, joinFn)
     b.MouseButton1Click:Connect(joinFn)
 end
 
-local TS = game:GetService("TeleportService")
+B.TS = game:GetService("TeleportService")
 
-local serverAll = {}
-local serverShown = 15
+B.serverAll = {}
+B.serverShown = 15
 
 local function clearServerBox()
     for _, ch in ipairs(U.serverBox:GetChildren()) do
@@ -2562,15 +2563,15 @@ local function renderServers()
     local here = #Players:GetPlayers()
     serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function() end)
 
-    local total = #serverAll
-    local upto = math.min(serverShown, total)
+    local total = #B.serverAll
+    local upto = math.min(B.serverShown, total)
     for i = 1, upto do
-        local srv = serverAll[i]
+        local srv = B.serverAll[i]
         local id = srv.id
         local short = string.sub(id, 1, 8)
         serverRow("server " .. short, (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
             say("joining " .. short, true)
-            pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
+            pcall(function() B.TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
         end)
     end
 
@@ -2590,7 +2591,7 @@ local function renderServers()
         table.insert(S.themed, more)
         table.insert(S.themedLines, stroke(more, CLR.line, 1))
         more.MouseButton1Click:Connect(function()
-            serverShown = serverShown + 15
+            B.serverShown = B.serverShown + 15
             renderServers()
         end)
     end
@@ -2599,8 +2600,8 @@ local function renderServers()
 end
 
 local function refreshServers()
-    serverAll = {}
-    serverShown = 15
+    B.serverAll = {}
+    B.serverShown = 15
     clearServerBox()
     local tag = string.sub(game.JobId, 1, 8)
     U.serverHead.Text = "current server " .. tag .. "  -  loading list..."
@@ -2613,17 +2614,17 @@ local function refreshServers()
             U.serverHead.Text = "server list unavailable - press refresh"
             return
         end
-        local ok2, data = pcall(function() return HS:JSONDecode(raw) end)
+        local ok2, data = pcall(function() return B.HS:JSONDecode(raw) end)
         if not ok2 or not data or not data.data then
             U.serverHead.Text = "server list unavailable - press refresh"
             return
         end
         for _, srv in ipairs(data.data) do
             if srv.id ~= game.JobId then
-                table.insert(serverAll, srv)
+                table.insert(B.serverAll, srv)
             end
         end
-        if #serverAll == 0 then
+        if #B.serverAll == 0 then
             clearServerBox()
             local here = #Players:GetPlayers()
             serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function() end)
@@ -2647,7 +2648,7 @@ U.hideBtn.Font = Enum.Font.Gotham
 U.hideBtn.TextSize = 11
 U.hideBtn.TextColor3 = CLR.txt
 U.hideBtn.Text = "hide window"
-U.hideBtn.Parent = settingsBox
+U.hideBtn.Parent = B.settingsBox
 corner(U.hideBtn, 8)
 stroke(U.hideBtn, CLR.line, 1)
 U.hideBtn.MouseButton1Click:Connect(function() U.win.Visible = false end)
@@ -2660,12 +2661,12 @@ U.scaleText.TextSize = 9
 U.scaleText.TextXAlignment = Enum.TextXAlignment.Left
 U.scaleText.TextColor3 = CLR.muted
 U.scaleText.Text = "UI SCALE"
-U.scaleText.Parent = settingsBox
+U.scaleText.Parent = B.settingsBox
 
 U.scaleRow = Instance.new("Frame")
 U.scaleRow.Size = UDim2.new(1, 0, 0, 28)
 U.scaleRow.BackgroundTransparency = 1
-U.scaleRow.Parent = settingsBox
+U.scaleRow.Parent = B.settingsBox
 U.scaleList = list(U.scaleRow, 6, true)
 
 for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
@@ -2772,8 +2773,8 @@ _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
     end
 end)
 
-minBtn.MouseButton1Click:Connect(function() U.win.Visible = false end)
-closeBtn.MouseButton1Click:Connect(function()
+B.minBtn.MouseButton1Click:Connect(function() U.win.Visible = false end)
+B.closeBtn.MouseButton1Click:Connect(function()
     stopFly()
     clearAirPad()
     U.win.Visible = false
