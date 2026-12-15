@@ -1127,6 +1127,20 @@ B.liftVel = 0
 local ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
 local ghostPairs = {}
 local spinAngle, flipAngle = 0, 0
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+-- the real floor under a point, ignoring the body, the ghost and the pad
+local function groundUnder(pos)
+    local skip = {}
+    if LP.Character then table.insert(skip, LP.Character) end
+    if ghost then table.insert(skip, ghost) end
+    if ghostPad then table.insert(skip, ghostPad) end
+    rayParams.FilterDescendantsInstances = skip
+    local hit = workspace:Raycast(Vector3.new(pos.X, pos.Y + 4, pos.Z), Vector3.new(0, -500, 0), rayParams)
+    if hit then return hit.Position.Y end
+    return nil
+end
 
 local function ensureGroups()
     if B.groupsReady then return true end
@@ -1298,11 +1312,22 @@ local function invisStep(dt)
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if not root or not hum then return end
 
+    if B.invisBaseY == nil or B.invisHoldY == nil then return end
+
+    local px, pz = root.Position.X, root.Position.Z
+    if (not B.spyTarget) and os.clock() - (B.invisScan or 0) > 0.25 then
+        B.invisScan = os.clock()
+        local gy = groundUnder(root.Position)
+        if gy and math.abs(gy - (B.invisGroundY or gy)) < 40 then
+            B.invisGroundY = gy
+            B.invisBaseY = gy + (B.invisOffset or 3)
+            B.invisHoldY = gy - B.INV_DEPTH + (B.invisOffset or 3)
+        end
+    end
     local base = B.invisBaseY
     local holdY = B.invisHoldY
     if base == nil or holdY == nil then return end
 
-    local px, pz = root.Position.X, root.Position.Z
     if B.spyTarget then
         local tc = B.spyTarget.Character
         local tr = tc and tc:FindFirstChild("HumanoidRootPart")
@@ -1333,7 +1358,7 @@ local function invisStep(dt)
         end
     end
 
-    local floorY = holdY - (hum.HipHeight or 2) - 1.5
+    local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
     makePad(px, floorY, pz)
 
     local rot = root.CFrame - root.CFrame.Position
@@ -1412,6 +1437,8 @@ local function sinkEnd()
     invisCollide(true)
     B.invisBaseY = nil
     B.invisHoldY = nil
+    B.invisGroundY = nil
+    B.invisOffset = nil
 end
 
 local function setInvisible(on)
@@ -1429,12 +1456,16 @@ local function setInvisible(on)
         say("no character")
         return
     end
-    B.invisBaseY = root.Position.Y
-    B.invisHoldY = root.Position.Y - B.INV_DEPTH
+    local gy = groundUnder(root.Position) or (root.Position.Y - (hum.HipHeight or 2) - 2)
+    B.invisGroundY = gy
+    B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
+    B.invisBaseY = gy + B.invisOffset
+    B.invisHoldY = gy - B.INV_DEPTH + B.invisOffset
+    B.invisScan = os.clock()
     ensureGroups()
     invisCollide(false)
-    -- floor is placed at the absolute depth first
-    makePad(root.Position.X, B.invisHoldY - (hum.HipHeight or 2) - 1.5, root.Position.Z)
+    -- the pad sits one stud under the sunk feet so the body never falls further
+    makePad(root.Position.X, gy - B.INV_DEPTH - 1, root.Position.Z)
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
@@ -1442,6 +1473,19 @@ local function setInvisible(on)
     hum.CameraOffset = Vector3.new(0, 0, 0)
 
     makeGhost()
+    if not ghost or not ghostRoot then
+        invisCollide(true)
+        pcall(function()
+            local r2 = root.CFrame - root.CFrame.Position
+            root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * r2
+        end)
+        B.invisBaseY = nil
+        B.invisHoldY = nil
+        B.invisActive = false
+        if invisRow then mark(invisRow, "OFF", false) end
+        say("could not clone your character")
+        return
+    end
     B.lift = 0
     B.liftVel = 0
     if ghostRoot then Camera.CameraSubject = ghostRoot end
@@ -3549,6 +3593,34 @@ end
 
 local applyTheme
 
+-- repaint every element still wearing the previous accent, so nothing is left behind
+local function retintAll(oldC, newC)
+    local roots = { B.gui, B.profGui }
+    for _, root in ipairs(roots) do
+        if root then
+            local scan = { root }
+            while #scan > 0 do
+                local ob = table.remove(scan)
+                for _, ch in ipairs(ob:GetChildren()) do table.insert(scan, ch) end
+                if not ob:GetAttribute("dnxFixed") then
+                    pcall(function()
+                        if ob:IsA("GuiObject") then
+                            if ob.BackgroundColor3 == oldC then ob.BackgroundColor3 = newC end
+                            if ob.BorderSizePixel > 0 and ob.BorderColor3 == oldC then ob.BorderColor3 = newC end
+                        end
+                        if ob:IsA("TextLabel") or ob:IsA("TextButton") or ob:IsA("TextBox") then
+                            if ob.TextColor3 == oldC then ob.TextColor3 = newC end
+                            if ob.TextStrokeColor3 == oldC then ob.TextStrokeColor3 = newC end
+                        end
+                        if ob:IsA("UISTroke") and ob.Color == oldC then ob.Color = newC end
+                        if (ob:IsA("ImageLabel") or ob:IsA("ImageButton")) and ob.ImageColor3 == oldC then ob.ImageColor3 = newC end
+                    end)
+                end
+            end
+        end
+    end
+end
+
 heading("appearance")
 
 styleRow = card("Theme colour", "pink", function()
@@ -3658,6 +3730,7 @@ local function swatch(host, layout, arr, col, applyFn)
     b.Text = ""
     b.LayoutOrder = #arr + 1
     b.Parent = host
+    b:SetAttribute("dnxFixed", true)
     corner(b, 8)
     local st = stroke(b, CLR.line, 1)
     b.MouseButton1Click:Connect(function()
@@ -3791,6 +3864,8 @@ U.hexHint.Parent = B.settingsBox
 applyTheme = function(idx)
     local a = B.ACCENTS[idx]
     if not a then return end
+    if B.lastAccent and B.lastAccent ~= a[2] then retintAll(B.lastAccent, a[2]) end
+    B.lastAccent = a[2]
     CLR.pink = a[2]
     CLR.pinkDim = a[3]
     CLR.line = a[4]
