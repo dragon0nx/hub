@@ -886,7 +886,10 @@ B.invisBound = false
 B.invisBaseY = nil
 B.invisHoldY = nil
 B.physConn = nil
+B.jumpConn = nil
 B.spyTarget = nil
+B.lift = 0
+B.liftVel = 0
 local ghost, ghostRoot, ghostPad = nil, nil, nil
 local spinAngle, flipAngle = 0, 0
 
@@ -996,7 +999,7 @@ local function makeGhost()
 end
 
 -- runs AFTER physics, so nothing gets a chance to push the body back up
-local function invisStep()
+local function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -1017,13 +1020,32 @@ local function invisStep()
         end
     end
 
+    -- the virtual head is the only thing that ever rises; the body stays pinned
+    if S.flying then
+        local held = UIS:GetKeysPressed()
+        for _, k in ipairs(held) do
+            if k.KeyCode == Enum.KeyCode.Space then
+                B.lift = B.lift + B.flySpeed * dt
+            elseif k.KeyCode == Enum.KeyCode.LeftControl then
+                B.lift = math.max(0, B.lift - B.flySpeed * dt)
+            end
+        end
+        B.liftVel = 0
+    else
+        B.liftVel = B.liftVel - 190 * dt
+        B.lift = B.lift + B.liftVel * dt
+        if B.lift <= 0 then
+            B.lift = 0
+            if B.liftVel < 0 then B.liftVel = 0 end
+        end
+    end
+
     local floorY = holdY - (hum.HipHeight or 2) - 1.5
     makePad(px, floorY, pz)
 
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
-    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
 
     if not B.groupsReady then
         local st = hum:GetState()
@@ -1034,10 +1056,13 @@ local function invisStep()
 
     if not ghost or not ghost.Parent then makeGhost() end
     if ghost and ghostRoot then
-        spinAngle = spinAngle + 0.033 * 3.0
-        flipAngle = flipAngle + 0.033 * 4.2
-        local showY = B.spyTarget and holdY or base
+        spinAngle = spinAngle + dt * 3.0
+        flipAngle = flipAngle + dt * 4.2
+        local showY = (B.spyTarget and holdY or base) + B.lift
         ghost:PivotTo(CFrame.new(px, showY, pz) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
+        if Camera.CameraSubject ~= ghostRoot then
+            Camera.CameraSubject = ghostRoot
+        end
     end
 end
 
@@ -1050,12 +1075,19 @@ local function sinkEnd()
         pcall(function() RunService:UnbindFromRenderStep("dnxInvis") end)
         B.invisBound = false
     end
+    if B.jumpConn then
+        pcall(function() B.jumpConn:Disconnect() end)
+        B.jumpConn = nil
+    end
     killGhost()
+    B.lift = 0
+    B.liftVel = 0
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
         hum.CameraOffset = Vector3.new(0, 0, 0)
+        Camera.CameraSubject = hum
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
@@ -1092,9 +1124,18 @@ local function setInvisible(on)
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
     hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+    hum.CameraOffset = Vector3.new(0, 0, 0)
 
     makeGhost()
+    B.lift = 0
+    B.liftVel = 0
+    if ghostRoot then Camera.CameraSubject = ghostRoot end
+    B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
+            B.liftVel = 52
+        end
+    end)
     spinAngle, flipAngle = 0, 0
     B.physConn = RunService.Heartbeat:Connect(invisStep)
     B.invisBound = true
@@ -1717,6 +1758,23 @@ S.stopEmote = function()
     end
 end
 
+S.loadEmoteAnim = function(id)
+    -- the number people type is the catalog emote id, not the animation asset id,
+    -- so ask Roblox which animation actually sits behind it
+    local okAsset, model = pcall(function()
+        return game:GetService("InsertService"):LoadAsset(tonumber(id))
+    end)
+    if okAsset and model then
+        local found = model:FindFirstChildWhichIsA("Animation", true)
+        local assetId = found and found.AnimationId or ""
+        pcall(function() model:Destroy() end)
+        if assetId ~= "" then
+            return assetId
+        end
+    end
+    return "rbxassetid://" .. tostring(id)
+end
+
 S.playEmote = function(chip, id)
     local wasActive = (S.emoteActive == id)
     S.stopEmote()
@@ -1724,46 +1782,72 @@ S.playEmote = function(chip, id)
         S.emoteActive = nil
         return
     end
-    S.emoteActive = id
     local char = LP.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then
         say("no character")
         return
     end
+    if hum.FloorMaterial == Enum.Material.Air and hum:GetState() == Enum.HumanoidStateType.Freefall then
+        say("stand on the ground to emote")
+        return
+    end
+
+    S.emoteActive = id
+    chip.play.TextColor3 = CLR.pink
+    say("loading emote " .. tostring(id))
+
+    local assetId = S.loadEmoteAnim(id)
+    if S.emoteActive ~= id then return end
+
     local animator = hum:FindFirstChildOfClass("Animator")
     if not animator then
         animator = Instance.new("Animator")
         animator.Parent = hum
     end
+
     local anim = Instance.new("Animation")
-    anim.AnimationId = "rbxassetid://" .. tostring(id)
-    anim.Parent = animator
-    pcall(function() B.ContentProvider:PreloadAsync({ anim }) end)
+    anim.AnimationId = assetId
     local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
     if not ok or not track then
         say("emote " .. tostring(id) .. " will not load")
+        print("dragon0nx emote load failed:", assetId, tostring(track))
         S.emoteActive = nil
+        chip.play.TextColor3 = CLR.txt
         return
     end
+    anim.Parent = animator
     track.Priority = Enum.AnimationPriority.Action4
-    track.Looped = false
+    track.Looped = true
     S.emoteTrack = track
     S.emoteAnim = anim
-    local played = pcall(function() track:Play(0.1) end)
+
+    local played, perr = pcall(function() track:Play(0.15, 1, 1) end)
     if not played then
         say("emote " .. tostring(id) .. " refused")
+        print("dragon0nx emote play failed:", tostring(perr))
         S.emoteActive = nil
+        chip.play.TextColor3 = CLR.txt
         return
     end
-    task.delay(0.4, function()
-        if S.emoteTrack == track and not track.IsPlaying then
-            say("emote " .. tostring(id) .. " played nothing")
-        end
-    end)
-    chip.play.TextColor3 = CLR.pink
-    S.emoteMoveConn = hum.Running:Connect(function(spd)
-        if spd > 0.6 then S.stopEmote() end
+    print("dragon0nx emote started:", id, assetId)
+
+    -- movement only cancels it once it is actually running, and at real speed
+    task.delay(0.8, function()
+        if S.emoteTrack ~= track then return end
+        local slow = 0
+        S.emoteMoveConn = RunService.Heartbeat:Connect(function()
+            if S.emoteTrack ~= track then return end
+            local h = humanoid()
+            local r = h and h.RootPart
+            local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
+            if spd > 4 then
+                slow = slow + 1
+                if slow > 8 then S.stopEmote() end
+            else
+                slow = 0
+            end
+        end)
     end)
 end
 
