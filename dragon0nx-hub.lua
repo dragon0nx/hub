@@ -898,7 +898,8 @@ B.jumpConn = nil
 B.spyTarget = nil
 B.lift = 0
 B.liftVel = 0
-local ghost, ghostRoot, ghostPad = nil, nil, nil
+local ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
+local ghostPairs = {}
 local spinAngle, flipAngle = 0, 0
 
 local function ensureGroups()
@@ -940,7 +941,8 @@ end
 local function killGhost()
     if ghost then pcall(function() ghost:Destroy() end) end
     if ghostPad then pcall(function() ghostPad:Destroy() end) end
-    ghost, ghostRoot, ghostPad = nil, nil, nil
+    ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
+    ghostPairs = {}
 end
 
 local function makePad(x, y, z)
@@ -1002,7 +1004,28 @@ local function makeGhost()
     gRoot.Transparency = 1
     g.Name = "dnxGhost"
     g.PrimaryPart = gRoot
+
+    -- pair each real part with its twin in the copy so the copy can be posed
+    ghostPairs = {}
+    local pool = {}
+    for _, d in ipairs(g:GetDescendants()) do
+        if d:IsA("BasePart") then table.insert(pool, d) end
+    end
+    for _, real in ipairs(c:GetDescendants()) do
+        if real:IsA("BasePart") then
+            for i = 1, #pool do
+                local cand = pool[i]
+                if cand.Name == real.Name and cand.ClassName == real.ClassName then
+                    table.insert(ghostPairs, { real, cand })
+                    table.remove(pool, i)
+                    break
+                end
+            end
+        end
+    end
+
     ghost, ghostRoot = g, gRoot
+    ghostHead = g:FindFirstChild("Head")
     g.Parent = workspace
 end
 
@@ -1064,12 +1087,19 @@ local function invisStep(dt)
 
     if not ghost or not ghost.Parent then makeGhost() end
     if ghost and ghostRoot then
-        spinAngle = spinAngle + dt * 3.0
-        flipAngle = flipAngle + dt * 4.2
         local showY = (B.spyTarget and holdY or base) + B.lift
-        ghost:PivotTo(CFrame.new(px, showY, pz) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
-        if Camera.CameraSubject ~= ghostRoot then
-            Camera.CameraSubject = ghostRoot
+        local gRootCF = CFrame.new(px, showY, pz) * (root.CFrame - root.CFrame.Position)
+        ghostRoot.CFrame = gRootCF
+        for i = 1, #ghostPairs do
+            local pair = ghostPairs[i]
+            local real, twin = pair[1], pair[2]
+            if real.Parent and twin.Parent then
+                twin.CFrame = gRootCF * root.CFrame:ToObjectSpace(real.CFrame)
+            end
+        end
+        local subject = ghostHead or ghostRoot
+        if Camera.CameraSubject ~= subject then
+            Camera.CameraSubject = subject
         end
     end
 end
