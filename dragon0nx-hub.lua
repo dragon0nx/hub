@@ -876,28 +876,53 @@ end
 
 -- invisible ---------------------------------------------------------
 local INV_DEPTH = 12
+local PhysicsService = game:GetService("PhysicsService")
+local BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
+local groupsReady = false
 local invisActive = false
 local invisBound = false
 local invisBaseY = nil
 local spyTarget = nil
-local ghost, ghostRoot, ghostPad = nil, nil, nil
+local ghost, ghostRoot, ghostPad, camProxy = nil, nil, nil, nil
 local spinAngle, flipAngle = 0, 0
+
+local function ensureGroups()
+    if groupsReady then return true end
+    groupsReady = pcall(function()
+        local have = {}
+        for _, name in ipairs(PhysicsService:GetCollisionGroups()) do have[name] = true end
+        if not have[BODY_GROUP] then PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
+        if not have[PAD_GROUP] then PhysicsService:RegisterCollisionGroup(PAD_GROUP) end
+        PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, "Default", false)
+        PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, PAD_GROUP, true)
+        PhysicsService:CollisionGroupSetCollidable(PAD_GROUP, "Default", false)
+    end)
+    return groupsReady
+end
 
 local function invisCollide(on)
     local c = LP.Character
     if not c then return end
     for _, part in ipairs(c:GetDescendants()) do
         if part:IsA("BasePart") then
-            part.CanCollide = on
+            part.CanCollide = true
             part.CanQuery = on
+            part.CollisionGroup = on and "Default" or BODY_GROUP
         end
     end
 end
 
 local function killGhost()
+    if camProxy then
+        if Camera.CameraSubject == camProxy then
+            local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            Camera.CameraSubject = h or LP.Character
+        end
+        camProxy:Destroy()
+    end
     if ghost then ghost:Destroy() end
     if ghostPad then ghostPad:Destroy() end
-    ghost, ghostRoot, ghostPad = nil, nil, nil
+    ghost, ghostRoot, ghostPad, camProxy = nil, nil, nil, nil
 end
 
 local function makeGhost()
@@ -911,7 +936,8 @@ local function makeGhost()
     pad.Size = Vector3.new(7, 1, 7)
     pad.Anchored = true
     pad.CanCollide = true
-    pad.CanQuery = true
+    if groupsReady then pad.CollisionGroup = PAD_GROUP end
+    pad.CanQuery = false
     pad.CanTouch = false
     pad.Transparency = 1
     pad.CFrame = CFrame.new(root.Position - Vector3.new(0, 3.3, 0))
@@ -964,9 +990,8 @@ local function invisStep(dt)
     if not base then return end
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, base - INV_DEPTH, pz) * rot
-    local hum = c:FindFirstChildOfClass("Humanoid")
-    if hum then hum.CameraOffset = Vector3.new(0, INV_DEPTH, 0) end
     if not ghost or not ghost.Parent then makeGhost() end
+    if camProxy then camProxy.CFrame = CFrame.new(px, base, pz) end
     if ghostPad and ghostPad.Parent then
         ghostPad.CFrame = CFrame.new(px, base - INV_DEPTH - 3.3, pz)
     end
@@ -986,7 +1011,6 @@ local function sinkEnd()
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
-        hum.CameraOffset = Vector3.zero
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -1013,15 +1037,25 @@ local function setInvisible(on)
         return
     end
     invisBaseY = root.Position.Y
+    ensureGroups()
     invisCollide(false)
     local hum = c:FindFirstChildOfClass("Humanoid")
-    if hum then
-        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-        hum.CameraOffset = Vector3.new(0, INV_DEPTH, 0)
-    end
+    if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+    local proxy = Instance.new("Part")
+    proxy.Name = "dnxCam"
+    proxy.Size = Vector3.new(0.4, 0.4, 0.4)
+    proxy.Anchored = true
+    proxy.CanCollide = false
+    proxy.CanQuery = false
+    proxy.CanTouch = false
+    proxy.Transparency = 1
+    proxy.CFrame = CFrame.new(root.Position)
+    proxy.Parent = Camera
+    camProxy = proxy
+    Camera.CameraSubject = proxy
     spinAngle, flipAngle = 0, 0
     makeGhost()
-    RunService:BindToRenderStep("dnxInvis", Enum.RenderPriority.Camera.Value + 1, invisStep)
+    RunService:BindToRenderStep("dnxInvis", Enum.RenderPriority.Camera.Value - 1, invisStep)
     invisBound = true
     if invisRow then mark(invisRow, "ON", true) end
 end
