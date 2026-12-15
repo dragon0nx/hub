@@ -2275,10 +2275,16 @@ S.stopEmote = function()
         S.emoteTrack = nil
         pcall(function() t:Stop(0.2) end)
     end
-    -- the default Animate script is re-enabled so walking still animates
+    -- the default Animate script is restarted, not merely re-enabled, or the
+    -- character is left standing in a T-pose with no idle track running
     if S.emoteAnimate then
-        pcall(function() S.emoteAnimate.Disabled = false end)
+        local a = S.emoteAnimate
         S.emoteAnimate = nil
+        pcall(function()
+            a.Disabled = true
+            task.wait()
+            a.Disabled = false
+        end)
     end
     if S.emoteMoveConn then
         pcall(function() S.emoteMoveConn:Disconnect() end)
@@ -2432,22 +2438,23 @@ S.playEmote = function(chip, id)
         pcall(function() animateScript.Disabled = true end)
     end
 
-    -- try each candidate until one actually contains an animation. A track
-    -- with no length is the tell: the id loaded fine but had nothing in it.
-    local track, anim, usedId
+    -- a candidate that loads with nonzero length can still drive nothing: the
+    -- animation belongs to another rig, or it is a stub. The only honest test
+    -- is whether the bones move, so clear the blend, sample, play, sample
+    -- again, and bin anything that leaves the character still.
     local tried = {}
-    for _, candidate in ipairs(S.emoteCandidates(id)) do
-        if S.emoteActive ~= id then return end
-        local thisAnim = Instance.new("Animation")
-        thisAnim.AnimationId = candidate
-        thisAnim.Parent = animator -- parent before loading, or it is collected
-        local okLoad, thisTrack = pcall(function() return animator:LoadAnimation(thisAnim) end)
-        if okLoad and thisTrack and (thisTrack.Length or 0) > 0 then
-            track, anim, usedId = thisTrack, thisAnim, candidate
-            break
+
+    local function jointAmount()
+        local total = 0
+        local c = LP.Character
+        if not c then return 0 end
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("Motor6D") then
+                local t = d.Transform
+                total = total + math.abs(t.X) + math.abs(t.Y) + math.abs(t.Z)
+            end
         end
-        table.insert(tried, candidate)
-        pcall(function() thisAnim:Destroy() end)
+        return total
     end
 
     local function giveUp(msg, detail)
@@ -2457,45 +2464,78 @@ S.playEmote = function(chip, id)
         S.emoteActive = nil
         S.paintChip(id, false)
         if S.emoteAnimate then
-            pcall(function() S.emoteAnimate.Disabled = false end)
+            local a = S.emoteAnimate
             S.emoteAnimate = nil
+            pcall(function()
+                a.Disabled = true
+                task.wait()
+                a.Disabled = false
+            end)
         end
     end
 
-    if not track then
-        giveUp("not found", "no candidate contained an animation")
-        return
-    end
+    task.spawn(function()
+        -- kill the idle and walk tracks so only the emote drives the joints
+        for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+            pcall(function() t:Stop(0.1) end)
+        end
+        task.wait(0.4)
 
-    -- priority has to be set BEFORE Play or the default tracks win the blend
-    pcall(function() track.Priority = Enum.AnimationPriority.Action4 end)
-    pcall(function() track.Looped = true end)
-    S.emoteTrack = track
-    S.emoteAnim = anim
+        for _, candidate in ipairs(S.emoteCandidates(id)) do
+            if S.emoteActive ~= id then return end
+            local thisAnim = Instance.new("Animation")
+            thisAnim.AnimationId = candidate
+            thisAnim.Parent = animator -- parent before loading, or it is collected
+            local okLoad, thisTrack = pcall(function() return animator:LoadAnimation(thisAnim) end)
+            if okLoad and thisTrack and (thisTrack.Length or 0) > 0 then
+                -- priority has to be set BEFORE Play or the default tracks win
+                pcall(function() thisTrack.Priority = Enum.AnimationPriority.Action4 end)
+                pcall(function() thisTrack.Looped = true end)
+                pcall(function() thisTrack:Play(0.15, 1, 1) end)
 
-    local played, perr = pcall(function() track:Play(0.15, 1, 1) end)
-    if not played then
-        giveUp("refused", tostring(perr))
-        return
-    end
+                task.wait(0.3)
+                local before = jointAmount()
+                task.wait(0.3)
+                local after = jointAmount()
 
+                if S.emoteActive ~= id then
+                    pcall(function() thisTrack:Stop(0.1) end)
+                    pcall(function() thisAnim:Destroy() end)
+                    return
+                end
 
-    -- movement only cancels it once it is actually running, and at real speed
-    task.delay(1.2, function()
-        if S.emoteTrack ~= track then return end
-        local slow = 0
-        S.emoteMoveConn = RunService.Heartbeat:Connect(function()
-            if S.emoteTrack ~= track then return end
-            local h = humanoid()
-            local r = h and h.RootPart
-            local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
-            if spd > 4 then
-                slow = slow + 1
-                if slow > 16 then S.stopEmote() end
+                if math.abs(after - before) > 0.05 then
+                    S.emoteTrack = thisTrack
+                    S.emoteAnim = thisAnim
+                    say("emote playing")
+                    -- movement only cancels it once it is running, at real speed
+                    local slow = 0
+                    S.emoteMoveConn = RunService.Heartbeat:Connect(function()
+                        if S.emoteTrack ~= thisTrack then return end
+                        local h = humanoid()
+                        local r = h and h.RootPart
+                        local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
+                        if spd > 4 then
+                            slow = slow + 1
+                            if slow > 16 then S.stopEmote() end
+                        else
+                            slow = 0
+                        end
+                    end)
+                    return
+                end
+
+                -- it loaded but the character never moved: wrong rig or a stub
+                table.insert(tried, candidate)
+                pcall(function() thisTrack:Stop(0.1) end)
+                pcall(function() thisAnim:Destroy() end)
             else
-                slow = 0
+                table.insert(tried, candidate)
+                pcall(function() thisAnim:Destroy() end)
             end
-        end)
+        end
+
+        giveUp("not found", "no candidate moved the character")
     end)
 end
 
