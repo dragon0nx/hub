@@ -2268,6 +2268,12 @@ S.emotePaints = S.emotePaints or {}
 
 S.emoteOldEmotes = nil
 S.emoteOldEquipped = nil
+-- the description's own emote table, copied once and kept as the base the
+-- merged table is rebuilt from
+S.emoteBase = nil
+S.emoteDescObj = nil
+S.emoteEngine = nil
+S.emoteStoleAnimate = nil
 
 S.restartAnimate = function()
     if not S.emoteAnimate then return end
@@ -2311,6 +2317,32 @@ S.emoteDesc = function(hum)
     end
     return nil
 end
+-- The emote has to be IN the description before it is played, and it has to
+-- stay in there while it runs: SetEmotes fires EmotesChanged and tears down
+-- anything mid-flight. So the table is merged once, and rebuilt only when the
+-- saved list changes -- never between a press and its playback.
+S.emoteEnsure = function()
+    local hum = humanoid()
+    local d = hum and S.emoteDesc(hum)
+    if not d then return nil end
+    if S.emoteDescObj ~= d then
+        S.emoteDescObj = d
+        S.emoteBase = nil
+    end
+    if not S.emoteBase then
+        local ok, got = pcall(function() return d:GetEmotes() end)
+        S.emoteBase = (ok and type(got) == "table") and got or {}
+    end
+    local merged = {}
+    for k, v in pairs(S.emoteBase) do merged[k] = v end
+    for _, e in ipairs(S.emotes) do
+        local n = tonumber(tostring(e.id):match("(%d+)"))
+        if n then merged["dragon0nx_" .. tostring(n)] = { n } end
+    end
+    pcall(function() d:SetEmotes(merged) end)
+    return d
+end
+
 S.stopEmote = function()
     local hum = humanoid()
     if S.emoteAnim then
@@ -2327,9 +2359,14 @@ S.stopEmote = function()
     if hum then
         pcall(function() hum:ChangeState(Enum.HumanoidStateType.None) end)
     end
-    -- and the temporary emote is taken back out of the description
-    S.restoreEmotes()
-    S.restartAnimate()
+    S.emoteEngine = nil
+    -- the description is left alone now: rebuilding it here would cancel the
+    -- very next emote. The Animate script is only put back if the fallback
+    -- took it out of the way.
+    if S.emoteStoleAnimate then
+        S.emoteStoleAnimate = nil
+        S.restartAnimate()
+    end
     if S.emoteMoveConn then
         pcall(function() S.emoteMoveConn:Disconnect() end)
         S.emoteMoveConn = nil
@@ -2459,7 +2496,7 @@ end
 
 S.emoteMoved = function(motors, base)
     local best, hits = 0, 0
-    for _ = 1, 7 do
+    for _ = 1, 12 do
         task.wait(0.06)
         local moved = 0
         for i, m in ipairs(motors) do
@@ -2492,12 +2529,12 @@ S.watchEmote = function()
         if track and S.emoteTrack ~= track then return end
         local h = humanoid()
         if not h then return end
-        local r = h.RootPart
-        local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
-        local moving = (h.MoveDirection.Magnitude > 0.1) or spd > 4
+        -- real walk input only: residual velocity after a jump was lighting
+        -- this up and stopping emotes that had barely begun
+        local moving = h.MoveDirection.Magnitude > 0.1
         if moving then
             slow = slow + 1
-            if slow > 12 then
+            if slow > 18 then
                 S.emoteActive = nil
                 S.stopEmote()
             end
@@ -2514,13 +2551,45 @@ end
 -- in, and the copy is put back afterwards. PlayEmoteAsync is the current call;
 -- PlayEmote is the deprecated one and only a fallback.
 S.playEmote = function(chip, id)
+    local num0 = tonumber(tostring(id):match("(%d+)"))
+    local name0 = num0 and ("dragon0nx_" .. tostring(num0)) or nil
     local wasActive = (S.emoteActive == id)
-    S.stopEmote()
+    local wasEngine = S.emoteEngine
+    -- switching OFF: the Animate script toggles, so asking it for the same
+    -- emote again is the cancel -- there is no StopEmote function. A full
+    -- stopEmote here would fire ChangeState and start the thing up again.
     if wasActive then
         S.emoteActive = nil
         S.paintChip(id, false)
+        if wasEngine and name0 then
+            local h0 = humanoid()
+            if h0 then
+                pcall(function()
+                    if h0.PlayEmoteAsync then
+                        h0:PlayEmoteAsync(name0)
+                    else
+                        h0:PlayEmote(name0)
+                    end
+                end)
+            end
+            S.emoteEngine = nil
+        else
+            S.stopEmote()
+        end
+        if S.emoteStoleAnimate then
+            S.emoteStoleAnimate = nil
+            S.restartAnimate()
+        end
+        if S.emoteMoveConn then
+            pcall(function() S.emoteMoveConn:Disconnect() end)
+            S.emoteMoveConn = nil
+        end
+        for _, c in pairs(S.emoteChips) do
+            if c.play then c.play.TextColor3 = CLR.txt end
+        end
         return
     end
+    S.stopEmote()
     local char = LP.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then
@@ -2546,10 +2615,12 @@ S.playEmote = function(chip, id)
         animator.Parent = hum
     end
 
+    -- The Animate script STAYS ENABLED on the engine route. PlayEmote is only
+    -- a BindableFunction on that script, and with it disabled nothing keeps the
+    -- emote running after the first half second.
     local animateScript = char:FindFirstChild("Animate")
     if animateScript and animateScript:IsA("BaseScript") then
         S.emoteAnimate = animateScript
-        pcall(function() animateScript.Disabled = true end)
     end
 
     task.spawn(function()
@@ -2557,18 +2628,8 @@ S.playEmote = function(chip, id)
         local name = "dragon0nx_" .. tostring(id)
 
         -- 1. engine route
-        local desc = num and S.emoteDesc(hum) or nil
+        local desc = num and S.emoteEnsure() or nil
         if desc then
-            local okGet, emotes = pcall(function() return desc:GetEmotes() end)
-            local merged = {}
-            if okGet and type(emotes) == "table" then
-                S.emoteOldEmotes = emotes
-                S.emoteOldEquipped = nil
-                pcall(function() S.emoteOldEquipped = desc:GetEquippedEmotes() end)
-                for k, v in pairs(emotes) do merged[k] = v end
-            end
-            merged[name] = { num }
-            pcall(function() desc:SetEmotes(merged) end)
 
             local played = false
             pcall(function()
@@ -2581,6 +2642,7 @@ S.playEmote = function(chip, id)
             end
             if not played then
                 pcall(function() hum:ApplyDescription(desc) end)
+                task.wait(0.1)
                 pcall(function()
                     if hum.PlayEmoteAsync and hum:PlayEmoteAsync(name) then played = true end
                 end)
@@ -2592,6 +2654,7 @@ S.playEmote = function(chip, id)
                 local best, hits = S.emoteMoved(motors, base)
                 if S.emoteActive ~= id then return end
                 if S.emotePassed(best, hits) then
+                    S.emoteEngine = true
                     S.watchEmote()
                     say("emote playing")
                     return
@@ -2600,11 +2663,15 @@ S.playEmote = function(chip, id)
             else
                 print("dragon0nx emote: engine refused", tostring(id))
             end
-            S.restoreEmotes()
             if S.emoteActive ~= id then return end
         end
 
-        -- 2. load it by hand and prove it moves before keeping it
+        -- 2. load it by hand and prove it moves before keeping it. Only here is
+        -- the Animate script disabled, so the idle track cannot fight it
+        if S.emoteAnimate and not S.emoteAnimate.Disabled then
+            pcall(function() S.emoteAnimate.Disabled = true end)
+            S.emoteStoleAnimate = true
+        end
         local tried = {}
         local function giveUp(msg)
             say("emote " .. tostring(id) .. " " .. msg)
@@ -2738,6 +2805,7 @@ S.rmEmote = function(id)
     end
     S.emotePaints[id] = nil
     S.buildEmotes()
+    if S.emoteEnsure then pcall(S.emoteEnsure) end
     S.saveEmotes()
 end
 
@@ -2829,6 +2897,7 @@ S.addEmote = function(raw)
     S.buildEmotes()
     if repaintHotkeys then pcall(repaintHotkeys) end
     S.saveEmotes()
+    if S.emoteEnsure then pcall(S.emoteEnsure) end
     say("emote added", true)
 end
 
@@ -2883,6 +2952,7 @@ pcall(function()
     end
 end)
 S.buildEmotes()
+if S.emoteEnsure then pcall(S.emoteEnsure) end
 
 -- visual style now lives on the visuals page
 
