@@ -517,18 +517,26 @@ local mirrors = {}
 local function card(name, state, onclick, isValue, label, def, parent, favMode)
     local key = string.lower(name)
     order = order + 1
-    local row = Instance.new("TextButton")
+    local row = Instance.new("Frame")
     row.Name = name
     row.Size = UDim2.new(1, 0, 0, isValue and 76 or 46)
     row.BackgroundColor3 = CARD
     row.BackgroundTransparency = 0.02
     row.BorderSizePixel = 0
-    row.AutoButtonColor = false
-    row.Text = ""
     row.LayoutOrder = order
     row.Parent = parent or body
     corner(row, 9)
     local s = stroke(row, LINE, 1)
+
+    -- click layer sits above the text but below the box and buttons
+    local hit = Instance.new("TextButton")
+    hit.Name = "Hit"
+    hit.Size = UDim2.new(1, 0, 1, 0)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.AutoButtonColor = false
+    hit.ZIndex = 3
+    hit.Parent = row
     if not favMode then
         if not favMode then
         table.insert(commandCards, { row = row, name = key })
@@ -543,11 +551,11 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     table.insert(themed, row)
     table.insert(themedLines, s)
     table.insert(hoverCards, row)
-    row.MouseEnter:Connect(function()
+    hit.MouseEnter:Connect(function()
         row.BackgroundColor3 = PINK
         row.BackgroundTransparency = 0.62
     end)
-    row.MouseLeave:Connect(function()
+    hit.MouseLeave:Connect(function()
         row.BackgroundColor3 = CARD
         row.BackgroundTransparency = 0.02
     end)
@@ -561,6 +569,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
     nameLbl.TextColor3 = TXT
     nameLbl.Text = name
+    nameLbl.ZIndex = 2
     nameLbl.Parent = row
 
     local stateLbl = Instance.new("TextLabel")
@@ -573,6 +582,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     stateLbl.TextXAlignment = Enum.TextXAlignment.Left
     stateLbl.TextColor3 = MUTED
     stateLbl.Text = state
+    stateLbl.ZIndex = 2
     stateLbl.Parent = row
 
     local dots = Instance.new("TextButton")
@@ -586,6 +596,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     dots.TextSize = 11
     dots.TextColor3 = TXT
     dots.Text = "..."
+    dots.ZIndex = 4
     dots.Parent = row
     corner(dots, 6)
     table.insert(themed, dots)
@@ -596,6 +607,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
         subRow.Size = UDim2.new(1, -24, 0, 22)
         subRow.Position = UDim2.fromOffset(12, 44)
         subRow.BackgroundTransparency = 1
+        subRow.ZIndex = 4
         subRow.Parent = row
 
         local subLbl = Instance.new("TextLabel")
@@ -620,6 +632,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
         box.TextColor3 = TXT
         box.Text = tostring(def)
         box.ClearTextOnFocus = false
+        box.ZIndex = 5
         box.Parent = subRow
         corner(box, 6)
         table.insert(themed, box)
@@ -636,6 +649,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
         reset.TextSize = 9
         reset.TextColor3 = MUTED
         reset.Text = "RESET"
+        reset.ZIndex = 5
         reset.Parent = subRow
         corner(reset, 6)
         table.insert(themed, reset)
@@ -647,7 +661,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
 
     if onclick then
         dots.MouseButton1Click:Connect(onclick)
-        row.MouseButton1Click:Connect(onclick)
+        hit.MouseButton1Click:Connect(onclick)
         if isValue then
             box:GetPropertyChangedSignal("Text"):Connect(function()
                 if firstRun then return end
@@ -657,19 +671,21 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     end
 
     local star = Instance.new("TextButton")
-    star.Size = UDim2.fromOffset(20, 22)
-    star.Position = UDim2.new(1, -62, 0, 12)
+    star.Name = "Star"
+    star.Size = UDim2.fromOffset(24, 24)
+    star.Position = UDim2.new(1, -66, 0, isValue and 8 or 11)
     star.BackgroundTransparency = 1
     star.AutoButtonColor = false
     star.Font = Enum.Font.GothamBold
-    star.TextSize = 12
-    star.TextColor3 = LINE
-    star.Text = "*"
+    star.TextSize = 18
+    star.TextColor3 = TXT
+    star.Text = "★"
+    star.ZIndex = 4
     star.Parent = row
-    table.insert(themedLines, star)
 
     local function paintStar()
-        star.TextColor3 = favorites[key] and PINK or LINE
+        star.TextColor3 = favorites[key] and PINK or TXT
+        star.TextTransparency = favorites[key] and 0 or 0.35
     end
     paintStar()
     if favMode then
@@ -806,7 +822,42 @@ local function setNoclip(on)
     end)
 end
 
--- humanoid helpers --------------------------------------------------
+-- invisible ---------------------------------------------------------
+local invisConn, invisBase, invisActive = nil, nil, false
+
+local function clearInvisible()
+    if invisConn then invisConn:Disconnect() invisConn = nil end
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if hum then hum.CameraOffset = Vector3.zero end
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local rj = root and root:FindFirstChild("RootJoint")
+    if rj and invisBase then rj.C0 = invisBase end
+    invisBase = nil
+end
+
+local function setInvisible(on)
+    invisActive = on
+    clearInvisible()
+    if not on then return end
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local rj = root and root:FindFirstChild("RootJoint")
+    if not rj then
+        invisActive = false
+        say("no character")
+        return
+    end
+    invisBase = rj.C0
+    if hum then hum.CameraOffset = Vector3.new(0, 5.5, 0) end
+    local t = 0
+    invisConn = RunService.RenderStepped:Connect(function(dt)
+        t = t + dt
+        rj.C0 = invisBase * CFrame.new(0, -5.5, 0) * CFrame.Angles(0, t * 1.1, 0)
+    end)
+end
+
 local function humanoid()
     local c = LP.Character
     return c and c:FindFirstChildOfClass("Humanoid")
@@ -846,6 +897,7 @@ LP.CharacterAdded:Connect(function(c)
     c:WaitForChild("Humanoid")
     task.wait(0.4)
     applyAll()
+    if invisActive then setInvisible(true) end
     if flying then
         stopFly()
         startFly()
@@ -1155,7 +1207,7 @@ favList.Parent = favHolder
 rebuildFavorites = function()
     for k in pairs(mirrors) do mirrors[k] = {} end
     for _, ch in ipairs(favHolder:GetChildren()) do
-        if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
+        if ch:IsA("Frame") or ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
     end
     local any = false
     for key, meta in pairs(cardMeta) do
@@ -1346,13 +1398,9 @@ local invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
     invisRow:SetAttribute("on", on)
-    local c = LP.Character
-    if c then
-        for _, part in ipairs(c:GetDescendants()) do
-            if part:IsA("BasePart") then part.LocalTransparencyModifier = on and 1 or 0 end
-        end
-    end
+    setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
+    say(on and "invisible - body is under the map" or "invisible off", on)
 end)
 
 local ragRow = card("Anti Ragdoll", "Disabled", function()
