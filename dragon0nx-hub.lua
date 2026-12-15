@@ -1068,6 +1068,7 @@ end
 local function makeGhost()
     if ghost then ghost:Destroy() end
     ghost, ghostRoot = nil, nil
+    B.ghostCleared = nil
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
@@ -1094,6 +1095,10 @@ local function makeGhost()
             d.CanTouch = false
             d.Massless = true
             d.Transparency = 0
+            -- roblox fades your own body out in first person; the copy is not
+            -- your body as far as it is concerned, so this makes it show anyway
+            d.LocalTransparencyModifier = 0
+            d.CastShadow = false
         elseif d:IsA("Decal") then
             d.Transparency = 0
         elseif d:IsA("BillboardGui") or d:IsA("TextLabel") then
@@ -1228,6 +1233,17 @@ local function invisStep(dt)
                     twin.CFrame = gRootCF * root.CFrame:ToObjectSpace(real.CFrame)
                 elseif off then
                     twin.CFrame = gRootCF * off
+                end
+            end
+        end
+        if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
+            B.ghostCleared = os.clock()
+            for _, d in ipairs(ghost:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    if d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 end
+                    if d.Transparency ~= 0 and d.Name ~= "HumanoidRootPart" and d.Transparency > 0.05 then
+                        d.Transparency = 0
+                    end
                 end
             end
         end
@@ -1452,6 +1468,16 @@ local function skidFling(victim)
         hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
     end)
 
+    -- throw them away from me, not just up; if we are stacked, use my view
+    local away = tPart.Position - root.Position
+    away = Vector3.new(away.X, 0, away.Z)
+    if away.Magnitude < 0.5 then
+        away = Camera.CFrame.LookVector
+        away = Vector3.new(away.X, 0, away.Z)
+    end
+    if away.Magnitude < 0.01 then away = Vector3.new(0, 0, -1) end
+    away = away.Unit
+
     local function place(offset, angle)
         local cf = CFrame.new(tPart.Position) * offset * CFrame.Angles(math.rad(angle), 0, 0)
         pcall(function()
@@ -1459,6 +1485,14 @@ local function skidFling(victim)
             c:PivotTo(cf)
             root.AssemblyLinearVelocity = Vector3.new(linear, linear * 10, linear)
             root.AssemblyAngularVelocity = Vector3.new(angular, angular, angular)
+        end)
+        -- also write to them: their client owns their body, and a repeated
+        -- write is the only version of it that survives their own physics step
+        pcall(function()
+            tPart.AssemblyLinearVelocity = away * 620 + Vector3.new(0, 340, 0)
+            tPart.AssemblyAngularVelocity = Vector3.new(
+                math.random(-900, 900), math.random(-900, 900), math.random(-900, 900)
+            )
         end)
     end
 
@@ -1478,6 +1512,16 @@ local function skidFling(victim)
         if wasSeated ~= nil then
             pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Seated, wasSeated) end)
         end
+
+        -- hand them back to gravity with a sane speed, or they sit in the sky
+        pcall(function()
+            vHum.PlatformStand = false
+            vHum.AutoRotate = true
+            vHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+            vHum:ChangeState(Enum.HumanoidStateType.Freefall)
+            tPart.AssemblyLinearVelocity = away * 460 + Vector3.new(0, 190, 0)
+            tPart.AssemblyAngularVelocity = Vector3.new(120, 60, 0)
+        end)
 
         -- put myself back where I stood and kill the leftover physics so my own
         -- burst does not carry me away with them
@@ -2071,49 +2115,55 @@ function doDash()
         say("no character")
         return
     end
-    if B.dashing then
-        return
-    end
+    if B.dashing then return end
     local n = tonumber(valueOf(dashRow)) or 40
-    if n < 5 or n > 200 then n = 40 end
-    B.dashDist = n
+    if n < 5 or n > 250 then n = 40 end
+
+    -- straight out from the middle of the screen, flattened so it never climbs
     local dir = Camera.CFrame.LookVector
     dir = Vector3.new(dir.X, 0, dir.Z)
+    if dir.Magnitude < 0.01 then
+        local lv = root.CFrame.LookVector
+        dir = Vector3.new(lv.X, 0, lv.Z)
+    end
     if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, -1) end
     dir = dir.Unit
 
-    -- a short hop pushes off the ground, then the speed coasts away so the
-    -- arc reads as a leap rather than a shove
-    local dur = 0.5
-    local speed = n / 0.3
-    local lift = math.min(5.6, 3 + n * 0.026)
+    local basePos = root.Position
+    local finishPos = basePos + dir * n
+    local y = basePos.Y
+    local dur = math.clamp(n / 300, 0.1, 0.24)
 
     B.dashing = true
-    if not hum.PlatformStand then
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-    end
-    root.AssemblyLinearVelocity = Vector3.new(dir.X * speed, lift, dir.Z * speed)
+    say("dash " .. math.floor(n) .. " studs", true)
 
+    -- written after physics, every frame, with the height held: a glide, not a hop
     local t0 = os.clock()
     local conn
-    conn = RunService.RenderStepped:Connect(function()
+    conn = RunService.Heartbeat:Connect(function()
         local r = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
         if not r then
             B.dashing = false
-            if conn then conn:Disconnect() end
+            conn:Disconnect()
             return
         end
-        local p = (os.clock() - t0) / dur
+        local p = math.clamp((os.clock() - t0) / dur, 0, 1)
+        local ease = 1 - (1 - p) ^ 3
+        local pos = Vector3.new(
+            basePos.X + (finishPos.X - basePos.X) * ease,
+            y,
+            basePos.Z + (finishPos.Z - basePos.Z) * ease
+        )
+        pcall(function()
+            r.CFrame = CFrame.new(pos) * (r.CFrame - r.CFrame.Position)
+            r.AssemblyLinearVelocity = Vector3.zero
+            r.AssemblyAngularVelocity = Vector3.zero
+        end)
         if p >= 1 then
             B.dashing = false
-            if conn then conn:Disconnect() end
-            return
+            conn:Disconnect()
         end
-        local keep = (1 - p) ^ 1.7
-        local v = r.AssemblyLinearVelocity
-        r.AssemblyLinearVelocity = Vector3.new(dir.X * speed * keep, v.Y, dir.Z * speed * keep)
     end)
-    say("dash " .. math.floor(n) .. " studs", true)
 end
 
 dashRow = card("Dash", "dash forward", function()
@@ -2121,7 +2171,7 @@ dashRow = card("Dash", "dash forward", function()
 end, true, "studs", 40, nil, false, {
     onType = function()
         local n = valueOf(dashRow)
-        if n and n >= 5 and n <= 200 then B.dashDist = n end
+        if n and n >= 5 and n <= 250 then B.dashDist = n end
     end,
     hotkey = function() doDash() end,
 })
