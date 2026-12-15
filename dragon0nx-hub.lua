@@ -539,12 +539,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     hit.ZIndex = 3
     hit.Parent = row
     if not favMode then
-        if not favMode then
         table.insert(S.commandCards, { row = row, name = key })
-        S.cardActions[key] = onclick
-        S.cardMeta[key] = { name = name, isValue = isValue, label = label, def = def }
-        S.cardRows[key] = row
-    end
         S.cardActions[key] = onclick
         S.cardMeta[key] = { name = name, isValue = isValue, label = label, def = def }
         S.cardRows[key] = row
@@ -1192,6 +1187,8 @@ local function tileRow()
 end
 
 local nocRow, ctRow, airRow
+local flySpeedRow, speedRow, jumpRow, gravRow, hpRow
+local invisRow, ragRow, brightRow, espRow, styleRow, roundRow
 
 homeSection("favorites")
 
@@ -1313,7 +1310,7 @@ toggleFly = function()
     end
 end
 
-local flySpeedRow = card("Fly Speed", "how fast you move while S.flying", function()
+flySpeedRow = card("Fly Speed", "how fast you move while S.flying", function()
     local n = valueOf(flySpeedRow)
     if n and n > 0 and n < 2000 then
         flySpeed = n
@@ -1350,7 +1347,7 @@ airRow = card("Air Walk", "OFF", function()
 end)
 
 section("walk")
-local speedRow = card("Walk Speed", "16 is normal", function()
+speedRow = card("Walk Speed", "16 is normal", function()
     local n = valueOf(speedRow)
     if n and n > 0 and n <= 500 then
         speedValue = n
@@ -1361,7 +1358,7 @@ local speedRow = card("Walk Speed", "16 is normal", function()
     end
 end, true, "walkspeed", 16)
 
-local jumpRow = card("Jump Power", "50 is normal", function()
+jumpRow = card("Jump Power", "50 is normal", function()
     local n = valueOf(jumpRow)
     if n and n >= 50 and n <= 500 then
         jumpValue = n
@@ -1372,7 +1369,7 @@ local jumpRow = card("Jump Power", "50 is normal", function()
     end
 end, true, "jump power", 50)
 
-local gravRow = card("Gravity", "196.2 is normal", function()
+gravRow = card("Gravity", "196.2 is normal", function()
     local n = valueOf(gravRow)
     if n and n >= 0 and n <= 500 then
         gravityValue = n
@@ -1384,7 +1381,7 @@ local gravRow = card("Gravity", "196.2 is normal", function()
 end, true, "gravity", 196.2)
 
 -- character cards
-local hpRow = card("Hip Height", "lower is closer to the floor", function()
+hpRow = card("Hip Height", "lower is closer to the floor", function()
     local n = valueOf(hpRow)
     if n and n >= -10 and n <= 20 then
         heightValue = n
@@ -1395,7 +1392,7 @@ local hpRow = card("Hip Height", "lower is closer to the floor", function()
     end
 end, true, "hip height", 2)
 
-local invisRow = card("Invisible", "OFF", function()
+invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
     invisRow:SetAttribute("on", on)
@@ -1404,7 +1401,7 @@ local invisRow = card("Invisible", "OFF", function()
     say(on and "invisible - U.body is under the map" or "invisible off", on)
 end)
 
-local ragRow = card("Anti Ragdoll", "Disabled", function()
+ragRow = card("Anti Ragdoll", "Disabled", function()
     local on = ragRow:GetAttribute("on")
     on = not on
     ragRow:SetAttribute("on", on)
@@ -1412,7 +1409,7 @@ local ragRow = card("Anti Ragdoll", "Disabled", function()
 end)
 
 -- visuals cards
-local brightRow = card("Fullbright", "OFF", function()
+brightRow = card("Fullbright", "OFF", function()
     local on = brightRow:GetAttribute("on")
     on = not on
     brightRow:SetAttribute("on", on)
@@ -1420,7 +1417,7 @@ local brightRow = card("Fullbright", "OFF", function()
     mark(brightRow, on and "ON" or "OFF", on)
 end)
 
-local espRow = card("ESP Players", "OFF", function()
+espRow = card("ESP Players", "OFF", function()
     local on = espRow:GetAttribute("on")
     on = not on
     espRow:SetAttribute("on", on)
@@ -1433,14 +1430,14 @@ end)
 section("appearance")
 local applyTheme
 
-local styleRow = card("Theme colour", "pink", function()
+styleRow = card("Theme colour", "pink", function()
     local idx = (styleRow:GetAttribute("i") or 1) + 1
     if idx > #ACCENTS then idx = 1 end
     styleRow:SetAttribute("i", idx)
     applyTheme(idx)
 end)
 
-local roundRow = card("Corners", "rounded", function()
+roundRow = card("Corners", "rounded", function()
     local on = not roundRow:GetAttribute("on")
     roundRow:SetAttribute("on", on)
     local r = on and 9 or 0
