@@ -13,6 +13,9 @@ end
 if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
+if _G.dragon0nxHexThread then
+    pcall(function() task.cancel(_G.dragon0nxHexThread) end)
+end
 if workspace:FindFirstChild("dragon0nxAirPad") then
     workspace.dragon0nxAirPad:Destroy()
 end
@@ -148,7 +151,7 @@ local grad = Instance.new("Frame")
 grad.Name = "Veil"
 grad.Size = UDim2.new(1, 0, 1, 0)
 grad.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
-grad.BackgroundTransparency = 0.25
+grad.BackgroundTransparency = 0.42
 grad.BorderSizePixel = 0
 grad.Parent = U.win
 corner(grad, 12)
@@ -165,6 +168,8 @@ hexLayer.Parent = U.win
 corner(hexLayer, 12)
 
 S.hexBars = {}
+S.hexMain = {}
+S.hexProf = {}
 S.themed = {}
 S.themedLines = {}
 
@@ -180,6 +185,8 @@ local function hexEdge(cx, cy, len, deg, host, z)
     b.ZIndex = z or 1
     b.Parent = host or hexLayer
     table.insert(S.hexBars, b)
+    local band = (z == 40) and S.hexProf or S.hexMain
+    table.insert(band, { b = b, p = ((cx * 0.62) + (cy * 0.95)) / 340 })
 end
 
 local function hexCell(cx, cy, r, host, z)
@@ -200,7 +207,7 @@ local function buildHexes(host, w, h, r, z)
         local col = 0
         local x = -10 + (row % 2 == 1 and stepX / 2 or 0)
         while x < w do
-            if (row * 7 + col * 5) % 10 < 4 then
+            if (row * 7 + col * 5) % 10 < 8 then
                 hexCell(x, y, r, host, z)
             end
             x = x + stepX
@@ -210,13 +217,47 @@ local function buildHexes(host, w, h, r, z)
         row = row + 1
     end
 end
-buildHexes(hexLayer, 600, 600, 33, 1)
+buildHexes(hexLayer, 620, 620, 38, 1)
+
+local TAU = math.pi * 2
 
 local function recolourHex(col)
+    CLR.hexline = col
     for _, b in ipairs(S.hexBars) do
-        b.BackgroundColor3 = col
+        if b.Parent then b.BackgroundColor3 = col end
     end
 end
+
+local function paintBand(band, phase)
+    local c = CLR.hexline
+    local dr, dg, db = c.R * 0.20, c.G * 0.20, c.B * 0.20
+    local hr = c.R + (1 - c.R) * 0.60
+    local hg = c.G + (1 - c.G) * 0.60
+    local hb = c.B + (1 - c.B) * 0.60
+    for _, e in ipairs(band) do
+        local bar = e.b
+        if bar.Parent then
+            local t = (math.sin(e.p * TAU - phase * TAU) + 1) * 0.5
+            bar.BackgroundColor3 = Color3.new(dr + (hr - dr) * t, dg + (hg - dg) * t, db + (hb - db) * t)
+            bar.BackgroundTransparency = 0.88 - 0.56 * t
+        end
+    end
+end
+
+_G.dragon0nxHexThread = task.spawn(function()
+    local phase, acc = 0, 0
+    while gui.Parent do
+        local dt = RunService.Heartbeat:Wait()
+        acc = acc + dt
+        phase = (phase + dt * 0.20) % 1
+        if acc > 0.05 then
+            acc = 0
+            if U.win.Visible then paintBand(S.hexMain, phase) end
+            local pg = game.CoreGui:FindFirstChild("dragon0nxProfile")
+            if pg and pg.Enabled then paintBand(S.hexProf, phase) end
+        end
+    end
+end)
 
 local winStroke = stroke(U.win, CLR.line, 1)
 
@@ -1604,7 +1645,7 @@ profHex.ClipsDescendants = true
 profHex.ZIndex = 40
 profHex.Parent = profPanel
 corner(profHex, 9)
-buildHexes(profHex, 356, 296, 21, 40)
+buildHexes(profHex, 356, 296, 24, 40)
 
 local profBar = Instance.new("Frame")
 profBar.Name = "Bar"
@@ -2111,9 +2152,7 @@ applyTheme = function(idx)
     for _, st in ipairs(S.themedLines) do
         if st.Parent then st.Color = CLR.line end
     end
-    for _, bar in ipairs(S.hexBars) do
-        if bar.Parent then bar.BackgroundColor3 = CLR.pink end
-    end
+    recolourHex(CLR.pink)
 
     U.win.BackgroundColor3 = CLR.bg
     shadow.BackgroundColor3 = CLR.bg
