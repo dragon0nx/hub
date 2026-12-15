@@ -2266,6 +2266,7 @@ end
 
 S.emotePaints = S.emotePaints or {}
 S.stopEmote = function()
+    local hum = humanoid()
     if S.emoteAnim then
         pcall(function() S.emoteAnim:Destroy() end)
         S.emoteAnim = nil
@@ -2275,15 +2276,25 @@ S.stopEmote = function()
         S.emoteTrack = nil
         pcall(function() t:Stop(0.2) end)
     end
-    -- the default Animate script is restarted, not merely re-enabled, or the
-    -- character is left standing in a T-pose with no idle track running
+    -- an emote the engine played is not handed back as a track, so the state
+    -- has to be reset or the pose sticks
+    if hum then
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.None) end)
+    end
+    -- and the temporary emote is taken back out of the description
+    if S.emoteDescName then
+        local name = S.emoteDescName
+        S.emoteDescName = nil
+        local d = hum and hum.HumanoidDescription
+        if d then pcall(function() d:RemoveEmote(name) end) end
+    end
     if S.emoteAnimate then
-        local a = S.emoteAnimate
+        local a2 = S.emoteAnimate
         S.emoteAnimate = nil
         pcall(function()
-            a.Disabled = true
+            a2.Disabled = true
             task.wait()
-            a.Disabled = false
+            a2.Disabled = false
         end)
     end
     if S.emoteMoveConn then
@@ -2397,6 +2408,69 @@ S.paintChip = function(id, on)
     end
 end
 
+-- how hard the joints are actually being driven right now. A track from the
+-- wrong rig loads with a length and reports that it is playing, but every
+-- Motor6D stays at its rest pose, so the character only twitches. Measuring the
+-- rotors is the only honest test.
+S.emoteMotion = function(char)
+    local motors = {}
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("Motor6D") then table.insert(motors, d) end
+    end
+    if #motors == 0 then return 0, 0 end
+    local base = {}
+    for i, m in ipairs(motors) do
+        base[i] = { m.Transform.LookVector, m.Transform.UpVector }
+    end
+    local best, hits = 0, 0
+    for _ = 1, 4 do
+        task.wait(0.09)
+        local moved = 0
+        for i, m in ipairs(motors) do
+            local look = (m.Transform.LookVector - base[i][1]).Magnitude
+            local up = (m.Transform.UpVector - base[i][2]).Magnitude
+            local dev = math.max(look, up)
+            if dev > 0.04 then moved = moved + 1 end
+            if dev > best then best = dev end
+        end
+        if moved > hits then hits = moved end
+    end
+    return best, hits
+end
+
+-- a running emote is cancelled by walking, and never by standing still
+S.watchEmote = function()
+    local track = S.emoteTrack
+    local slow = 0
+    if S.emoteMoveConn then
+        pcall(function() S.emoteMoveConn:Disconnect() end)
+    end
+    S.emoteMoveConn = RunService.Heartbeat:Connect(function()
+        if S.emoteActive == nil then return end
+        if track and S.emoteTrack ~= track then return end
+        local h = humanoid()
+        if not h then return end
+        local r = h.RootPart
+        local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
+        local moving = (h.MoveDirection.Magnitude > 0.1) or spd > 4
+        if moving then
+            slow = slow + 1
+            if slow > 12 then
+                S.emoteActive = nil
+                S.stopEmote()
+            end
+        else
+            slow = 0
+        end
+    end)
+end
+
+-- The engine plays emotes for us. The number is added to the HumanoidDescription
+-- under a private name and Humanoid:PlayEmote does the rest: that route picks
+-- the variant that matches the rig (R6 body, R6 animation), replicates to every
+-- other player, loops until it is interrupted, and cancels itself the moment the
+-- player walks. Loading an Animation by hand onto whatever rig the player has is
+-- what produced the vibrate.
 S.playEmote = function(chip, id)
     local wasActive = (S.emoteActive == id)
     S.stopEmote()
@@ -2430,73 +2504,95 @@ S.playEmote = function(chip, id)
         animator.Parent = hum
     end
 
-    -- the idle and walk tracks sit at Core priority and, with the Animate
-    -- script still running, they fade the emote straight back out. Disable it.
+    -- Animate's idle sits at Core priority and fades the emote straight back
+    -- out, so it is switched off while the emote runs and restarted after.
     local animateScript = char:FindFirstChild("Animate")
     if animateScript and animateScript:IsA("BaseScript") then
         S.emoteAnimate = animateScript
         pcall(function() animateScript.Disabled = true end)
     end
 
-    -- a candidate that loads with nonzero length can still drive nothing: the
-    -- animation belongs to another rig, or it is a stub. The only honest test
-    -- is whether the bones move, so clear the blend, sample, play, sample
-    -- again, and bin anything that leaves the character still.
-    local tried = {}
+    task.spawn(function()
+        local desc = hum.HumanoidDescription
+        local num = tonumber(tostring(id):match("(%d+)"))
+        local name = "dragon0nx_" .. tostring(id)
 
-    local function jointAmount()
-        local total = 0
-        local c = LP.Character
-        if not c then return 0 end
-        for _, d in ipairs(c:GetDescendants()) do
-            if d:IsA("Motor6D") then
-                local t = d.Transform
-                total = total + math.abs(t.X) + math.abs(t.Y) + math.abs(t.Z)
+        -- 1. engine route
+        if desc and num then
+            local added = pcall(function() desc:AddEmote(name, num) end)
+            if added then
+                local before = {}
+                for _, t in ipairs(animator:GetPlayingAnimationTracks()) do before[t] = true end
+
+                local ok = pcall(function()
+                    local r = hum:PlayEmote(name)
+                    if r == false then error("refused") end
+                end)
+                if not ok then
+                    ok = pcall(function()
+                        local r = hum:PlayEmoteAsync(name)
+                        if r == false then error("refused") end
+                    end)
+                end
+                if not ok then
+                    ok = pcall(function() hum:EmoteAsync(name) end)
+                end
+
+                if ok then
+                    S.emoteDescName = name
+                    task.wait(0.2)
+                    if S.emoteActive ~= id then return end
+                    local best, hits = S.emoteMotion(char)
+                    if best > 0.12 or hits >= 2 then
+                        for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+                            if not before[t] then
+                                S.emoteTrack = t
+                                break
+                            end
+                        end
+                        S.watchEmote()
+                        say("emote playing")
+                        return
+                    end
+                    -- it claimed success and the body never moved
+                    pcall(function() hum:ChangeState(Enum.HumanoidStateType.None) end)
+                    S.emoteDescName = nil
+                    pcall(function() desc:RemoveEmote(name) end)
+                else
+                    pcall(function() desc:RemoveEmote(name) end)
+                end
             end
         end
-        return total
-    end
 
-    local function giveUp(msg, detail)
-        say("emote " .. tostring(id) .. " " .. msg)
-        print("dragon0nx emote:", msg, tostring(id), detail or "")
-        print("dragon0nx emote tried:", table.concat(tried, ", "))
-        S.emoteActive = nil
-        S.paintChip(id, false)
-        if S.emoteAnimate then
-            local a = S.emoteAnimate
-            S.emoteAnimate = nil
-            pcall(function()
-                a.Disabled = true
-                task.wait()
-                a.Disabled = false
-            end)
+        -- 2. fall back to loading candidates and testing each one
+        local tried = {}
+        local function giveUp(msg, detail)
+            say("emote " .. tostring(id) .. " " .. msg)
+            print("dragon0nx emote:", msg, tostring(id), detail or "")
+            print("dragon0nx emote tried:", table.concat(tried, ", "))
+            S.emoteActive = nil
+            S.paintChip(id, false)
+            if S.emoteAnimate then
+                local a2 = S.emoteAnimate
+                S.emoteAnimate = nil
+                pcall(function()
+                    a2.Disabled = true
+                    task.wait()
+                    a2.Disabled = false
+                end)
+            end
         end
-    end
-
-    task.spawn(function()
-        -- kill the idle and walk tracks so only the emote drives the joints
-        for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-            pcall(function() t:Stop(0.1) end)
-        end
-        task.wait(0.4)
 
         for _, candidate in ipairs(S.emoteCandidates(id)) do
             if S.emoteActive ~= id then return end
             local thisAnim = Instance.new("Animation")
             thisAnim.AnimationId = candidate
-            thisAnim.Parent = animator -- parent before loading, or it is collected
+            thisAnim.Parent = animator
             local okLoad, thisTrack = pcall(function() return animator:LoadAnimation(thisAnim) end)
             if okLoad and thisTrack and (thisTrack.Length or 0) > 0 then
-                -- priority has to be set BEFORE Play or the default tracks win
                 pcall(function() thisTrack.Priority = Enum.AnimationPriority.Action4 end)
                 pcall(function() thisTrack.Looped = true end)
-                pcall(function() thisTrack:Play(0.15, 1, 1) end)
-
-                task.wait(0.3)
-                local before = jointAmount()
-                task.wait(0.3)
-                local after = jointAmount()
+                pcall(function() thisTrack:Play(0.1, 1, 1) end)
 
                 if S.emoteActive ~= id then
                     pcall(function() thisTrack:Stop(0.1) end)
@@ -2504,28 +2600,15 @@ S.playEmote = function(chip, id)
                     return
                 end
 
-                if math.abs(after - before) > 0.05 then
+                local best, hits = S.emoteMotion(char)
+                if best > 0.12 or hits >= 2 then
                     S.emoteTrack = thisTrack
                     S.emoteAnim = thisAnim
+                    S.watchEmote()
                     say("emote playing")
-                    -- movement only cancels it once it is running, at real speed
-                    local slow = 0
-                    S.emoteMoveConn = RunService.Heartbeat:Connect(function()
-                        if S.emoteTrack ~= thisTrack then return end
-                        local h = humanoid()
-                        local r = h and h.RootPart
-                        local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
-                        if spd > 4 then
-                            slow = slow + 1
-                            if slow > 16 then S.stopEmote() end
-                        else
-                            slow = 0
-                        end
-                    end)
                     return
                 end
 
-                -- it loaded but the character never moved: wrong rig or a stub
                 table.insert(tried, candidate)
                 pcall(function() thisTrack:Stop(0.1) end)
                 pcall(function() thisAnim:Destroy() end)
@@ -2535,7 +2618,7 @@ S.playEmote = function(chip, id)
             end
         end
 
-        giveUp("not found", "no candidate moved the character")
+        giveUp("not found", "nothing moved the character")
     end)
 end
 
