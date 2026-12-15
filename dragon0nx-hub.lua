@@ -3,6 +3,7 @@ local UIS = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local LP = Players.LocalPlayer
+local HS = game:GetService("HttpService")
 local Camera = workspace.CurrentCamera
 local Lighting = game:GetService("Lighting")
 
@@ -854,6 +855,36 @@ local function setInvisible(on)
     end)
 end
 
+-- spy --------------------------------------------------------------
+local spyConn, spyTarget
+
+local function stopSpy(reveal)
+    if spyConn then spyConn:Disconnect() spyConn = nil end
+    if spyTarget and reveal ~= false then
+        setInvisible(false)
+        if invisRow then mark(invisRow, "OFF", false) end
+    end
+    spyTarget = nil
+end
+
+local function startSpy(p)
+    stopSpy()
+    spyTarget = p
+    setInvisible(true)
+    if invisRow then mark(invisRow, "ON", true) end
+    spyConn = RunService.RenderStepped:Connect(function()
+        local tc = p.Character
+        local tr = tc and tc:FindFirstChild("HumanoidRootPart")
+        local mc = LP.Character
+        local mr = mc and mc:FindFirstChild("HumanoidRootPart")
+        if tr and mr then
+            mr.CFrame = tr.CFrame
+            mr.AssemblyLinearVelocity = Vector3.zero
+        end
+    end)
+    say("spy: following " .. p.Name .. " unseen", true)
+end
+
 local function humanoid()
     local c = LP.Character
     return c and c:FindFirstChildOfClass("Humanoid")
@@ -1396,6 +1427,7 @@ invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
     invisRow:SetAttribute("on", on)
+    if not on and spyTarget then stopSpy(false) end
     setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
     say(on and "invisible - U.body is under the map" or "invisible off", on)
@@ -1426,37 +1458,154 @@ espRow = card("ESP Players", "OFF", function()
 end)
 
 
--- visual style ------------------------------------------------------
-section("appearance")
-local applyTheme
-
-styleRow = card("Theme colour", "pink", function()
-    local idx = (styleRow:GetAttribute("i") or 1) + 1
-    if idx > #ACCENTS then idx = 1 end
-    styleRow:SetAttribute("i", idx)
-    applyTheme(idx)
-end)
-
-roundRow = card("Corners", "rounded", function()
-    local on = not roundRow:GetAttribute("on")
-    roundRow:SetAttribute("on", on)
-    local r = on and 9 or 0
-    for _, d in ipairs(U.body:GetDescendants()) do
-        if d:IsA("UICorner") and d.Parent:IsA("GuiObject") then
-            d.CornerRadius = UDim.new(0, r)
-        end
-    end
-    mark(roundRow, on and "rounded" or "square", on)
-end)
+-- visual style now lives on the settings page
 
 -- PLAYERS page ------------------------------------------------------
 U.playersPage = newPage("players")
 local pList = list(U.playersPage, 6)
 
+local profPanel, profName, profAvatar, profStats, profCounts
+local profTarget
+
+profPanel = Instance.new("Frame")
+profPanel.Name = "Panel"
+profPanel.Size = UDim2.new(1, 0, 0, 176)
+profPanel.BackgroundColor3 = CLR.card
+profPanel.BackgroundTransparency = 0.05
+profPanel.BorderSizePixel = 0
+profPanel.LayoutOrder = -5
+profPanel.Visible = false
+profPanel.Parent = U.playersPage
+corner(profPanel, 9)
+stroke(profPanel, CLR.line, 1)
+
+profAvatar = Instance.new("ImageLabel")
+profAvatar.Name = "Avatar"
+profAvatar.Size = UDim2.fromOffset(66, 66)
+profAvatar.Position = UDim2.fromOffset(12, 12)
+profAvatar.BackgroundColor3 = CLR.panel
+profAvatar.BorderSizePixel = 0
+profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
+profAvatar.Parent = profPanel
+corner(profAvatar, 8)
+stroke(profAvatar, CLR.line, 1)
+
+profName = Instance.new("TextLabel")
+profName.Size = UDim2.new(1, -96, 0, 18)
+profName.Position = UDim2.fromOffset(90, 12)
+profName.BackgroundTransparency = 1
+profName.Font = Enum.Font.GothamBold
+profName.TextSize = 13
+profName.TextXAlignment = Enum.TextXAlignment.Left
+profName.TextColor3 = CLR.txt
+profName.Text = "player"
+profName.Parent = profPanel
+
+profStats = Instance.new("TextLabel")
+profStats.Size = UDim2.new(1, -96, 0, 16)
+profStats.Position = UDim2.fromOffset(90, 31)
+profStats.BackgroundTransparency = 1
+profStats.Font = Enum.Font.Gotham
+profStats.TextSize = 10
+profStats.TextXAlignment = Enum.TextXAlignment.Left
+profStats.TextColor3 = CLR.muted
+profStats.Text = "loading..."
+profStats.Parent = profPanel
+
+profCounts = Instance.new("TextLabel")
+profCounts.Size = UDim2.new(1, -24, 0, 16)
+profCounts.Position = UDim2.fromOffset(90, 48)
+profCounts.BackgroundTransparency = 1
+profCounts.Font = Enum.Font.Gotham
+profCounts.TextSize = 10
+profCounts.TextXAlignment = Enum.TextXAlignment.Left
+profCounts.TextColor3 = CLR.muted
+profCounts.Text = ""
+profCounts.Parent = profPanel
+
+local function profButton(text, x, wide, click)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(wide, 26)
+    b.Position = UDim2.new(0, x, 1, -38)
+    b.BackgroundColor3 = CLR.panel
+    b.BackgroundTransparency = 0.1
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 10
+    b.TextColor3 = CLR.txt
+    b.Text = text
+    b.Parent = profPanel
+    corner(b, 7)
+    stroke(b, CLR.line, 1)
+    b.MouseButton1Click:Connect(click)
+    return b
+end
+
+local profTp = profButton("teleport", 12, 78, function()
+    if not profTarget then return end
+    local c = profTarget.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if root then teleportTo(root.CFrame) else say("no character") end
+end)
+
+local profSpy = profButton("spy", 98, 58, function()
+    if not profTarget then return end
+    if spyTarget == profTarget then
+        stopSpy()
+        profSpy.Text = "spy"
+    else
+        startSpy(profTarget)
+        profSpy.Text = "stop spy"
+    end
+end)
+
+profButton("close", 164, 56, function()
+    profPanel.Visible = false
+end)
+
+local function openProfile(p)
+    profTarget = p
+    profPanel.Visible = true
+    profName.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
+    profStats.Text = "loading..."
+    profCounts.Text = ""
+    profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+    profSpy.Text = (spyTarget == p) and "stop spy" or "spy"
+
+    task.spawn(function()
+        local ok, info = pcall(function()
+            return HS:JSONDecode(game:HttpGet("https://users.roblox.com/v1/users/" .. p.UserId))
+        end)
+        if profTarget ~= p then return end
+        if ok and info and info.created then
+            local y, m, d = string.match(info.created, "(%d+)-(%d+)-(%d+)")
+            local joined = y and os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })
+            local days = joined and math.max(0, math.floor((os.time() - joined) / 86400)) or 0
+            profStats.Text = "joined " .. y .. "-" .. m .. "-" .. d .. "  -  " .. days .. " days on roblox"
+        else
+            profStats.Text = "could not read account info"
+        end
+
+        local function cnt(path)
+            local okc, n = pcall(function()
+                return HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/" .. p.UserId .. "/" .. path)).count
+            end)
+            if okc and type(n) == "number" then return tostring(n) end
+            return "-"
+        end
+        if profTarget ~= p then return end
+        profCounts.Text = cnt("friends/count") .. " friends    "
+            .. cnt("followers/count") .. " followers    "
+            .. cnt("followings/count") .. " following"
+    end)
+end
+
 local buildPlayers
 
 local function playerRow(p)
     local row = Instance.new("Frame")
+    row.Name = "PRow"
     row.Size = UDim2.new(1, 0, 0, 36)
     row.BackgroundColor3 = CLR.card
     row.BackgroundTransparency = 0.15
@@ -1474,7 +1623,17 @@ local function playerRow(p)
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextColor3 = p == LP and CLR.pink or CLR.txt
     lbl.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
+    lbl.ZIndex = 2
     lbl.Parent = row
+
+    local hitR = Instance.new("TextButton")
+    hitR.Size = UDim2.new(1, 0, 1, 0)
+    hitR.BackgroundTransparency = 1
+    hitR.Text = ""
+    hitR.AutoButtonColor = false
+    hitR.ZIndex = 3
+    hitR.Parent = row
+    hitR.MouseButton1Click:Connect(function() openProfile(p) end)
 
     if p ~= LP then
         local go = Instance.new("TextButton")
@@ -1487,6 +1646,7 @@ local function playerRow(p)
         go.TextSize = 10
         go.TextColor3 = Color3.fromRGB(24, 18, 30)
         go.Text = "tp"
+        go.ZIndex = 4
         go.Parent = row
         corner(go, 6)
         go.MouseButton1Click:Connect(function()
@@ -1500,13 +1660,17 @@ end
 
 buildPlayers = function()
     for _, child in ipairs(U.playersPage:GetChildren()) do
-        if child:IsA("Frame") then child:Destroy() end
+        if child.Name == "PRow" then child:Destroy() end
     end
     for _, p in ipairs(Players:GetPlayers()) do playerRow(p) end
 end
 
 Players.PlayerAdded:Connect(function() task.wait(0.5) buildPlayers() end)
-Players.PlayerRemoving:Connect(function() task.wait(0.2) buildPlayers() end)
+Players.PlayerRemoving:Connect(function(p)
+    if spyTarget == p then stopSpy() end
+    task.wait(0.2)
+    buildPlayers()
+end)
 
 -- SETTINGS page -----------------------------------------------------
 local settingsPage = newPage("settings")
@@ -1524,6 +1688,29 @@ local function heading(text)
     l.Parent = settingsPage
     return l
 end
+
+local applyTheme
+
+heading("appearance")
+
+styleRow = card("Theme colour", "pink", function()
+    local idx = (styleRow:GetAttribute("i") or 1) + 1
+    if idx > #ACCENTS then idx = 1 end
+    styleRow:SetAttribute("i", idx)
+    applyTheme(idx)
+end, nil, nil, nil, settingsPage)
+
+roundRow = card("Corners", "rounded", function()
+    local on = not roundRow:GetAttribute("on")
+    roundRow:SetAttribute("on", on)
+    local r = on and 9 or 0
+    for _, d in ipairs(U.win:GetDescendants()) do
+        if d:IsA("UICorner") and d.Parent and d.Parent:IsA("GuiObject") then
+            d.CornerRadius = UDim.new(0, r)
+        end
+    end
+    mark(roundRow, on and "rounded" or "square", on)
+end, nil, nil, nil, settingsPage)
 
 heading("background colour")
 
