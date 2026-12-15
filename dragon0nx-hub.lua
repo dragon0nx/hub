@@ -890,6 +890,7 @@ local function makeGhost()
         g:Destroy()
         return
     end
+    g.PrimaryPart = gRoot
     local gHum = g:FindFirstChildOfClass("Humanoid")
     if gHum then
         gHum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -937,11 +938,11 @@ local function invisStep(dt)
     local hum = c:FindFirstChildOfClass("Humanoid")
     if hum then hum.CameraOffset = Vector3.new(0, INV_DEPTH, 0) end
     if not ghost or ghost.Parent ~= workspace.CurrentCamera then makeGhost() end
-    if ghostRoot then
+    if ghost and ghostRoot then
         spinAngle = spinAngle + dt * 3.0
         flipAngle = flipAngle + dt * 4.2
         local at = root.Position + Vector3.new(0, INV_DEPTH, 0)
-        ghostRoot.CFrame = CFrame.new(at) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0)
+        ghost:PivotTo(CFrame.new(at) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
     end
 end
 
@@ -1568,7 +1569,21 @@ end)
 
 -- PLAYERS page ------------------------------------------------------
 U.playersPage = newPage("players")
-local pList = list(U.playersPage, 6)
+
+local pScroll = Instance.new("ScrollingFrame")
+pScroll.Name = "PList"
+pScroll.Size = UDim2.new(1, 0, 1, -6)
+pScroll.BackgroundTransparency = 1
+pScroll.BorderSizePixel = 0
+pScroll.ScrollBarThickness = 3
+pScroll.ScrollBarImageColor3 = CLR.line
+pScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+pScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+pScroll.ClipsDescendants = true
+pScroll.Parent = U.playersPage
+pad(pScroll, 0, 0, 6, 0)
+
+local pList = list(pScroll, 6)
 
 local profPanel, profName, profAvatar, profStats, profCounts
 local profTarget
@@ -1791,7 +1806,7 @@ local function playerRow(p)
     row.BackgroundColor3 = CLR.card
     row.BackgroundTransparency = 0.15
     row.BorderSizePixel = 0
-    row.Parent = U.playersPage
+    row.Parent = pScroll
     corner(row, 8)
     stroke(row, CLR.line, 1)
 
@@ -1856,10 +1871,15 @@ local function playerRow(p)
 end
 
 buildPlayers = function()
-    for _, child in ipairs(U.playersPage:GetChildren()) do
+    for _, child in ipairs(pScroll:GetChildren()) do
         if child.Name == "PRow" then child:Destroy() end
     end
-    for _, p in ipairs(Players:GetPlayers()) do playerRow(p) end
+    local n = 0
+    for _, p in ipairs(Players:GetPlayers()) do
+        n = n + 1
+        local r = playerRow(p)
+        r.LayoutOrder = n
+    end
 end
 
 Players.PlayerAdded:Connect(function() task.wait(0.5) buildPlayers() end)
