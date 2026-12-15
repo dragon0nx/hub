@@ -884,7 +884,8 @@ B.invisActive = false
 B.invisBound = false
 B.invisBaseY = nil
 B.spyTarget = nil
-local ghost, ghostRoot, ghostPad, camProxy = nil, nil, nil, nil
+local ghost, ghostRoot, ghostPad = nil, nil, nil
+local bodyHold = nil
 local spinAngle, flipAngle = 0, 0
 
 local function ensureGroups()
@@ -914,34 +915,32 @@ local function invisCollide(on)
 end
 
 local function killGhost()
-    if camProxy then
-        if Camera.CameraSubject == camProxy then
-            local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-            Camera.CameraSubject = h or LP.Character
-        end
-        camProxy:Destroy()
-    end
     if ghost then ghost:Destroy() end
     if ghostPad then ghostPad:Destroy() end
-    ghost, ghostRoot, ghostPad, camProxy = nil, nil, nil, nil
+    if bodyHold then
+        pcall(function() bodyHold:Destroy() end)
+        bodyHold = nil
+    end
+    ghost, ghostRoot, ghostPad = nil, nil, nil
 end
 
 local function makeGhost()
-    killGhost()
+    if ghost then ghost:Destroy() end
+    ghost, ghostRoot = nil, nil
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
 
     local pad = Instance.new("Part")
     pad.Name = "dnxPad"
-    pad.Size = Vector3.new(7, 1, 7)
+    pad.Size = Vector3.new(60, 1, 60)
     pad.Anchored = true
     pad.CanCollide = true
-    if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
     pad.CanQuery = false
     pad.CanTouch = false
     pad.Transparency = 1
-    pad.CFrame = CFrame.new(root.Position - Vector3.new(0, 3.3, 0))
+    if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
+    pad.CFrame = CFrame.new(root.Position - Vector3.new(0, 3.1, 0))
     pad.Parent = workspace
     ghostPad = pad
 
@@ -949,6 +948,8 @@ local function makeGhost()
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator") then
+            table.insert(strip, d)
+        elseif d:IsA("BodyPosition") or d:IsA("BodyVelocity") or d:IsA("BodyGyro") or d:IsA("BodyAngularVelocity") then
             table.insert(strip, d)
         end
     end
@@ -969,7 +970,8 @@ local function makeGhost()
             d.Transparency = 0
         end
     end
-    if gRoot:IsA("BasePart") then gRoot.Transparency = 1 end
+    gRoot.Transparency = 1
+    g.Name = "dnxGhost"
     g.PrimaryPart = gRoot
     ghost, ghostRoot = g, gRoot
     g.Parent = workspace
@@ -989,13 +991,37 @@ local function invisStep(dt)
         end
     end
     if not base then return end
-    local rot = root.CFrame - root.CFrame.Position
-    root.CFrame = CFrame.new(px, base - B.INV_DEPTH, pz) * rot
-    if not ghost or not ghost.Parent then makeGhost() end
-    if camProxy then camProxy.CFrame = CFrame.new(px, base, pz) end
-    if ghostPad and ghostPad.Parent then
-        ghostPad.CFrame = CFrame.new(px, base - B.INV_DEPTH - 3.3, pz)
+    local holdY = base - B.INV_DEPTH
+
+    if not bodyHold or not bodyHold.Parent then
+        local h = Instance.new("BodyPosition")
+        h.Name = "dnxHold"
+        h.MaxForce = Vector3.new(0, 1e6, 0)
+        h.Position = Vector3.new(px, holdY, pz)
+        h.Parent = root
+        bodyHold = h
     end
+    bodyHold.Position = Vector3.new(px, holdY, pz)
+
+    local hum = c:FindFirstChildOfClass("Humanoid")
+    if hum then hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0) end
+
+    if not ghostPad or not ghostPad.Parent then
+        local pad = Instance.new("Part")
+        pad.Name = "dnxPad"
+        pad.Size = Vector3.new(60, 1, 60)
+        pad.Anchored = true
+        pad.CanCollide = true
+        pad.CanQuery = false
+        pad.CanTouch = false
+        pad.Transparency = 1
+        if B.groupsReady then pad.CollisionGroup = PAD_GROUP end
+        pad.Parent = workspace
+        ghostPad = pad
+    end
+    ghostPad.CFrame = CFrame.new(px, holdY - 3.1, pz)
+
+    if not ghost or not ghost.Parent then makeGhost() end
     if ghost and ghostRoot then
         spinAngle = spinAngle + dt * 3.0
         flipAngle = flipAngle + dt * 4.2
@@ -1013,6 +1039,7 @@ local function sinkEnd()
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+        hum.CameraOffset = Vector3.new(0, 0, 0)
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
@@ -1040,22 +1067,14 @@ local function setInvisible(on)
     B.invisBaseY = root.Position.Y
     ensureGroups()
     invisCollide(false)
+
     local hum = c:FindFirstChildOfClass("Humanoid")
-    if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
-    local proxy = Instance.new("Part")
-    proxy.Name = "dnxCam"
-    proxy.Size = Vector3.new(0.4, 0.4, 0.4)
-    proxy.Anchored = true
-    proxy.CanCollide = false
-    proxy.CanQuery = false
-    proxy.CanTouch = false
-    proxy.Transparency = 1
-    proxy.CFrame = CFrame.new(root.Position)
-    proxy.Parent = Camera
-    camProxy = proxy
-    Camera.CameraSubject = proxy
-    spinAngle, flipAngle = 0, 0
+    if hum then
+        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+    end
     makeGhost()
+    spinAngle, flipAngle = 0, 0
     RunService:BindToRenderStep("dnxInvis", Enum.RenderPriority.Camera.Value - 1, invisStep)
     B.invisBound = true
     if invisRow then mark(invisRow, "ON", true) end
