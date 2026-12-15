@@ -454,7 +454,7 @@ bodyList.SortOrder = Enum.SortOrder.LayoutOrder
 S.order = 0
 S.commandCards = {}
 
-local function section(text)
+local function section(text, parent)
     S.order = S.order + 1
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, 0, 0, 16)
@@ -465,7 +465,7 @@ local function section(text)
     l.TextColor3 = CLR.muted
     l.Text = string.upper(text)
     l.LayoutOrder = S.order
-    l.Parent = U.body
+    l.Parent = parent or U.body
     return l
 end
 
@@ -502,6 +502,21 @@ end
 
 local firstRun = false
 local favorites = {}
+S.favFile = "dragon0nx_favourites.txt"
+local function saveFavs()
+    local out = {}
+    for k, v in pairs(favorites) do
+        if v then table.insert(out, k) end
+    end
+    pcall(function() writefile(S.favFile, table.concat(out, string.char(10))) end)
+end
+pcall(function()
+    local raw = readfile(S.favFile)
+    if not raw or raw == "" then return end
+    for line in string.gmatch(raw, "[^%c]+") do
+        favorites[string.lower(line)] = true
+    end
+end)
 S.cardRows = {}
 local rebuildFavorites
 S.cardActions = {}
@@ -684,6 +699,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     star.MouseButton1Click:Connect(function()
         favorites[key] = (not favorites[key]) and true or nil
         paintStar()
+        saveFavs()
         rebuildFavorites()
     end)
 
@@ -1345,10 +1361,9 @@ commandPage("movement")
 commandPage("character")
 commandPage("visuals")
 
--- all command cards live on the movement list; character stays empty
+-- command cards land on their own tabs
 U.body = S.bodies.movement
 
-section("fly")
 flyRow = card("Fly", "OFF", function() toggleFly() end)
 
 toggleFly = function()
@@ -1376,7 +1391,6 @@ flySpeedRow = card("Fly Speed", "how fast you move while S.flying", function()
     end
 end, true, "fly speed", 60)
 
-section("travel")
 nocRow = card("Noclip", "OFF", function()
     local on = nocRow:GetAttribute("on")
     on = not on
@@ -1402,7 +1416,6 @@ airRow = card("Air Walk", "OFF", function()
     say(on and "air walk on - floor under your feet" or "air walk off", on)
 end)
 
-section("walk")
 speedRow = card("Walk Speed", "16 is normal", function()
     local n = valueOf(speedRow)
     if n and n > 0 and n <= 500 then
@@ -1414,7 +1427,7 @@ speedRow = card("Walk Speed", "16 is normal", function()
     end
 end, true, "walkspeed", 16)
 
-section("character")
+U.body = S.bodies.character
 invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
@@ -1432,8 +1445,7 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
     mark(ragRow, on and "Enabled" or "Disabled", on)
 end)
 
--- visuals lighting
-heading("lighting", S.bodies.visuals)
+U.body = S.bodies.visuals
 brightRow = card("Fullbright", "OFF", function()
     local on = brightRow:GetAttribute("on")
     on = not on
@@ -1442,7 +1454,6 @@ brightRow = card("Fullbright", "OFF", function()
     mark(brightRow, on and "ON" or "OFF", on)
 end, nil, nil, nil, S.bodies.visuals)
 
-section("visuals")
 espRow = card("ESP Players", "OFF", function()
     local on = espRow:GetAttribute("on")
     on = not on
@@ -1685,14 +1696,14 @@ end
 
 local applyTheme
 
-heading("appearance", S.bodies.visuals)
+heading("appearance", settingsPage)
 
 styleRow = card("Theme colour", "pink", function()
     local idx = (styleRow:GetAttribute("i") or 1) + 1
     if idx > #ACCENTS then idx = 1 end
     styleRow:SetAttribute("i", idx)
     applyTheme(idx)
-end, nil, nil, nil, S.bodies.visuals)
+end, nil, nil, nil, settingsPage)
 
 roundRow = card("Corners", "rounded", function()
     local on = not roundRow:GetAttribute("on")
@@ -1704,14 +1715,14 @@ roundRow = card("Corners", "rounded", function()
         end
     end
     mark(roundRow, on and "rounded" or "square", on)
-end, nil, nil, nil, S.bodies.visuals)
+end, nil, nil, nil, settingsPage)
 
-heading("background colour", S.bodies.visuals)
+heading("background colour", settingsPage)
 
 local swatchRow = Instance.new("Frame")
 swatchRow.Size = UDim2.new(1, 0, 0, 42)
 swatchRow.BackgroundTransparency = 1
-swatchRow.Parent = S.bodies.visuals
+swatchRow.Parent = settingsPage
 
 local currentSwatch = Instance.new("TextLabel")
 currentSwatch.Size = UDim2.new(0, 120, 1, 0)
@@ -1773,12 +1784,12 @@ for _, p in ipairs(S.presets) do
     end)
 end
 
-heading("custom hex", S.bodies.visuals)
+heading("custom hex", settingsPage)
 
 local hexRow = Instance.new("Frame")
 hexRow.Size = UDim2.new(1, 0, 0, 30)
 hexRow.BackgroundTransparency = 1
-hexRow.Parent = S.bodies.visuals
+hexRow.Parent = settingsPage
 
 local hexBox = Instance.new("TextBox")
 hexBox.Size = UDim2.new(1, -76, 1, 0)
@@ -1840,7 +1851,7 @@ U.hexHint.TextXAlignment = Enum.TextXAlignment.Left
 U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
 U.hexHint.Text = "colour resets when you re-run the script."
-U.hexHint.Parent = S.bodies.visuals
+U.hexHint.Parent = settingsPage
 
 applyTheme = function(idx)
     local a = ACCENTS[idx]
@@ -1932,6 +1943,135 @@ U.keyBox.InputBegan:Connect(function(input)
     end
 end)
 
+heading("server")
+
+U.serverHead = Instance.new("TextLabel")
+U.serverHead.Size = UDim2.new(1, 0, 0, 20)
+U.serverHead.BackgroundTransparency = 1
+U.serverHead.Font = Enum.Font.Gotham
+U.serverHead.TextSize = 10
+U.serverHead.TextXAlignment = Enum.TextXAlignment.Left
+U.serverHead.TextColor3 = CLR.muted
+U.serverHead.Text = "reading current server..."
+U.serverHead.Parent = settingsPage
+
+U.serverRefresh = Instance.new("TextButton")
+U.serverRefresh.Size = UDim2.new(1, 0, 0, 28)
+U.serverRefresh.BackgroundColor3 = CLR.card
+U.serverRefresh.BackgroundTransparency = 0.15
+U.serverRefresh.BorderSizePixel = 0
+U.serverRefresh.AutoButtonColor = false
+U.serverRefresh.Font = Enum.Font.GothamBold
+U.serverRefresh.TextSize = 10
+U.serverRefresh.TextColor3 = CLR.txt
+U.serverRefresh.Text = "refresh server list"
+U.serverRefresh.Parent = settingsPage
+corner(U.serverRefresh, 8)
+table.insert(S.themed, U.serverRefresh)
+table.insert(S.themedLines, stroke(U.serverRefresh, CLR.line, 1))
+
+U.serverBox = Instance.new("Frame")
+U.serverBox.Size = UDim2.new(1, 0, 0, 0)
+U.serverBox.AutomaticSize = Enum.AutomaticSize.Y
+U.serverBox.BackgroundTransparency = 1
+U.serverBox.Parent = settingsPage
+list(U.serverBox, 5)
+
+local function serverRow(label, sub, joinFn)
+    local r = Instance.new("Frame")
+    r.Size = UDim2.new(1, 0, 0, 38)
+    r.BackgroundColor3 = CLR.card
+    r.BackgroundTransparency = 0.05
+    r.BorderSizePixel = 0
+    r.Parent = U.serverBox
+    corner(r, 8)
+    table.insert(S.themed, r)
+    table.insert(S.themedLines, stroke(r, CLR.line, 1))
+
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1, -84, 0, 14)
+    t.Position = UDim2.fromOffset(12, 5)
+    t.BackgroundTransparency = 1
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = 11
+    t.TextXAlignment = Enum.TextXAlignment.Left
+    t.TextColor3 = CLR.txt
+    t.Text = label
+    t.Parent = r
+
+    local st = Instance.new("TextLabel")
+    st.Size = UDim2.new(1, -84, 0, 12)
+    st.Position = UDim2.fromOffset(12, 20)
+    st.BackgroundTransparency = 1
+    st.Font = Enum.Font.Gotham
+    st.TextSize = 9
+    st.TextXAlignment = Enum.TextXAlignment.Left
+    st.TextColor3 = CLR.muted
+    st.Text = sub
+    st.Parent = r
+
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(62, 24)
+    b.Position = UDim2.new(1, -70, 0, 7)
+    b.BackgroundColor3 = CLR.panel
+    b.BackgroundTransparency = 0.15
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 9
+    b.TextColor3 = CLR.txt
+    b.Text = "join"
+    b.Parent = r
+    corner(b, 6)
+    table.insert(S.themed, b)
+    b.MouseButton1Click:Connect(joinFn)
+end
+
+local TS = game:GetService("TeleportService")
+
+local function refreshServers()
+    for _, ch in ipairs(U.serverBox:GetChildren()) do
+        if ch:IsA("Frame") then ch:Destroy() end
+    end
+    local tag = string.sub(game.JobId, 1, 8)
+    U.serverHead.Text = "current server " .. tag .. "  -  loading list..."
+    local here = #Players:GetPlayers()
+    serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function() end)
+
+    task.spawn(function()
+        local ok, raw = pcall(function()
+            return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100")
+        end)
+        if not ok or not raw then
+            U.serverHead.Text = "server list unavailable - press refresh"
+            return
+        end
+        local ok2, data = pcall(function() return HS:JSONDecode(raw) end)
+        if not ok2 or not data or not data.data then
+            U.serverHead.Text = "server list unavailable - press refresh"
+            return
+        end
+        local shown = 0
+        for _, srv in ipairs(data.data) do
+            if shown >= 18 then break end
+            shown = shown + 1
+            local id = srv.id
+            local short = string.sub(id, 1, 8)
+            serverRow("server " .. short, (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
+                say("joining " .. short, true)
+                pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
+            end)
+        end
+        if shown == 0 then
+            U.serverHead.Text = "no other servers found for this place"
+        else
+            U.serverHead.Text = "current server " .. tag .. "  -  " .. shown .. " found"
+        end
+    end)
+end
+
+U.serverRefresh.MouseButton1Click:Connect(refreshServers)
+
 heading("window")
 
 U.hideBtn = Instance.new("TextButton")
@@ -1957,12 +2097,12 @@ U.scaleText.TextSize = 9
 U.scaleText.TextXAlignment = Enum.TextXAlignment.Left
 U.scaleText.TextColor3 = CLR.muted
 U.scaleText.Text = "UI SCALE"
-U.scaleText.Parent = S.bodies.visuals
+U.scaleText.Parent = settingsPage
 
 U.scaleRow = Instance.new("Frame")
 U.scaleRow.Size = UDim2.new(1, 0, 0, 28)
 U.scaleRow.BackgroundTransparency = 1
-U.scaleRow.Parent = S.bodies.visuals
+U.scaleRow.Parent = settingsPage
 U.scaleList = list(U.scaleRow, 6, true)
 
 for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
