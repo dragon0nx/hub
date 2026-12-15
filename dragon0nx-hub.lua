@@ -168,7 +168,7 @@ S.hexBars = {}
 S.themed = {}
 S.themedLines = {}
 
-local function hexEdge(cx, cy, len, deg)
+local function hexEdge(cx, cy, len, deg, host, z)
     local b = Instance.new("Frame")
     b.Size = UDim2.fromOffset(len, 1)
     b.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -177,32 +177,31 @@ local function hexEdge(cx, cy, len, deg)
     b.BackgroundColor3 = CLR.hexline
     b.BorderSizePixel = 0
     b.BackgroundTransparency = 0.3
-    b.ZIndex = 1
-    b.Parent = hexLayer
+    b.ZIndex = z or 1
+    b.Parent = host or hexLayer
     table.insert(S.hexBars, b)
 end
 
-local function hexCell(cx, cy, r, seed)
+local function hexCell(cx, cy, r, host, z)
     for i = 0, 5 do
         local a = math.rad(30 + 60 * i)
         local b = math.rad(30 + 60 * (i + 1))
         local x1, y1 = cx + r * math.cos(a), cy + r * math.sin(a)
         local x2, y2 = cx + r * math.cos(b), cy + r * math.sin(b)
-        hexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (30 + 60 * i) + 60)
+        hexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (30 + 60 * i) + 60, host, z)
     end
 end
 
-local function buildHexes()
-    local r = 33
+local function buildHexes(host, w, h, r, z)
     local stepX, stepY = r * 1.75, r * 1.5
     local row = 0
     local y = -10
-    while y < 600 do
+    while y < h do
         local col = 0
         local x = -10 + (row % 2 == 1 and stepX / 2 or 0)
-        while x < 600 do
+        while x < w do
             if (row * 7 + col * 5) % 10 < 4 then
-                hexCell(x, y, r, row * col)
+                hexCell(x, y, r, host, z)
             end
             x = x + stepX
             col = col + 1
@@ -211,7 +210,7 @@ local function buildHexes()
         row = row + 1
     end
 end
-buildHexes()
+buildHexes(hexLayer, 600, 600, 33, 1)
 
 local function recolourHex(col)
     for _, b in ipairs(S.hexBars) do
@@ -1597,15 +1596,27 @@ profGui.Parent = game.CoreGui
 
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
-profPanel.Size = UDim2.fromOffset(276, 200)
+profPanel.Size = UDim2.fromOffset(346, 286)
 profPanel.Position = UDim2.fromOffset(16, 64)
 profPanel.BackgroundColor3 = CLR.card
 profPanel.BackgroundTransparency = 0.02
 profPanel.BorderSizePixel = 0
 profPanel.Visible = false
 profPanel.ZIndex = 40
+profPanel.ClipsDescendants = true
 profPanel.Parent = profGui
 corner(profPanel, 9)
+
+local profHex = Instance.new("Frame")
+profHex.Name = "Hex"
+profHex.Size = UDim2.new(1, 0, 1, 0)
+profHex.BackgroundTransparency = 1
+profHex.BorderSizePixel = 0
+profHex.ClipsDescendants = true
+profHex.ZIndex = 40
+profHex.Parent = profPanel
+corner(profHex, 9)
+buildHexes(profHex, 356, 296, 21, 40)
 
 local profBar = Instance.new("Frame")
 profBar.Name = "Bar"
@@ -1631,8 +1642,8 @@ profBarLbl.Parent = profBar
 
 profAvatar = Instance.new("ImageLabel")
 profAvatar.Name = "Avatar"
-profAvatar.Size = UDim2.fromOffset(66, 66)
-profAvatar.Position = UDim2.fromOffset(12, 36)
+profAvatar.Size = UDim2.fromOffset(82, 82)
+profAvatar.Position = UDim2.fromOffset(15, 44)
 profAvatar.BackgroundColor3 = CLR.panel
 profAvatar.BorderSizePixel = 0
 profAvatar.ZIndex = 42
@@ -1642,11 +1653,11 @@ corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
 
 profName = Instance.new("TextLabel")
-profName.Size = UDim2.new(1, -96, 0, 18)
-profName.Position = UDim2.fromOffset(90, 34)
+profName.Size = UDim2.new(1, -124, 0, 20)
+profName.Position = UDim2.fromOffset(108, 44)
 profName.BackgroundTransparency = 1
 profName.Font = Enum.Font.GothamBold
-profName.TextSize = 13
+profName.TextSize = 14
 profName.TextXAlignment = Enum.TextXAlignment.Left
 profName.TextColor3 = CLR.txt
 profName.Text = "player"
@@ -1654,8 +1665,8 @@ profName.ZIndex = 42
 profName.Parent = profPanel
 
 profStats = Instance.new("TextLabel")
-profStats.Size = UDim2.new(1, -96, 0, 16)
-profStats.Position = UDim2.fromOffset(90, 53)
+profStats.Size = UDim2.new(1, -124, 0, 18)
+profStats.Position = UDim2.fromOffset(108, 66)
 profStats.BackgroundTransparency = 1
 profStats.Font = Enum.Font.Gotham
 profStats.TextSize = 10
@@ -1666,8 +1677,8 @@ profStats.ZIndex = 42
 profStats.Parent = profPanel
 
 profCounts = Instance.new("TextLabel")
-profCounts.Size = UDim2.new(1, -104, 0, 16)
-profCounts.Position = UDim2.fromOffset(90, 70)
+profCounts.Size = UDim2.new(1, -124, 0, 18)
+profCounts.Position = UDim2.fromOffset(108, 86)
 profCounts.BackgroundTransparency = 1
 profCounts.Font = Enum.Font.Gotham
 profCounts.TextSize = 10
@@ -1679,8 +1690,8 @@ profCounts.Parent = profPanel
 
 local function profButton(text, x, wide, click)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(wide, 26)
-    b.Position = UDim2.new(0, x, 1, -40)
+    b.Size = UDim2.fromOffset(wide, 30)
+    b.Position = UDim2.new(0, x, 1, -47)
     b.BackgroundColor3 = CLR.panel
     b.BackgroundTransparency = 0.1
     b.BorderSizePixel = 0
@@ -1697,14 +1708,14 @@ local function profButton(text, x, wide, click)
     return b
 end
 
-local profTp = profButton("teleport", 12, 78, function()
+local profTp = profButton("teleport", 15, 96, function()
     if not profTarget then return end
     local c = profTarget.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root then teleportTo(root.CFrame) else say("no character") end
 end)
 
-local profSpy = profButton("spy", 98, 58, function()
+local profSpy = profButton("spy", 121, 72, function()
     if not profTarget then return end
     if spyTarget == profTarget then
         stopSpy()
@@ -1715,7 +1726,7 @@ local profSpy = profButton("spy", 98, 58, function()
     end
 end)
 
-profButton("close", 164, 56, function()
+profButton("close", 203, 72, function()
     profPanel.Visible = false
 end)
 
