@@ -16,6 +16,9 @@ end
 if workspace:FindFirstChild("dragon0nxAirPad") then
     workspace.dragon0nxAirPad:Destroy()
 end
+if game.CoreGui:FindFirstChild("dragon0nxProfile") then
+    game.CoreGui.dragon0nxProfile:Destroy()
+end
 
 local CLR = {
     bg = Color3.fromRGB(9, 9, 12),
@@ -828,57 +831,68 @@ local function setNoclip(on)
 end
 
 -- invisible ---------------------------------------------------------
-local invisConn, invisBase, invisActive = nil, nil, false
-local invisHip = nil
-local INVIS_DEPTH = 8
+local invisConn, invisActive = nil, false
+local invisSaved = {}
 
-local function invisParts(on)
+local function invisPaint()
     local c = LP.Character
     if not c then return end
     for _, part in ipairs(c:GetDescendants()) do
-        if part:IsA("BasePart") then part.CanCollide = on end
+        if part:IsA("BasePart") then
+            if invisSaved[part] == nil then invisSaved[part] = part.Transparency end
+            if part.Transparency ~= 1 then part.Transparency = 1 end
+            if part.CanCollide and part.Name ~= "HumanoidRootPart" then part.CanCollide = false end
+        elseif part:IsA("BillboardGui") then
+            if part:GetAttribute("dnxTag") == nil then
+                part:SetAttribute("dnxTag", part.Enabled and 1 or 0)
+            end
+            if part.Enabled then part.Enabled = false end
+        end
     end
 end
 
 local function clearInvisible()
     if invisConn then invisConn:Disconnect() invisConn = nil end
     local c = LP.Character
-    local hum = c and c:FindFirstChildOfClass("Humanoid")
-    local root = c and c:FindFirstChild("HumanoidRootPart")
-    local rj = root and root:FindFirstChild("RootJoint")
-    if rj and invisBase then rj.C0 = invisBase end
-    if hum then
-        hum.CameraOffset = Vector3.zero
-        if invisHip then hum.HipHeight = invisHip end
+    if c then
+        for part, t in pairs(invisSaved) do
+            if part and part.Parent then part.Transparency = t end
+        end
+        for _, part in ipairs(c:GetDescendants()) do
+            if part:IsA("BillboardGui") then
+                local was = part:GetAttribute("dnxTag")
+                if was ~= nil then part.Enabled = (was == 1) end
+            end
+        end
     end
-    invisBase = nil
-    invisHip = nil
-    invisParts(true)
+    if c then
+        for _, part in ipairs(c:GetDescendants()) do
+            if part:IsA("BasePart") then part.CanCollide = true end
+        end
+    end
+    invisSaved = {}
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer end
 end
 
 local function setInvisible(on)
     invisActive = on
     clearInvisible()
-    if not on then return end
+    if not on then
+        if invisRow then mark(invisRow, "OFF", false) end
+        return
+    end
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
-    local root = c and c:FindFirstChild("HumanoidRootPart")
-    local rj = root and root:FindFirstChild("RootJoint")
-    if not hum or not rj then
+    if not hum then
         invisActive = false
         say("no character")
         return
     end
-    invisBase = rj.C0
-    invisHip = hum.HipHeight
-    hum.HipHeight = invisHip - INVIS_DEPTH
-    hum.CameraOffset = Vector3.new(0, INVIS_DEPTH, 0)
-    invisParts(false)
-    local t = 0
-    invisConn = RunService.RenderStepped:Connect(function(dt)
-        t = t + dt
-        rj.C0 = invisBase * CFrame.Angles(0, t * 1.1, 0)
-    end)
+    hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    invisPaint()
+    invisConn = RunService.RenderStepped:Connect(invisPaint)
+    if invisRow then mark(invisRow, "ON", true) end
 end
 
 -- spy --------------------------------------------------------------
@@ -1472,6 +1486,13 @@ local pList = list(U.playersPage, 6)
 local profPanel, profName, profAvatar, profStats, profCounts
 local profTarget
 
+local profGui = Instance.new("ScreenGui")
+profGui.Name = "dragon0nxProfile"
+profGui.ResetOnSpawn = false
+profGui.IgnoreGuiInset = true
+profGui.DisplayOrder = 90
+profGui.Parent = game.CoreGui
+
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
 profPanel.Size = UDim2.fromOffset(276, 200)
@@ -1481,7 +1502,7 @@ profPanel.BackgroundTransparency = 0.02
 profPanel.BorderSizePixel = 0
 profPanel.Visible = false
 profPanel.ZIndex = 40
-profPanel.Parent = main
+profPanel.Parent = profGui
 corner(profPanel, 9)
 
 local profBar = Instance.new("Frame")
@@ -1611,7 +1632,10 @@ UIS.InputChanged:Connect(function(input)
         local now = UIS:GetMouseLocation()
         local d = now - profFrom
         local pos = profPanel.Position
-        profPanel.Position = UDim2.fromOffset(pos.X.Offset + d.X, pos.Y.Offset + d.Y)
+        local vp = Camera.ViewportSize
+        local nx = math.clamp(pos.X.Offset + d.X, -120, vp.X - 140)
+        local ny = math.clamp(pos.Y.Offset + d.Y, -10, vp.Y - 40)
+        profPanel.Position = UDim2.fromOffset(nx, ny)
         profFrom = now
     end
 end)
@@ -1746,7 +1770,25 @@ end)
 
 -- SETTINGS page -----------------------------------------------------
 local settingsPage = newPage("settings")
-local sList = list(settingsPage, 7)
+
+local settingsBox = Instance.new("ScrollingFrame")
+settingsBox.Name = "Box"
+settingsBox.Size = UDim2.new(1, 0, 1, 0)
+settingsBox.BackgroundTransparency = 1
+settingsBox.BorderSizePixel = 0
+settingsBox.ScrollBarThickness = 3
+settingsBox.ScrollBarImageColor3 = CLR.line
+settingsBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+settingsBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+settingsBox.Parent = settingsPage
+pad(settingsBox, 0, 0, 6, 20)
+
+local sList = list(settingsBox, 7)
+sList.SortOrder = Enum.SortOrder.LayoutOrder
+local function settingsNext()
+    S.order = S.order + 1
+    return S.order
+end
 
 local function heading(text, parent)
     local l = Instance.new("TextLabel")
@@ -1757,20 +1799,21 @@ local function heading(text, parent)
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.TextColor3 = CLR.muted
     l.Text = string.upper(text)
-    l.Parent = parent or settingsPage
+    l.LayoutOrder = settingsNext()
+    l.Parent = parent or settingsBox
     return l
 end
 
 local applyTheme
 
-heading("appearance", settingsPage)
+heading("appearance")
 
 styleRow = card("Theme colour", "pink", function()
     local idx = (styleRow:GetAttribute("i") or 1) + 1
     if idx > #ACCENTS then idx = 1 end
     styleRow:SetAttribute("i", idx)
     applyTheme(idx)
-end, nil, nil, nil, settingsPage)
+end, nil, nil, nil, settingsBox)
 
 roundRow = card("Corners", "rounded", function()
     local on = not roundRow:GetAttribute("on")
@@ -1782,14 +1825,15 @@ roundRow = card("Corners", "rounded", function()
         end
     end
     mark(roundRow, on and "rounded" or "square", on)
-end, nil, nil, nil, settingsPage)
+end, nil, nil, nil, settingsBox)
 
-heading("background colour", settingsPage)
+heading("background colour")
 
 local swatchRow = Instance.new("Frame")
 swatchRow.Size = UDim2.new(1, 0, 0, 42)
 swatchRow.BackgroundTransparency = 1
-swatchRow.Parent = settingsPage
+swatchRow.Parent = settingsBox
+swatchRow.LayoutOrder = settingsNext()
 
 local currentSwatch = Instance.new("TextLabel")
 currentSwatch.Size = UDim2.new(0, 120, 1, 0)
@@ -1851,12 +1895,13 @@ for _, p in ipairs(S.presets) do
     end)
 end
 
-heading("custom hex", settingsPage)
+heading("custom hex")
 
 local hexRow = Instance.new("Frame")
 hexRow.Size = UDim2.new(1, 0, 0, 30)
 hexRow.BackgroundTransparency = 1
-hexRow.Parent = settingsPage
+hexRow.Parent = settingsBox
+hexRow.LayoutOrder = settingsNext()
 
 local hexBox = Instance.new("TextBox")
 hexBox.Size = UDim2.new(1, -76, 1, 0)
@@ -1918,7 +1963,8 @@ U.hexHint.TextXAlignment = Enum.TextXAlignment.Left
 U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
 U.hexHint.Text = "colour resets when you re-run the script."
-U.hexHint.Parent = settingsPage
+U.hexHint.Parent = settingsBox
+U.hexHint.LayoutOrder = settingsNext()
 
 applyTheme = function(idx)
     local a = ACCENTS[idx]
@@ -1968,7 +2014,8 @@ U.keyBox.Size = UDim2.new(1, 0, 0, 28)
 U.keyBox.BackgroundColor3 = CLR.card
 U.keyBox.BackgroundTransparency = 0.2
 U.keyBox.BorderSizePixel = 0
-U.keyBox.Parent = settingsPage
+U.keyBox.Parent = settingsBox
+U.keyBox.LayoutOrder = settingsNext()
 corner(U.keyBox, 8)
 stroke(U.keyBox, CLR.line, 1)
 pad(U.keyBox, 12, 0, 12, 0)
@@ -2020,7 +2067,8 @@ U.serverHead.TextSize = 10
 U.serverHead.TextXAlignment = Enum.TextXAlignment.Left
 U.serverHead.TextColor3 = CLR.muted
 U.serverHead.Text = "reading current server..."
-U.serverHead.Parent = settingsPage
+U.serverHead.Parent = settingsBox
+U.serverHead.LayoutOrder = settingsNext()
 
 U.serverRefresh = Instance.new("TextButton")
 U.serverRefresh.Size = UDim2.new(1, 0, 0, 28)
@@ -2032,7 +2080,8 @@ U.serverRefresh.Font = Enum.Font.GothamBold
 U.serverRefresh.TextSize = 10
 U.serverRefresh.TextColor3 = CLR.txt
 U.serverRefresh.Text = "refresh server list"
-U.serverRefresh.Parent = settingsPage
+U.serverRefresh.Parent = settingsBox
+U.serverRefresh.LayoutOrder = settingsNext()
 corner(U.serverRefresh, 8)
 table.insert(S.themed, U.serverRefresh)
 table.insert(S.themedLines, stroke(U.serverRefresh, CLR.line, 1))
@@ -2041,7 +2090,8 @@ U.serverBox = Instance.new("Frame")
 U.serverBox.Size = UDim2.new(1, 0, 0, 0)
 U.serverBox.AutomaticSize = Enum.AutomaticSize.Y
 U.serverBox.BackgroundTransparency = 1
-U.serverBox.Parent = settingsPage
+U.serverBox.Parent = settingsBox
+U.serverBox.LayoutOrder = settingsNext()
 list(U.serverBox, 5)
 
 local function serverRow(label, sub, joinFn)
@@ -2196,7 +2246,8 @@ U.hideBtn.Font = Enum.Font.Gotham
 U.hideBtn.TextSize = 11
 U.hideBtn.TextColor3 = CLR.txt
 U.hideBtn.Text = "hide window"
-U.hideBtn.Parent = settingsPage
+U.hideBtn.Parent = settingsBox
+U.hideBtn.LayoutOrder = settingsNext()
 corner(U.hideBtn, 8)
 stroke(U.hideBtn, CLR.line, 1)
 U.hideBtn.MouseButton1Click:Connect(function() U.win.Visible = false end)
@@ -2209,12 +2260,14 @@ U.scaleText.TextSize = 9
 U.scaleText.TextXAlignment = Enum.TextXAlignment.Left
 U.scaleText.TextColor3 = CLR.muted
 U.scaleText.Text = "UI SCALE"
-U.scaleText.Parent = settingsPage
+U.scaleText.Parent = settingsBox
+U.scaleText.LayoutOrder = settingsNext()
 
 U.scaleRow = Instance.new("Frame")
 U.scaleRow.Size = UDim2.new(1, 0, 0, 28)
 U.scaleRow.BackgroundTransparency = 1
-U.scaleRow.Parent = settingsPage
+U.scaleRow.Parent = settingsBox
+U.scaleRow.LayoutOrder = settingsNext()
 U.scaleList = list(U.scaleRow, 6, true)
 
 for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
