@@ -1,6 +1,4 @@
--- dragon0nx hub | UI only, no cheats wired yet
--- Press J to open/close. Drag by the dark strip at the top.
-
+-- dragon0nx hub | press J to open/close
 local UIS = game:GetService("UserInputService")
 
 if game.CoreGui:FindFirstChild("dragon0nxHub") then
@@ -20,6 +18,8 @@ local TXT = Color3.fromRGB(238, 234, 245)
 local MUTED = Color3.fromRGB(140, 130, 158)
 local ARROW = "  >  "
 
+local HEX = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABMNDhEODBMRDxEVFBMXHTAfHRoaHToqLCMwRT1JR0Q9Q0FMVm1dTFFoUkFDX4JgaHF1e3x7SlyGkIV3j214e3b/2wBDARQVFR0ZHTgfHzh2T0NPdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnb/wAARCAC+AL4DASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwb/xAAnEAEBAAEEAgICAgIDAAAAAAAAARECITFRQWEScSKBMqEDkRNisf/EABYBAQEBAAAAAAAAAAAAAAAAAAABAv/EAB0RAQEBAAMAAwEAAAAAAAAAAAABEQIhMRJBUWH/2gAMAwEAAhEDEQA/APGgAAQFTyoAB6AhcigkDgzAKE7UDONOPN5QvoyLokUEQVACqgH6MgARf0AIpzQD0Ya06cy45gsmoinAgEhgEkUgCeVLMmIDWizTfleZx9spxVF3rEoqYEAwTeAIqAC4TgFQqwDHsip5BTg/ROQN+z7UwAJKt44BPOy79mFA1Yztx4Qu1P0Lbt1Lwb9xrb4+6gWYz9qtiSiCedi0A3IqUAE5BTjYIBknakAL2qXfYFzO052itaJLqxdpfIsm3EFsstl5gIzNtqq2GPQtS6bLvyNarm583lCHL3pEalxqmOUwH0unTmW+IyXjYC3pE9NJzuIIuE9AJVKBgip3gFJdzcnAGPtZAzgFOIfR5mQaurOMzNkw1oumap8pt3nhkTGpzu6urTdOqy+Ea135aNPc2+4x+XUIcpJei73E8GPZp49qrLPF+1NXCb9f2Bdkk2LzMqDNmwqeQEvLTMA/acXdpLAMqhAU4qpOwXJN7npUu1yDRZmBep5AlzFm5NlFmAXsC+9s38bnxT5RZvc/6URnm+orUmZe5uyLZiWZjOdlvrkxgRLSTZbwkBEu1aZ5oByqX0ASNXVLpx8NP3ugt6WW6eLZ9JL3yHkNrSXfY37Jtb2IuJ0WY3iluICiSXHJc4BrRqs3lxlbqt5uUExr5XzTGJOhqbf478t5eIxc9/0ReU8rWm/H8uuPtf8Al1+v9RzlucVTN9Jz5cZnGmq3VvWVZmcKzbvdVnndbnAImEnSpeQVLcG55BTTjfNx+k54AW+tycBxQUvZmE3v0C5vRzZLsFmZ7BoSbwt29i4S4tmMxc+ibQEa138seJtGWrc6c+YzmdpGufupq4z0s352+0szd+BUNWnjeWekLxsZC/wZzjZbUEMpO1TigqWZVKBSBAUnaYWApxfsM7zyClqY+zi5BoRQJcqzje3gx7oLzfRskuyg6fz/AMf/AG0f+OZNV03OnlMe0jXK7n6W4+0xs1+Px3/l2yqWYWIrPIipzT9kAwl2aS0E+2kJQVPJkgLv6J5C9gqyZ27ZyZ3CN658dVmm5k800avjqzZPTIi73sUTPg+UVC/y2M3r+yKCTm5VLtuZgFSW4LvsAXIICpeTJOwM+k8ql9AoigE6DkFPKYJtsCl7C0FM7Jgs6BZsIATpU5piAc1Um2wBQtTAKkMAAJzQVKqALjBpuLnAKm/aicCKVMrOwDyqUFGfkZzsCw3UAnAmcJ8gWm/onagnkKZAFktlx4mUAScKbfsEMhyD/9k="
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "dragon0nxHub"
 gui.ResetOnSpawn = false
@@ -33,11 +33,30 @@ win.Position = UDim2.fromOffset(60, 80)
 win.BackgroundColor3 = BG
 win.BorderSizePixel = 0
 win.Active = true
+win.ClipsDescendants = true
 win.Parent = gui
 
 local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 8)
 corner.Parent = win
+
+local bgImage = Instance.new("ImageLabel")
+bgImage.Name = "Background"
+bgImage.Size = UDim2.new(1, 0, 1, 0)
+bgImage.BackgroundTransparency = 1
+bgImage.Image = HEX
+bgImage.ImageColor3 = Color3.fromRGB(255, 255, 255)
+bgImage.ScaleType = Enum.ScaleType.Tile
+bgImage.TileSize = UDim2.fromOffset(150, 150)
+bgImage.Parent = win
+
+local bgTint = Instance.new("Frame")
+bgTint.Name = "Tint"
+bgTint.Size = UDim2.new(1, 0, 1, 0)
+bgTint.BackgroundColor3 = BG
+bgTint.BackgroundTransparency = 0.25
+bgTint.BorderSizePixel = 0
+bgTint.Parent = win
 
 local stroke = Instance.new("UIStroke")
 stroke.Color = LINE
@@ -55,11 +74,11 @@ side.Name = "Sidebar"
 side.Size = UDim2.new(0, 150, 1, -44)
 side.Position = UDim2.fromOffset(0, 44)
 side.BackgroundColor3 = PANEL
+side.BackgroundTransparency = 0.35
 side.BorderSizePixel = 0
 side.Parent = win
 
 local brand = Instance.new("TextLabel")
-brand.Name = "Brand"
 brand.Size = UDim2.new(1, -16, 0, 24)
 brand.Position = UDim2.fromOffset(14, 10)
 brand.BackgroundTransparency = 1
@@ -78,7 +97,7 @@ ver.Font = Enum.Font.Gotham
 ver.TextSize = 11
 ver.TextXAlignment = Enum.TextXAlignment.Left
 ver.TextColor3 = MUTED
-ver.Text = "mic up hub v1.0"
+ver.Text = "mic up hub v1.1"
 ver.Parent = side
 
 local navHolder = Instance.new("Frame")
@@ -110,7 +129,6 @@ crumb.Text = "dragon0nx" .. ARROW .. "commands"
 crumb.Parent = main
 
 local pageTitle = Instance.new("TextLabel")
-pageTitle.Name = "PageTitle"
 pageTitle.Size = UDim2.new(1, -70, 0, 22)
 pageTitle.Position = UDim2.fromOffset(14, 20)
 pageTitle.BackgroundTransparency = 1
@@ -121,37 +139,30 @@ pageTitle.TextColor3 = TXT
 pageTitle.Text = "commands"
 pageTitle.Parent = main
 
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.fromOffset(24, 24)
-minBtn.Position = UDim2.new(1, -58, 0, 18)
-minBtn.BackgroundTransparency = 1
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 14
-minBtn.TextColor3 = MUTED
-minBtn.Text = "_"
-minBtn.Parent = main
-minBtn.MouseButton1Click:Connect(function()
-    win.Visible = false
-end)
+local function winBtn(x, label)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(24, 24)
+    b.Position = UDim2.new(1, x, 0, 18)
+    b.BackgroundTransparency = 1
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 14
+    b.TextColor3 = MUTED
+    b.Text = label
+    b.Parent = main
+    return b
+end
 
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.fromOffset(24, 24)
-closeBtn.Position = UDim2.new(1, -30, 0, 18)
-closeBtn.BackgroundTransparency = 1
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 14
-closeBtn.TextColor3 = MUTED
-closeBtn.Text = "X"
-closeBtn.Parent = main
-closeBtn.MouseButton1Click:Connect(function()
-    win.Visible = false
-end)
+local minBtn = winBtn(-58, "_")
+minBtn.MouseButton1Click:Connect(function() win.Visible = false end)
+local closeBtn = winBtn(-30, "X")
+closeBtn.MouseButton1Click:Connect(function() win.Visible = false end)
 
 local searchBox = Instance.new("TextBox")
 searchBox.Name = "Search"
 searchBox.Size = UDim2.new(1, -28, 0, 28)
 searchBox.Position = UDim2.fromOffset(14, 50)
 searchBox.BackgroundColor3 = CARD
+searchBox.BackgroundTransparency = 0.15
 searchBox.BorderSizePixel = 0
 searchBox.Font = Enum.Font.Gotham
 searchBox.TextSize = 12
@@ -169,7 +180,7 @@ sbCorner.Parent = searchBox
 
 local body = Instance.new("ScrollingFrame")
 body.Name = "Body"
-body.Size = UDim2.new(1, -14, 1, -140)
+body.Size = UDim2.new(1, -14, 1, -100)
 body.Position = UDim2.fromOffset(14, 88)
 body.BackgroundTransparency = 1
 body.BorderSizePixel = 0
@@ -202,12 +213,21 @@ local function label(text)
     return l
 end
 
+local function setState(row, text, on)
+    local lbl = row:FindFirstChild("State")
+    if lbl then
+        lbl.Text = text
+        lbl.TextColor3 = on and PINK or MUTED
+    end
+end
+
 local function addCard(name, state, working, onclick)
     order = order + 1
     local row = Instance.new("Frame")
     row.Name = name
     row.Size = UDim2.new(1, -8, 0, 36)
     row.BackgroundColor3 = CARD
+    row.BackgroundTransparency = 0.15
     row.BorderSizePixel = 0
     row.LayoutOrder = order
     row.Parent = body
@@ -234,6 +254,7 @@ local function addCard(name, state, working, onclick)
     nameLbl.Parent = row
 
     local stateLbl = Instance.new("TextLabel")
+    stateLbl.Name = "State"
     stateLbl.Size = UDim2.fromOffset(60, 14)
     stateLbl.Position = UDim2.new(1, -96, 0, 11)
     stateLbl.BackgroundTransparency = 1
@@ -261,6 +282,11 @@ local function addCard(name, state, working, onclick)
 
     if onclick then
         dots.MouseButton1Click:Connect(onclick)
+        row.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                onclick()
+            end
+        end)
     end
 
     local star = Instance.new("TextButton")
@@ -277,12 +303,6 @@ local function addCard(name, state, working, onclick)
     star.MouseButton1Click:Connect(function()
         starred = not starred
         star.TextColor3 = starred and PINK or LINE
-    end)
-
-    row.InputBegan:Connect(function(input)
-        if onclick and input.UserInputType == Enum.UserInputType.MouseButton1 then
-            onclick()
-        end
     end)
 
     return row
@@ -323,20 +343,10 @@ local function setNoclip(on)
     end)
 end
 
--- commands page
 addCard("Dash", "202", true)
 local noclipRow = addCard("Noclip", "Disabled", false, function()
     setNoclip(not noclipOn)
-    local lbl = noclipRow and noclipRow:FindFirstChildOfClass("TextLabel")
-    for _, l in ipairs(noclipRow:GetChildren()) do
-        if l:IsA("TextLabel") and l.Text == "Disabled" or (l:IsA("TextLabel") and l.Text == "Enabled") then
-            lbl = l
-        end
-    end
-    if lbl then
-        lbl.Text = noclipOn and "Enabled" or "Disabled"
-        lbl.TextColor3 = noclipOn and PINK or MUTED
-    end
+    setState(noclipRow, noclipOn and "Enabled" or "Disabled", noclipOn)
 end)
 addCard("Click TP", "Disabled", false)
 addCard("Air Walk", "Enabled", false)
@@ -351,9 +361,29 @@ addCard("ESP Players", "Disabled", false)
 label("teleport")
 addCard("Room Spawn", "Disabled", false)
 
--- sidebar nav
+-- pages
 local pages = { "commands", "players", "emotes", "larp", "way points", "servers", "settings" }
+local pageViews = {}
 local navRows = {}
+
+local function showPage(name)
+    for k, view in pairs(pageViews) do
+        view.Visible = (k == name)
+    end
+    for k, btn in pairs(navRows) do
+        if k == name then
+            btn.BackgroundColor3 = PINK_DIM
+            btn.TextColor3 = PINK
+        else
+            btn.BackgroundColor3 = PANEL
+            btn.TextColor3 = MUTED
+        end
+    end
+    pageTitle.Text = name
+    crumb.Text = "dragon0nx" .. ARROW .. name
+    searchBox.Visible = (name == "commands")
+    body.Visible = (name == "commands")
+end
 
 for i = 1, #pages do
     local pname = pages[i]
@@ -370,24 +400,258 @@ for i = 1, #pages do
     b.LayoutOrder = i
     b.Parent = navHolder
     navRows[pname] = b
-
     b.MouseButton1Click:Connect(function()
-        for k, other in pairs(navRows) do
-            if k == pname then
-                other.BackgroundColor3 = PINK_DIM
-                other.TextColor3 = PINK
-            else
-                other.BackgroundColor3 = PANEL
-                other.TextColor3 = MUTED
-            end
-        end
-        pageTitle.Text = pname
-        crumb.Text = "dragon0nx" .. ARROW .. pname
+        showPage(pname)
     end)
 end
 
-navRows["commands"].BackgroundColor3 = PINK_DIM
-navRows["commands"].TextColor3 = PINK
+-- settings page
+local settingsPage = Instance.new("Frame")
+settingsPage.Name = "Settings"
+settingsPage.Size = UDim2.new(1, -14, 1, -88)
+settingsPage.Position = UDim2.fromOffset(14, 52)
+settingsPage.BackgroundTransparency = 1
+settingsPage.Visible = false
+settingsPage.Parent = main
+pageViews["settings"] = settingsPage
+
+local settingsList = Instance.new("UIListLayout")
+settingsList.Padding = UDim.new(0, 8)
+settingsList.Parent = settingsPage
+
+local function heading(text)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, 0, 0, 16)
+    l.BackgroundTransparency = 1
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 10
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextColor3 = MUTED
+    l.Text = string.upper(text)
+    l.Parent = settingsPage
+    return l
+end
+
+heading("background colour")
+
+local currentSwatch = Instance.new("TextLabel")
+currentSwatch.Size = UDim2.new(1, 0, 0, 40)
+currentSwatch.BackgroundColor3 = BG
+currentSwatch.BorderSizePixel = 0
+currentSwatch.Font = Enum.Font.GothamBold
+currentSwatch.TextSize = 11
+currentSwatch.TextColor3 = TXT
+currentSwatch.Text = "current: 14, 12, 20"
+currentSwatch.Parent = settingsPage
+
+local csCorner = Instance.new("UICorner")
+csCorner.CornerRadius = UDim.new(0, 6)
+csCorner.Parent = currentSwatch
+
+local csStroke = Instance.new("UIStroke")
+csStroke.Color = LINE
+csStroke.Thickness = 1
+csStroke.Parent = currentSwatch
+
+local presets = {
+    { name = "void", r = 14, g = 12, b = 20 },
+    { name = "blood", r = 30, g = 8, b = 10 },
+    { name = "abyss", r = 8, g = 14, b = 28 },
+    { name = "forest", r = 10, g = 24, b = 16 },
+    { name = "coal", r = 18, g = 18, b = 18 },
+    { name = "royal", r = 26, g = 12, b = 38 },
+}
+
+local presetHolder = Instance.new("Frame")
+presetHolder.Size = UDim2.new(1, 0, 0, 34)
+presetHolder.BackgroundTransparency = 1
+presetHolder.Parent = settingsPage
+
+local presetList = Instance.new("UIListLayout")
+presetList.FillDirection = Enum.FillDirection.Horizontal
+presetList.Padding = UDim.new(0, 6)
+presetList.Parent = presetHolder
+
+local function applyBackground(col)
+    BG = col
+    win.BackgroundColor3 = col
+    bgTint.BackgroundColor3 = col
+    currentSwatch.BackgroundColor3 = col
+    local r = math.floor(col.R * 255)
+    local g = math.floor(col.G * 255)
+    local b = math.floor(col.B * 255)
+    currentSwatch.Text = "current: " .. r .. ", " .. g .. ", " .. b
+end
+
+for _, p in ipairs(presets) do
+    local swatch = Instance.new("TextButton")
+    swatch.Name = p.name
+    swatch.Size = UDim2.fromOffset(48, 34)
+    swatch.BackgroundColor3 = Color3.fromRGB(p.r, p.g, p.b)
+    swatch.BorderSizePixel = 0
+    swatch.Font = Enum.Font.Gotham
+    swatch.TextSize = 10
+    swatch.TextColor3 = TXT
+    swatch.Text = p.name
+    swatch.Parent = presetHolder
+
+    local pc = Instance.new("UICorner")
+    pc.CornerRadius = UDim.new(0, 6)
+    pc.Parent = swatch
+
+    local ps = Instance.new("UIStroke")
+    ps.Color = LINE
+    ps.Thickness = 1
+    ps.Parent = swatch
+
+    swatch.MouseButton1Click:Connect(function()
+        applyBackground(Color3.fromRGB(p.r, p.g, p.b))
+    end)
+end
+
+heading("custom hex colour")
+
+local hexBox = Instance.new("TextBox")
+hexBox.Size = UDim2.new(1, -70, 0, 30)
+hexBox.BackgroundColor3 = CARD
+hexBox.BorderSizePixel = 0
+hexBox.Font = Enum.Font.Gotham
+hexBox.TextSize = 12
+hexBox.TextColor3 = TXT
+hexBox.PlaceholderColor3 = MUTED
+hexBox.PlaceholderText = "#0e0c14"
+hexBox.Text = ""
+hexBox.ClearTextOnFocus = false
+hexBox.TextXAlignment = Enum.TextXAlignment.Left
+hexBox.Parent = settingsPage
+
+local hc = Instance.new("UICorner")
+hc.CornerRadius = UDim.new(0, 6)
+hc.Parent = hexBox
+
+local hexPad = Instance.new("UIPadding")
+hexPad.PaddingLeft = UDim.new(0, 10)
+hexPad.Parent = hexBox
+
+local hexApply = Instance.new("TextButton")
+hexApply.Size = UDim2.fromOffset(62, 30)
+hexApply.BackgroundColor3 = PINK
+hexApply.BorderSizePixel = 0
+hexApply.Font = Enum.Font.GothamBold
+hexApply.TextSize = 11
+hexApply.TextColor3 = Color3.fromRGB(20, 16, 26)
+hexApply.Text = "apply"
+hexApply.Parent = settingsPage
+
+local ha = Instance.new("UICorner")
+ha.CornerRadius = UDim.new(0, 6)
+ha.Parent = hexApply
+
+-- hex text box and apply button side by side
+local hexRow = Instance.new("Frame")
+hexRow.Size = UDim2.new(1, 0, 0, 30)
+hexRow.BackgroundTransparency = 1
+hexRow.Parent = settingsPage
+settingsPage.UIListLayout:Add(hexRow)
+hexBox.Parent = hexRow
+hexApply.Parent = hexRow
+hexApply.Position = UDim2.new(1, -62, 0, 0)
+
+local hexHint = Instance.new("TextLabel")
+hexHint.Size = UDim2.new(1, 0, 0, 26)
+hexHint.BackgroundTransparency = 1
+hexHint.Font = Enum.Font.Gotham
+hexHint.TextSize = 10
+hexHint.TextXAlignment = Enum.TextXAlignment.Left
+hexHint.TextWrapped = true
+hexHint.TextColor3 = MUTED
+hexHint.Text = "type a colour like #ff2d55 or #1b2b3a and press apply. resets when you re-run the script."
+hexHint.Parent = settingsPage
+
+local function applyHex()
+    local raw = string.gsub(hexBox.Text, "#", "")
+    if #raw ~= 6 then
+        hexBox.Text = ""
+        hexBox.PlaceholderText = "needs 6 characters"
+        return
+    end
+    local r = tonumber(string.sub(raw, 1, 2), 16)
+    local g = tonumber(string.sub(raw, 3, 4), 16)
+    local b = tonumber(string.sub(raw, 5, 6), 16)
+    if not r or not g or not b then
+        hexBox.Text = ""
+        hexBox.PlaceholderText = "not a valid colour"
+        return
+    end
+    applyBackground(Color3.fromRGB(r, g, b))
+end
+
+hexApply.MouseButton1Click:Connect(applyHex)
+hexBox.FocusLost:Connect(applyHex)
+
+heading("window")
+
+local hideBtn = Instance.new("TextButton")
+hideBtn.Size = UDim2.new(1, 0, 0, 32)
+hideBtn.BackgroundColor3 = CARD
+hideBtn.BorderSizePixel = 0
+hideBtn.Font = Enum.Font.Gotham
+hideBtn.TextSize = 12
+hideBtn.TextColor3 = TXT
+hideBtn.Text = "hide window  (J to reopen)"
+hideBtn.Parent = settingsPage
+
+local hb = Instance.new("UICorner")
+hb.CornerRadius = UDim.new(0, 6)
+hb.Parent = hideBtn
+
+hideBtn.MouseButton1Click:Connect(function()
+    win.Visible = false
+end)
+
+-- placeholder pages
+local function placeholder(pname)
+    local page = Instance.new("Frame")
+    page.Size = UDim2.new(1, -14, 1, -88)
+    page.Position = UDim2.fromOffset(14, 52)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.Parent = main
+    pageViews[pname] = page
+
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(1, 0, 0, 90)
+    box.BackgroundColor3 = CARD
+    box.BackgroundTransparency = 0.2
+    box.BorderSizePixel = 0
+    box.Parent = page
+
+    local bc = Instance.new("UICorner")
+    bc.CornerRadius = UDim.new(0, 6)
+    bc.Parent = box
+
+    local bs = Instance.new("UIStroke")
+    bs.Color = LINE
+    bs.Thickness = 1
+    bs.Parent = box
+
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1, -20, 1, 0)
+    t.Position = UDim2.fromOffset(10, 0)
+    t.BackgroundTransparency = 1
+    t.Font = Enum.Font.Gotham
+    t.TextSize = 12
+    t.TextWrapped = true
+    t.TextColor3 = MUTED
+    t.Text = string.upper(pname) .. " - not wired up yet. commands and settings work."
+    t.Parent = box
+end
+
+for _, p in ipairs({ "players", "emotes", "larp", "way points", "servers" }) do
+    placeholder(p)
+end
+
+showPage("commands")
 
 -- search filter
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
