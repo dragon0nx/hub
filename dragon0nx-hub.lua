@@ -144,6 +144,7 @@ logo.BackgroundColor3 = PINK
 logo.BackgroundTransparency = 0.82
 logo.BorderSizePixel = 0
 logo.Parent = header
+logo.ZIndex = 5
 corner(logo, 7)
 stroke(logo, PINK, 1)
 
@@ -155,6 +156,7 @@ logoText.TextSize = 12
 logoText.TextColor3 = PINK
 logoText.Text = "d"
 logoText.Parent = logo
+logoText.ZIndex = 6
 
 local brand = Instance.new("TextLabel")
 brand.Size = UDim2.new(0, 150, 0, 16)
@@ -166,6 +168,7 @@ brand.TextXAlignment = Enum.TextXAlignment.Left
 brand.TextColor3 = TXT
 brand.Text = "dragon0nx"
 brand.Parent = header
+brand.ZIndex = 5
 
 local ver = Instance.new("TextLabel")
 ver.Size = UDim2.new(0, 150, 0, 12)
@@ -177,6 +180,7 @@ ver.TextXAlignment = Enum.TextXAlignment.Left
 ver.TextColor3 = MUTED
 ver.Text = "mic up  ·  v1.2"
 ver.Parent = header
+ver.ZIndex = 5
 
 local dot = Instance.new("Frame")
 dot.Size = UDim2.fromOffset(6, 6)
@@ -184,6 +188,7 @@ dot.Position = UDim2.new(1, -142, 0, 19)
 dot.BackgroundColor3 = GREEN
 dot.BorderSizePixel = 0
 dot.Parent = header
+dot.ZIndex = 5
 corner(dot, 3)
 
 local dotLabel = Instance.new("TextLabel")
@@ -196,6 +201,7 @@ dotLabel.TextXAlignment = Enum.TextXAlignment.Left
 dotLabel.TextColor3 = MUTED
 dotLabel.Text = "attached"
 dotLabel.Parent = header
+dotLabel.ZIndex = 5
 
 local function winBtn(x, label)
     local b = Instance.new("TextButton")
@@ -209,6 +215,7 @@ local function winBtn(x, label)
     b.TextSize = 13
     b.TextColor3 = MUTED
     b.Text = label
+    b.ZIndex = 6
     b.Parent = header
     corner(b, 7)
     b.MouseEnter:Connect(function() b.TextColor3 = TXT; b.BackgroundTransparency = 0.1 end)
@@ -1433,24 +1440,44 @@ end)
 -- drag --------------------------------------------------------------
 local dragging, dragStart, startPos
 win.Active = true
+header.Active = true
 local dragLayer = Instance.new("TextButton")
 dragLayer.Name = "DragLayer"
-dragLayer.Size = UDim2.new(1, 0, 0, 44)
+dragLayer.Size = UDim2.new(1, -90, 1, 0)
 dragLayer.BackgroundTransparency = 1
 dragLayer.Text = ""
+dragLayer.ZIndex = 4
 dragLayer.AutoButtonColor = false
 dragLayer.Parent = header
 
-dragLayer.MouseButton1Down:Connect(function()
+local function beginDrag(mx, my)
     dragging = true
-    dragStart = UIS:GetMouseLocation()
+    dragStart = Vector2.new(mx, my)
     startPos = win.Position
+end
+
+local function moveDrag()
+    local m = UIS:GetMouseLocation()
+    local d = m - dragStart
+    win.Position = UDim2.fromOffset(startPos.X.Offset + d.X, startPos.Y.Offset + d.Y)
+end
+
+dragLayer.MouseButton1Down:Connect(function()
+    local m = UIS:GetMouseLocation()
+    beginDrag(m.X, m.Y)
 end)
+
+-- fallback: grab anywhere on the header strip, bypassing the drag layer
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        local m = UIS:GetMouseLocation()
+        beginDrag(m.X, m.Y)
+    end
+end)
+
 UIS.InputChanged:Connect(function(input)
     if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local now = UIS:GetMouseLocation()
-        local delta = now - dragStart
-        win.Position = UDim2.fromOffset(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
+        moveDrag()
     end
 end)
 UIS.InputEnded:Connect(function(input)
@@ -1458,9 +1485,16 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 -- keybind -----------------------------------------------------------
+local hideKey = Enum.KeyCode.J
+local function keyMatches(input)
+    if input.UserInputType == Enum.UserInputType.Keyboard or input.UserInputType == Enum.UserInputType.Key then
+        return input.KeyCode == hideKey
+    end
+    return false
+end
 _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if input.KeyCode == Enum.KeyCode.J then
+    if keyMatches(input) then
         win.Visible = not win.Visible
     end
 end)
@@ -1475,6 +1509,11 @@ end)
 showPage("home")
 buildPlayers()
 applyAll()
+PLAYER.CharacterAdded:Connect(function()
+    task.wait(1.2)
+    applyAll()
+    if NOFLY then stopFly() end
+end)
 
 warn300()
 print("dragon0nx hub loaded  -  press J")
