@@ -2264,14 +2264,21 @@ S.saveEmotes = function()
     pcall(function() writefile(S.emoteFile, table.concat(out, string.char(10))) end)
 end
 
+S.emotePaints = S.emotePaints or {}
 S.stopEmote = function()
     if S.emoteAnim then
         pcall(function() S.emoteAnim:Destroy() end)
         S.emoteAnim = nil
     end
     if S.emoteTrack then
-        pcall(function() S.emoteTrack:Stop(0.15) end)
+        local t = S.emoteTrack
         S.emoteTrack = nil
+        pcall(function() t:Stop(0.2) end)
+    end
+    -- the default Animate script is re-enabled so walking still animates
+    if S.emoteAnimate then
+        pcall(function() S.emoteAnimate.Disabled = false end)
+        S.emoteAnimate = nil
     end
     if S.emoteMoveConn then
         pcall(function() S.emoteMoveConn:Disconnect() end)
@@ -2282,21 +2289,106 @@ S.stopEmote = function()
     end
 end
 
-S.loadEmoteAnim = function(id)
-    -- the number people type is the catalog emote id, not the animation asset id,
-    -- so ask Roblox which animation actually sits behind it
-    local okAsset, model = pcall(function()
-        return game:GetService("InsertService"):LoadAsset(tonumber(id))
+-- the number people type is a CATALOG emote id, and that is not an animation
+-- id. Loading "rbxassetid://<emote id>" succeeds and hands back a track of
+-- length 0, which is why the chip lit up and nothing ever moved. The real
+-- animation is nested inside the emote, so it has to be dug out first.
+-- Every route below is pcall'd and returns candidates; the caller tries them
+-- in order and rejects any track that comes back with no length.
+S.emoteCandidates = function(id)
+    local num = tonumber(id)
+    local out, seen = {}, {}
+    local function add(v)
+        local n = tostring(v or ""):match("(%d+)")
+        if not n or n == "" then return end
+        if seen[n] then return end
+        seen[n] = true
+        table.insert(out, "rbxassetid://" .. n)
+    end
+
+    if not num then return out end
+
+    -- 1. it may already BE an animation asset; 24 and 72 both mean animation
+    pcall(function()
+        local info = game:GetService("MarketplaceService"):GetProductInfo(num)
+        if info and (info.AssetTypeId == 24 or info.AssetTypeId == 72) then add(num) end
     end)
-    if okAsset and model then
-        local found = model:FindFirstChildWhichIsA("Animation", true)
-        local assetId = found and found.AnimationId or ""
-        pcall(function() model:Destroy() end)
-        if assetId ~= "" then
-            return assetId
+
+    -- 2. AvatarEditorService knows exactly what is bundled inside a catalog
+    -- emote, and it runs in-engine so no proxy is involved
+    pcall(function()
+        local res = game:GetService("AvatarEditorService"):GetItemDetails({ num })
+        local d = res and res[1]
+        local bundled = d and d.BundledItems
+        if bundled then
+            for _, it in ipairs(bundled) do
+                local at = tostring(it.AssetType)
+                if at == "EmoteAnimation" or at == "Animation" then add(it.Id) end
+            end
+        end
+    end)
+
+    -- 3. a bundle id in hand; AssetService lists the assets inside it
+    pcall(function()
+        local b = game:GetService("AssetService"):GetBundleDetailsAsync(num)
+        if b and b.Items then
+            for _, it in ipairs(b.Items) do
+                if tostring(it.Type) == "Asset" then add(it.Id) end
+            end
+        end
+    end)
+
+    -- 4. catalog over a proxy -- catalog.roblox.com refuses in-engine, the
+    -- roproxy mirror is the documented way round it
+    pcall(function()
+        local body = game:HttpGet("https://catalog.roproxy.com/v1/catalog/items/" .. tostring(num) .. "/details")
+        if type(body) == "string" then
+            local bid = body:match('"bundleId":(%d+)')
+            if bid then
+                local b2 = game:HttpGet("https://catalog.roproxy.com/v1/bundles/" .. bid .. "/details")
+                if type(b2) == "string" then
+                    for aid in b2:gmatch('"id":(%d+)') do add(aid) end
+                end
+            end
+            for aid in body:gmatch('"animationId":(%d+)') do add(aid) end
+        end
+    end)
+
+    -- 5. asset delivery: an emote asset's content is a link to its animation
+    pcall(function()
+        local xml = game:HttpGet("https://assetdelivery.roblox.com/v1/asset/?id=" .. tostring(num))
+        if type(xml) == "string" then
+            for v in xml:gmatch("assetId=(%d+)") do add(v) end
+            local inner = xml:match("AnimationId[^<]-id=(%d+)")
+            if inner then add(inner) end
+        end
+    end)
+
+    -- 6. InsertService last; it is server-only so it usually refuses here
+    pcall(function()
+        local model = game:GetService("InsertService"):LoadAsset(num)
+        if model then
+            local found = model:FindFirstChildWhichIsA("Animation", true)
+            if found then add(found.AnimationId) end
+            model:Destroy()
+        end
+    end)
+
+    -- 7. and finally the number itself, so raw animation ids always work
+    add(num)
+    return out
+end
+
+S.paintChip = function(id, on)
+    for _, c in ipairs(S.emoteChips) do
+        if c.id == id and c.play then
+            c.play.TextColor3 = on and CLR.pink or CLR.txt
         end
     end
-    return "rbxassetid://" .. tostring(id)
+    local mirror = S.emotePaints[id]
+    if mirror then
+        for _, fn in ipairs(mirror) do pcall(fn) end
+    end
 end
 
 S.playEmote = function(chip, id)
@@ -2304,6 +2396,7 @@ S.playEmote = function(chip, id)
     S.stopEmote()
     if wasActive then
         S.emoteActive = nil
+        S.paintChip(id, false)
         return
     end
     local char = LP.Character
@@ -2312,17 +2405,18 @@ S.playEmote = function(chip, id)
         say("no character")
         return
     end
-    if hum.FloorMaterial == Enum.Material.Air and hum:GetState() == Enum.HumanoidStateType.Freefall then
+    if S.flying then
+        say("not while flying")
+        return
+    end
+    if hum:GetState() == Enum.HumanoidStateType.Freefall then
         say("stand on the ground to emote")
         return
     end
 
     S.emoteActive = id
-    chip.play.TextColor3 = CLR.pink
+    S.paintChip(id, true)
     say("loading emote " .. tostring(id))
-
-    local assetId = S.loadEmoteAnim(id)
-    if S.emoteActive ~= id then return end
 
     local animator = hum:FindFirstChildOfClass("Animator")
     if not animator then
@@ -2330,34 +2424,64 @@ S.playEmote = function(chip, id)
         animator.Parent = hum
     end
 
-    local anim = Instance.new("Animation")
-    anim.AnimationId = assetId
-    local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-    if not ok or not track then
-        say("emote " .. tostring(id) .. " will not load")
-        print("dragon0nx emote load failed:", assetId, tostring(track))
+    -- the idle and walk tracks sit at Core priority and, with the Animate
+    -- script still running, they fade the emote straight back out. Disable it.
+    local animateScript = char:FindFirstChild("Animate")
+    if animateScript and animateScript:IsA("BaseScript") then
+        S.emoteAnimate = animateScript
+        pcall(function() animateScript.Disabled = true end)
+    end
+
+    -- try each candidate until one actually contains an animation. A track
+    -- with no length is the tell: the id loaded fine but had nothing in it.
+    local track, anim, usedId
+    local tried = {}
+    for _, candidate in ipairs(S.emoteCandidates(id)) do
+        if S.emoteActive ~= id then return end
+        local thisAnim = Instance.new("Animation")
+        thisAnim.AnimationId = candidate
+        thisAnim.Parent = animator -- parent before loading, or it is collected
+        local okLoad, thisTrack = pcall(function() return animator:LoadAnimation(thisAnim) end)
+        if okLoad and thisTrack and (thisTrack.Length or 0) > 0 then
+            track, anim, usedId = thisTrack, thisAnim, candidate
+            break
+        end
+        table.insert(tried, candidate)
+        pcall(function() thisAnim:Destroy() end)
+    end
+
+    local function giveUp(msg, detail)
+        say("emote " .. tostring(id) .. " " .. msg)
+        print("dragon0nx emote:", msg, tostring(id), detail or "")
+        print("dragon0nx emote tried:", table.concat(tried, ", "))
         S.emoteActive = nil
-        chip.play.TextColor3 = CLR.txt
+        S.paintChip(id, false)
+        if S.emoteAnimate then
+            pcall(function() S.emoteAnimate.Disabled = false end)
+            S.emoteAnimate = nil
+        end
+    end
+
+    if not track then
+        giveUp("not found", "no candidate contained an animation")
         return
     end
-    anim.Parent = animator
-    track.Priority = Enum.AnimationPriority.Action4
-    track.Looped = true
+
+    -- priority has to be set BEFORE Play or the default tracks win the blend
+    pcall(function() track.Priority = Enum.AnimationPriority.Action4 end)
+    pcall(function() track.Looped = true end)
     S.emoteTrack = track
     S.emoteAnim = anim
 
     local played, perr = pcall(function() track:Play(0.15, 1, 1) end)
     if not played then
-        say("emote " .. tostring(id) .. " refused")
-        print("dragon0nx emote play failed:", tostring(perr))
-        S.emoteActive = nil
-        chip.play.TextColor3 = CLR.txt
+        giveUp("refused", tostring(perr))
         return
     end
-    print("dragon0nx emote started:", id, assetId)
+
 
     -- movement only cancels it once it is actually running, and at real speed
-    task.delay(0.8, function()
+    task.delay(1.2, function()
         if S.emoteTrack ~= track then return end
         local slow = 0
         S.emoteMoveConn = RunService.Heartbeat:Connect(function()
@@ -2367,11 +2491,76 @@ S.playEmote = function(chip, id)
             local spd = r and r.AssemblyLinearVelocity.Magnitude or 0
             if spd > 4 then
                 slow = slow + 1
-                if slow > 8 then S.stopEmote() end
+                if slow > 16 then S.stopEmote() end
             else
                 slow = 0
             end
         end)
+    end)
+end
+
+S.playEmoteById = function(id)
+    for _, c in ipairs(S.emoteChips) do
+        if c.id == id then
+            S.playEmote(c, id)
+            return
+        end
+    end
+end
+
+-- shared capture used by every "..." binder in the hub
+S.bindButton = function(btn, key)
+    local function paint()
+        if not btn.Parent then return false end
+        if B.capturingKey == key then return true end
+        local code = B.hotkeys[key]
+        btn.Text = code and string.upper(code.Name) or "..."
+        btn.TextColor3 = code and CLR.pink or CLR.txt
+        btn.BackgroundTransparency = code and 0.5 or 0.15
+        return true
+    end
+    paint()
+    S.hotkeyPaint[key] = S.hotkeyPaint[key] or {}
+    table.insert(S.hotkeyPaint[key], paint)
+    btn.MouseButton1Click:Connect(function()
+        if B.captureStop then B.captureStop() end
+        B.capturingKey = key
+        B.capturing = true
+        btn.Text = "key"
+        btn.TextColor3 = CLR.pink
+        btn.BackgroundTransparency = 0.5
+        local conn
+        local settled = false
+        local function stop()
+            if settled then return end
+            settled = true
+            B.capturing = false
+            B.capturingKey = nil
+            B.captureStop = nil
+            if conn then conn:Disconnect() end
+            saveHotkeys()
+            repaintHotkeys()
+        end
+        B.captureStop = stop
+        conn = UIS.InputBegan:Connect(function(k)
+            if k.UserInputType ~= Enum.UserInputType.Keyboard then return end
+            local code = k.KeyCode
+            if code == Enum.KeyCode.Unknown then return end
+            if code == Enum.KeyCode.Escape then
+                stop()
+                return
+            end
+            if code == Enum.KeyCode.Delete or code == Enum.KeyCode.Backspace then
+                B.hotkeys[key] = nil
+            else
+                for other, oc in pairs(B.hotkeys) do
+                    if oc == code and other ~= key then B.hotkeys[other] = nil end
+                end
+                B.hotkeys[key] = code
+            end
+            stop()
+        end)
+        task.delay(8, function() stop() end)
     end)
 end
 
@@ -2385,6 +2574,13 @@ S.rmEmote = function(id)
         S.emoteActive = nil
         S.stopEmote()
     end
+    local key = "emote:" .. id
+    if B.hotkeys[key] then
+        B.hotkeys[key] = nil
+        S.cardActions[key] = nil
+        saveHotkeys()
+    end
+    S.emotePaints[id] = nil
     S.buildEmotes()
     S.saveEmotes()
 end
@@ -2404,7 +2600,7 @@ S.buildEmotes = function()
         corner(row, 7)
         stroke(row, CLR.line, 1)
         local play = Instance.new("TextButton")
-        play.Size = UDim2.new(1, -36, 1, 0)
+        play.Size = UDim2.new(1, -70, 1, 0)
         play.BackgroundTransparency = 1
         play.BorderSizePixel = 0
         play.AutoButtonColor = false
@@ -2425,10 +2621,34 @@ S.buildEmotes = function()
         rm.TextColor3 = CLR.muted
         rm.Text = "x"
         rm.Parent = row
-        local chip = { frame = row, play = play }
+        local dots = Instance.new("TextButton")
+        dots.Size = UDim2.fromOffset(28, 22)
+        dots.Position = UDim2.new(1, -62, 0, 4)
+        dots.BackgroundColor3 = CLR.panel
+        dots.BackgroundTransparency = 0.15
+        dots.BorderSizePixel = 0
+        dots.AutoButtonColor = false
+        dots.Font = Enum.Font.GothamBold
+        dots.TextSize = 11
+        dots.TextColor3 = CLR.txt
+        dots.Text = "..."
+        dots.ZIndex = 5
+        dots.Parent = row
+        corner(dots, 6)
+        stroke(dots, CLR.line, 1)
+
+        local chip = { frame = row, play = play, id = e.id }
         table.insert(S.emoteChips, chip)
         play.MouseButton1Click:Connect(function() S.playEmote(chip, e.id) end)
         rm.MouseButton1Click:Connect(function() S.rmEmote(e.id) end)
+        S.cardActions["emote:" .. e.id] = function() S.playEmoteById(e.id) end
+        S.bindButton(dots, "emote:" .. e.id)
+        S.emotePaints[e.id] = S.emotePaints[e.id] or {}
+        table.insert(S.emotePaints[e.id], function()
+            if not play.Parent then return false end
+            play.TextColor3 = (S.emoteActive == e.id) and CLR.pink or CLR.txt
+            return true
+        end)
     end
 end
 
@@ -2446,11 +2666,12 @@ S.addEmote = function(raw)
     end
     local nm = "Emote " .. id
     pcall(function()
-        local d = B.HS:JSONDecode(game:HttpGet("https://economy.roblox.com/v2/assets/" .. id .. "/details"))
+        local d = B.HS:JSONDecode(game:HttpGet("https://economy.roproxy.com/v2/assets/" .. id .. "/details"))
         if d and d.Name then nm = d.Name end
     end)
     table.insert(S.emotes, { id = id, name = nm })
     S.buildEmotes()
+    if repaintHotkeys then pcall(repaintHotkeys) end
     S.saveEmotes()
     say("emote added", true)
 end
