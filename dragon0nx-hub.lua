@@ -13,14 +13,15 @@ if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
 
-local BG = Color3.fromRGB(14, 12, 20)
-local PANEL = Color3.fromRGB(22, 18, 30)
-local CARD = Color3.fromRGB(30, 25, 40)
-local LINE = Color3.fromRGB(62, 48, 82)
-local PINK = Color3.fromRGB(233, 137, 206)
-local PINK_DIM = Color3.fromRGB(74, 38, 70)
-local TXT = Color3.fromRGB(240, 236, 247)
-local MUTED = Color3.fromRGB(142, 132, 160)
+local BG = Color3.fromRGB(9, 9, 12)
+local PANEL = Color3.fromRGB(15, 15, 20)
+local CARD = Color3.fromRGB(23, 22, 30)
+local LINE = Color3.fromRGB(47, 43, 58)
+local PINK = Color3.fromRGB(240, 140, 208)
+local PINK_DIM = Color3.fromRGB(58, 30, 54)
+local TXT = Color3.fromRGB(245, 242, 250)
+local MUTED = Color3.fromRGB(137, 131, 151)
+local HEXLINE = Color3.fromRGB(255, 46, 72)
 local GREEN = Color3.fromRGB(126, 220, 158)
 local RED = Color3.fromRGB(240, 118, 118)
 
@@ -59,6 +60,26 @@ local function stroke(parent, col, thick)
     return s
 end
 
+local function list(parent, gap, horizontal)
+    local l = Instance.new("UIListLayout")
+    l.Padding = UDim.new(0, gap or 6)
+    if horizontal then
+        l.FillDirection = Enum.FillDirection.Horizontal
+    end
+    l.Parent = parent
+    return l
+end
+
+local function list(parent, gap, horizontal)
+    local l = Instance.new("UIListLayout")
+    l.Padding = UDim.new(0, gap or 6)
+    if horizontal then
+        l.FillDirection = Enum.FillDirection.Horizontal
+    end
+    l.Parent = parent
+    return l
+end
+
 local function pad(obj, l, t, r, b)
     local p = Instance.new("UIPadding")
     p.PaddingLeft = UDim.new(0, l or 0)
@@ -91,7 +112,8 @@ local win = Instance.new("Frame")
 win.Name = "Window"
 win.Size = UDim2.fromOffset(560, 560)
 win.Position = UDim2.fromOffset(70, 70)
-win.BackgroundTransparency = 1
+win.BackgroundColor3 = BG
+win.BackgroundTransparency = 0
 win.BorderSizePixel = 0
 win.Active = true
 win.ClipsDescendants = true
@@ -101,32 +123,85 @@ corner(win, 12)
 local shadow = Instance.new("Frame")
 shadow.Size = UDim2.new(1, 0, 1, 0)
 shadow.BackgroundColor3 = BG
-shadow.BackgroundTransparency = 1
+shadow.BackgroundTransparency = 0
 shadow.BorderSizePixel = 0
 shadow.Parent = win
 corner(shadow, 12)
 local shadowStroke = stroke(shadow, Color3.fromRGB(0, 0, 0), 1)
 shadowStroke.Transparency = 0.55
 
-local bgImage = Instance.new("ImageLabel")
-bgImage.Name = "Background"
-bgImage.Size = UDim2.new(1, 0, 1, 0)
-bgImage.BackgroundTransparency = 1
-bgImage.Image = HEX
-bgImage.ImageColor3 = BG
-bgImage.ImageTransparency = 0.1
-bgImage.ScaleType = Enum.ScaleType.Tile
-bgImage.TileSize = UDim2.fromOffset(42, 42)
-bgImage.Parent = win
-corner(bgImage, 12)
-
 local grad = Instance.new("Frame")
+grad.Name = "Veil"
 grad.Size = UDim2.new(1, 0, 1, 0)
-grad.BackgroundColor3 = BG
-grad.BackgroundTransparency = 0.5
+grad.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
+grad.BackgroundTransparency = 0.25
 grad.BorderSizePixel = 0
 grad.Parent = win
 corner(grad, 12)
+
+-- honeycomb background ----------------------------------------------
+local hexLayer = Instance.new("Frame")
+hexLayer.Name = "Background"
+hexLayer.Size = UDim2.new(1, 0, 1, 0)
+hexLayer.BackgroundTransparency = 1
+hexLayer.BorderSizePixel = 0
+hexLayer.ClipsDescendants = true
+hexLayer.ZIndex = 1
+hexLayer.Parent = win
+corner(hexLayer, 12)
+
+local hexBars = {}
+
+local function hexEdge(cx, cy, len, deg)
+    local b = Instance.new("Frame")
+    b.Size = UDim2.fromOffset(len, 1)
+    b.AnchorPoint = Vector2.new(0.5, 0.5)
+    b.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(cy + 0.5))
+    b.Rotation = deg
+    b.BackgroundColor3 = HEXLINE
+    b.BorderSizePixel = 0
+    b.BackgroundTransparency = 0.3
+    b.ZIndex = 1
+    b.Parent = hexLayer
+    table.insert(hexBars, b)
+end
+
+local function hexCell(cx, cy, r, seed)
+    for i = 0, 5 do
+        local a = math.rad(30 + 60 * i)
+        local b = math.rad(30 + 60 * (i + 1))
+        local x1, y1 = cx + r * math.cos(a), cy + r * math.sin(a)
+        local x2, y2 = cx + r * math.cos(b), cy + r * math.sin(b)
+        hexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (30 + 60 * i) + 60)
+    end
+end
+
+local function buildHexes()
+    local r = 33
+    local stepX, stepY = r * 1.75, r * 1.5
+    local row = 0
+    local y = -10
+    while y < 600 do
+        local col = 0
+        local x = -10 + (row % 2 == 1 and stepX / 2 or 0)
+        while x < 600 do
+            if (row * 7 + col * 5) % 10 < 4 then
+                hexCell(x, y, r, row * col)
+            end
+            x = x + stepX
+            col = col + 1
+        end
+        y = y + stepY
+        row = row + 1
+    end
+end
+buildHexes()
+
+local function recolourHex(col)
+    for _, b in ipairs(hexBars) do
+        b.BackgroundColor3 = col
+    end
+end
 
 local winStroke = stroke(win, LINE, 1)
 
@@ -248,7 +323,7 @@ side.Name = "Sidebar"
 side.Size = UDim2.new(0, 152, 1, -44)
 side.Position = UDim2.fromOffset(0, 44)
 side.BackgroundColor3 = PANEL
-side.BackgroundTransparency = 0.45
+side.BackgroundTransparency = 0.05
 side.BorderSizePixel = 0
 side.Parent = win
 
@@ -259,9 +334,7 @@ navHolder.Size = UDim2.new(1, 0, 1, 0)
 navHolder.BackgroundTransparency = 1
 navHolder.Parent = side
 
-local navList = Instance.new("UIListLayout")
-navList.Padding = UDim.new(0, 4)
-navList.Parent = navHolder
+local navList = list(navHolder, 4)
 
 local main = Instance.new("Frame")
 main.Name = "Main"
@@ -296,7 +369,7 @@ searchBox.Name = "Search"
 searchBox.Size = UDim2.new(1, 0, 0, 30)
 searchBox.Position = UDim2.fromOffset(0, 26)
 searchBox.BackgroundColor3 = CARD
-searchBox.BackgroundTransparency = 0.25
+searchBox.BackgroundTransparency = 0.02
 searchBox.BorderSizePixel = 0
 searchBox.Font = Enum.Font.Gotham
 searchBox.TextSize = 12
@@ -311,10 +384,55 @@ corner(searchBox, 8)
 stroke(searchBox, LINE, 1)
 pad(searchBox, 10, 0, 8, 0)
 
+-- chip filters -------------------------------------------------------
+local chipsRow = Instance.new("Frame")
+chipsRow.Name = "Chips"
+chipsRow.Size = UDim2.new(1, 0, 0, 22)
+chipsRow.Position = UDim2.fromOffset(0, 62)
+chipsRow.BackgroundTransparency = 1
+chipsRow.Parent = main
+local chipList = list(chipsRow, 5, true)
+
+local chipNames = { "favorites", "all", "movement", "character", "visuals" }
+local chipButtons = {}
+
+local function selectChip(name)
+    for k, c in pairs(chipButtons) do
+        if k == name then
+            c.BackgroundColor3 = PINK_DIM
+            c.TextColor3 = PINK
+        else
+            c.BackgroundColor3 = CARD
+            c.TextColor3 = MUTED
+        end
+    end
+end
+
+for i = 1, #chipNames do
+    local cname = chipNames[i]
+    local c = Instance.new("TextButton")
+    c.Size = UDim2.new(0, 0, 1, 0)
+    c.AutomaticSize = Enum.AutomaticSize.X
+    c.BackgroundColor3 = CARD
+    c.BackgroundTransparency = 0.02
+    c.BorderSizePixel = 0
+    c.AutoButtonColor = false
+    c.Font = Enum.Font.GothamBold
+    c.TextSize = 10
+    c.TextColor3 = MUTED
+    c.Text = cname
+    c.LayoutOrder = i
+    c.Parent = chipsRow
+    corner(c, 11)
+    pad(c, 12, 0, 12, 0)
+    chipButtons[cname] = c
+    c.MouseButton1Click:Connect(function() selectChip(cname) end)
+end
+
 local body = Instance.new("ScrollingFrame")
 body.Name = "Body"
-body.Size = UDim2.new(1, 0, 1, -66)
-body.Position = UDim2.fromOffset(0, 62)
+body.Size = UDim2.new(1, 0, 1, -96)
+body.Position = UDim2.fromOffset(0, 90)
 body.BackgroundTransparency = 1
 body.BorderSizePixel = 0
 body.ScrollBarThickness = 3
@@ -324,10 +442,8 @@ body.AutomaticCanvasSize = Enum.AutomaticSize.Y
 body.Parent = main
 pad(body, 0, 0, 6, 0)
 
-local bodyList = Instance.new("UIListLayout")
-bodyList.Padding = UDim.new(0, 7)
+local bodyList = list(body, 7)
 bodyList.SortOrder = Enum.SortOrder.LayoutOrder
-bodyList.Parent = body
 
 local order = 0
 local commandCards = {}
@@ -376,9 +492,9 @@ local function card(name, state, onclick, isValue)
     order = order + 1
     local row = Instance.new("Frame")
     row.Name = name
-    row.Size = UDim2.new(1, 0, 0, 38)
+    row.Size = UDim2.new(1, 0, 0, 46)
     row.BackgroundColor3 = CARD
-    row.BackgroundTransparency = 0.15
+    row.BackgroundTransparency = 0.02
     row.BorderSizePixel = 0
     row.LayoutOrder = order
     row.Parent = body
@@ -387,10 +503,10 @@ local function card(name, state, onclick, isValue)
     table.insert(commandCards, { row = row, name = string.lower(name) })
 
     local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -110, 1, 0)
-    nameLbl.Position = UDim2.fromOffset(12, 0)
+    nameLbl.Size = UDim2.new(1, -120, 0, 14)
+    nameLbl.Position = UDim2.fromOffset(12, 9)
     nameLbl.BackgroundTransparency = 1
-    nameLbl.Font = Enum.Font.Gotham
+    nameLbl.Font = Enum.Font.GothamBold
     nameLbl.TextSize = 12
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
     nameLbl.TextColor3 = TXT
@@ -399,8 +515,8 @@ local function card(name, state, onclick, isValue)
 
     local box = Instance.new("TextBox")
     box.Name = "Value"
-    box.Size = UDim2.fromOffset(52, 20)
-    box.Position = UDim2.new(1, -102, 0, 9)
+    box.Size = UDim2.fromOffset(52, 22)
+    box.Position = UDim2.new(1, -104, 0, 12)
     box.BackgroundColor3 = PANEL
     box.BackgroundTransparency = 0.2
     box.BorderSizePixel = 0
@@ -416,26 +532,27 @@ local function card(name, state, onclick, isValue)
 
     local stateLbl = Instance.new("TextLabel")
     stateLbl.Name = "State"
-    stateLbl.Size = UDim2.fromOffset(64, 14)
-    stateLbl.Position = UDim2.new(1, -102, 0, 12)
+    stateLbl.Size = UDim2.new(1, -120, 0, 12)
+    stateLbl.Position = UDim2.fromOffset(12, 25)
     stateLbl.BackgroundTransparency = 1
     stateLbl.Font = Enum.Font.Gotham
     stateLbl.TextSize = 10
-    stateLbl.TextXAlignment = Enum.TextXAlignment.Right
+    stateLbl.TextXAlignment = Enum.TextXAlignment.Left
     stateLbl.TextColor3 = MUTED
     stateLbl.Text = state
+    stateLbl.Visible = not isValue
     stateLbl.Parent = row
 
     local dots = Instance.new("TextButton")
-    dots.Size = UDim2.fromOffset(24, 20)
-    dots.Position = UDim2.new(1, -32, 0, 9)
+    dots.Size = UDim2.fromOffset(24, 22)
+    dots.Position = UDim2.new(1, -34, 0, 12)
     dots.BackgroundColor3 = PANEL
     dots.BorderSizePixel = 0
     dots.AutoButtonColor = false
     dots.Font = Enum.Font.GothamBold
     dots.TextSize = 11
     dots.TextColor3 = TXT
-    dots.Text = ">"
+    dots.Text = "···"
     dots.Parent = row
     corner(dots, 5)
 
@@ -465,14 +582,14 @@ local function card(name, state, onclick, isValue)
     end
 
     local star = Instance.new("TextButton")
-    star.Size = UDim2.fromOffset(20, 20)
-    star.Position = UDim2.new(1, -58, 0, 9)
+    star.Size = UDim2.fromOffset(20, 22)
+    star.Position = UDim2.new(1, -62, 0, 12)
     star.BackgroundTransparency = 1
     star.AutoButtonColor = false
     star.Font = Enum.Font.GothamBold
-    star.TextSize = 13
+    star.TextSize = 12
     star.TextColor3 = LINE
-    star.Text = "*"
+    star.Text = "★"
     star.Parent = row
 
     local starred = false
@@ -489,7 +606,7 @@ local function mark(row, text, on)
     local lbl = row:FindFirstChild("State")
     if lbl then
         lbl.Text = text
-        lbl.TextColor3 = on and GREEN or MUTED
+        lbl.TextColor3 = on and PINK or MUTED
         local nameLbl = row:FindFirstChildWhichIsA("TextLabel")
         if nameLbl then
             nameLbl.TextColor3 = on and TXT or TXT
@@ -750,7 +867,7 @@ local function showPage(name)
             btn.TextColor3 = PINK
         else
             btn.BackgroundColor3 = PANEL
-            btn.BackgroundTransparency = 0.45
+            btn.BackgroundTransparency = 0.05
             btn.TextColor3 = MUTED
         end
     end
@@ -758,22 +875,27 @@ local function showPage(name)
     crumb.Text = "dragon0nx" .. ARROW .. name
     local isCmd = (name == "movement" or name == "character" or name == "visuals")
     searchBox.Visible = isCmd
+    chipsRow.Visible = isCmd
     body.Visible = isCmd
 end
 
 for i = 1, #pages do
     local pname = pages[i]
+    local ICON = {
+        home = ">", movement = "~", character = "@",
+        visuals = "*", players = "o", settings = "=",
+    }
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(1, 0, 0, 28)
+    b.Size = UDim2.new(1, 0, 0, 30)
     b.BackgroundColor3 = PANEL
-    b.BackgroundTransparency = 0.45
+    b.BackgroundTransparency = 0.05
     b.BorderSizePixel = 0
     b.AutoButtonColor = false
-    b.Font = Enum.Font.Gotham
+    b.Font = Enum.Font.GothamBold
     b.TextSize = 11
     b.TextXAlignment = Enum.TextXAlignment.Left
     b.TextColor3 = MUTED
-    b.Text = string.upper(pname)
+    b.Text = " " .. (ICON[pname] or ">") .. "   " .. string.upper(pname)
     b.LayoutOrder = i
     b.Parent = navHolder
     navRows[pname] = b
@@ -802,9 +924,7 @@ end
 
 -- HOME page ---------------------------------------------------------
 local homePage = newPage("home")
-local homeList = Instance.new("UIListLayout")
-homeList.Padding = UDim.new(0, 8)
-homeList.Parent = homePage
+local homeList = list(homePage, 8)
 
 local homeScroller = Instance.new("ScrollingFrame")
 homeScroller.Size = UDim2.new(1, 0, 1, -70)
@@ -817,9 +937,7 @@ homeScroller.AutomaticCanvasSize = Enum.AutomaticSize.Y
 homeScroller.Parent = homePage
 pad(homeScroller, 0, 0, 6, 0)
 
-local homeInner = Instance.new("UIListLayout")
-homeInner.Padding = UDim.new(0, 6)
-homeInner.Parent = homeScroller
+local homeInner = list(homeScroller, 6)
 
 local titleBox = Instance.new("Frame")
 titleBox.Size = UDim2.new(1, 0, 0, 58)
@@ -1101,10 +1219,7 @@ end)
 
 -- PLAYERS page ------------------------------------------------------
 local playersPage = newPage("players")
-local pList = Instance.new("UIListLayout")
-pList.Padding = UDim.new(0, 6)
-playersPage.UIListLayout = pList
-pList.Parent = playersPage
+local pList = list(playersPage, 6)
 
 local buildPlayers
 
@@ -1163,9 +1278,7 @@ Players.PlayerRemoving:Connect(function() task.wait(0.2) buildPlayers() end)
 
 -- SETTINGS page -----------------------------------------------------
 local settingsPage = newPage("settings")
-local sList = Instance.new("UIListLayout")
-sList.Padding = UDim.new(0, 7)
-sList.Parent = settingsPage
+local sList = list(settingsPage, 7)
 
 local function heading(text)
     local l = Instance.new("TextLabel")
@@ -1215,15 +1328,12 @@ presetHolder.Position = UDim2.fromOffset(130, 0)
 presetHolder.BackgroundTransparency = 1
 presetHolder.Parent = swatchRow
 
-local presetList = Instance.new("UIListLayout")
-presetList.FillDirection = Enum.FillDirection.Horizontal
-presetList.Padding = UDim.new(0, 5)
-presetList.Parent = presetHolder
+local presetList = list(presetHolder, 5, true)
 
 local function applyBackground(col)
     BG = col
     win.BackgroundColor3 = col
-    bgImage.ImageColor3 = col
+    recolourHex(col)
     grad.BackgroundColor3 = col
     currentSwatch.BackgroundColor3 = col
     local r = math.floor(col.R * 255)
@@ -1399,10 +1509,7 @@ local scaleRow = Instance.new("Frame")
 scaleRow.Size = UDim2.new(1, 0, 0, 28)
 scaleRow.BackgroundTransparency = 1
 scaleRow.Parent = settingsPage
-local scaleList = Instance.new("UIListLayout")
-scaleList.FillDirection = Enum.FillDirection.Horizontal
-scaleList.Padding = UDim.new(0, 6)
-scaleList.Parent = scaleRow
+local scaleList = list(scaleRow, 6, true)
 
 for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
     local b = Instance.new("TextButton")
@@ -1443,7 +1550,7 @@ win.Active = true
 header.Active = true
 local dragLayer = Instance.new("TextButton")
 dragLayer.Name = "DragLayer"
-dragLayer.Size = UDim2.new(1, -90, 1, 0)
+dragLayer.Size = UDim2.new(1, -108, 1, 0)
 dragLayer.BackgroundTransparency = 1
 dragLayer.Text = ""
 dragLayer.ZIndex = 4
@@ -1467,9 +1574,13 @@ dragLayer.MouseButton1Down:Connect(function()
     beginDrag(m.X, m.Y)
 end)
 
--- fallback: grab anywhere on the header strip, bypassing the drag layer
+-- fallback: only when the press missed both the drag layer and the buttons
 header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        local abs = input.Position
+        local topLeft = win.AbsolutePosition
+        local rel = abs - topLeft
+        if rel.X > win.AbsoluteSize.X - 108 then return end
         local m = UIS:GetMouseLocation()
         beginDrag(m.X, m.Y)
     end
@@ -1491,6 +1602,9 @@ local function keyMatches(input)
         return input.KeyCode == hideKey
     end
     return false
+end
+if _G.dragon0nxKeyConn then
+    pcall(function() _G.dragon0nxKeyConn:Disconnect() end)
 end
 _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
