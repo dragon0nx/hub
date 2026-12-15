@@ -1108,19 +1108,50 @@ local function makeGhost()
     ghostPairs = {}
     local pool = {}
     for _, d in ipairs(g:GetDescendants()) do
-        if d:IsA("BasePart") then table.insert(pool, d) end
+        if d.Name == "dragon0nxFlingPlate" then
+            d:Destroy()
+        elseif d:IsA("BasePart") then
+            table.insert(pool, d)
+        end
     end
     for _, real in ipairs(c:GetDescendants()) do
         if real:IsA("BasePart") then
             for i = 1, #pool do
                 local cand = pool[i]
                 if cand.Name == real.Name and cand.ClassName == real.ClassName then
-                    table.insert(ghostPairs, { real, cand })
+                    table.insert(ghostPairs, { real, cand, gRoot.CFrame:ToObjectSpace(cand.CFrame) })
                     table.remove(pool, i)
                     break
                 end
             end
         end
+    end
+
+    -- if the clone produced nothing visible, build a plain stand-in so the
+    -- camera still has a subject and there is still something on screen
+    local visible = 0
+    for _, d in ipairs(g:GetDescendants()) do
+        if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then visible = visible + 1 end
+    end
+    if visible == 0 then
+        local names = { { "Torso", Vector3.new(2, 2, 1), Vector3.new(0, 0, 0) },
+                        { "Head", Vector3.new(1.4, 1.4, 1.4), Vector3.new(0, 1.6, 0) },
+                        { "Left Leg", Vector3.new(0.8, 2, 0.9), Vector3.new(-0.55, -1.1, 0) },
+                        { "Right Leg", Vector3.new(0.8, 2, 0.9), Vector3.new(0.55, -1.1, 0) } }
+        for _, spec in ipairs(names) do
+            local b = Instance.new("Part")
+            b.Name = spec[1]
+            b.Size = spec[2]
+            b.CFrame = gRoot.CFrame * CFrame.new(spec[3])
+            b.Anchored = true
+            b.CanCollide = false
+            b.CanQuery = false
+            b.Massless = true
+            b.Color = Color3.fromRGB(210, 210, 215)
+            b.Parent = g
+            table.insert(ghostPairs, { nil, b })
+        end
+        visible = 1
     end
 
     ghost, ghostRoot = g, gRoot
@@ -1191,9 +1222,13 @@ local function invisStep(dt)
         ghostRoot.CFrame = gRootCF
         for i = 1, #ghostPairs do
             local pair = ghostPairs[i]
-            local real, twin = pair[1], pair[2]
-            if real.Parent and twin.Parent then
-                twin.CFrame = gRootCF * root.CFrame:ToObjectSpace(real.CFrame)
+            local real, twin, off = pair[1], pair[2], pair[3]
+            if twin.Parent then
+                if real and real.Parent then
+                    twin.CFrame = gRootCF * root.CFrame:ToObjectSpace(real.CFrame)
+                elseif off then
+                    twin.CFrame = gRootCF * off
+                end
             end
         end
         local subject = ghostHead or ghostRoot
@@ -1345,152 +1380,142 @@ LP.CharacterAdded:Connect(function(c)
 end)
 
 -- fling -------------------------------------------------------------
--- Their client owns their body, so a lone velocity write is thrown away on
--- their next simulation step -- that is why it looked like nothing happened.
--- What the server actually accepts is an *impulse*: a real collision. So the
--- trigger is physical contact with a solid plate welded to my torso, and the
--- throw is that contact's momentum amplified hard, plus a short position carry
--- so it cannot rubber-band back before the momentum lands.
+-- The technique every published fling actually uses writes NOTHING to the
+-- victim. Their client owns their body, so any velocity or position write we
+-- make to it is thrown away on their next simulation step -- that is why
+-- every version so far either did nothing or parked them in the sky.
 --
--- My own root is re-pinned every frame a throw is running, so the equal and
--- opposite impulse cannot launch me instead of them.
+-- What the server *does* accept is us. Our client owns our own physics, so we
+-- pin ourselves with a huge BodyVelocity, then teleport ourselves through the
+-- victim at absurd velocity over and over. The collision solver bursts them
+-- away and it sticks, because it is real contact rather than a write.
 B.flingCd = {}
-B.flingBusy = {}
+B.flinging = false
 B.flingPlate = nil
 
 local FLING_SIZE = Vector3.new(4.6, 4.8, 2.4)
-local FLING_CARRY = 0.5
-local FLING_DIST = 240
-local FLING_LIFT = 34
+local FLING_HOLD = 0.45
 local FLING_CD = 1.6
-local FLING_RADIUS = 5.5
-
--- aim: straight away from me along the ground, or where I face when stacked
-local function flingAim(root, tRoot)
-    local delta = tRoot.Position - root.Position
-    local flat = Vector3.new(delta.X, 0, delta.Z)
-    if flat.Magnitude > 0.6 then return flat.Unit end
-    local lv = root.CFrame.LookVector
-    local d = Vector3.new(lv.X, 0, lv.Z)
-    if d.Magnitude < 0.1 then return Vector3.new(0, 0, 1) end
-    return d.Unit
-end
+local FLING_RADIUS = 6.5
+local FLING_FORCE = 100
 
 local function killPlate()
     if B.flingPlate then
         pcall(function() B.flingPlate:Destroy() end)
     end
     B.flingPlate = nil
+    _G.dragon0nxFlingPlate = nil
+end
+
+local function skidFling(victim)
+    if B.flinging then return false end
+    if not victim or victim == LP.Character then return false end
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    local root = hum and hum.RootPart
+    if not (c and hum and root and root.Parent) then return false end
+    local vHum = victim:FindFirstChildOfClass("Humanoid")
+    if not vHum or vHum.Sit then return false end
+    local tPart = vHum.RootPart
+        or victim:FindFirstChild("HumanoidRootPart")
+        or victim:FindFirstChild("Head")
+        or victim:FindFirstChildWhichIsA("BasePart")
+    if not tPart then return false end
+
+    B.flinging = true
+    local oldCF = root.CFrame
+    local oldDestroy = workspace.FallenPartsDestroyHeight
+    local oldSubject = Camera.CameraSubject
+    local scale = math.clamp(FLING_FORCE / 100, 0.5, 2)
+    local linear = 9e7 * scale
+    local angular = 9e8 * scale
+
+    -- without this the engine deletes them mid-flight and they respawn instead
+    pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
+    -- so I get to watch them go
+    pcall(function() Camera.CameraSubject = vHum end)
+
+    -- the pin: otherwise my own burst carries me off and I never come back
+    local pin
+    pcall(function()
+        pin = Instance.new("BodyVelocity")
+        pin.Name = "dnxFlingPin"
+        pin.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        pin.Velocity = Vector3.zero
+        pin.Parent = root
+    end)
+
+    -- the teleports would otherwise seat me
+    local wasSeated
+    pcall(function()
+        wasSeated = hum:GetStateEnabled(Enum.HumanoidStateType.Seated)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+    end)
+
+    local function place(offset, angle)
+        local cf = CFrame.new(tPart.Position) * offset * CFrame.Angles(math.rad(angle), 0, 0)
+        pcall(function()
+            root.CFrame = cf
+            c:PivotTo(cf)
+            root.AssemblyLinearVelocity = Vector3.new(linear, linear * 10, linear)
+            root.AssemblyAngularVelocity = Vector3.new(angular, angular, angular)
+        end)
+    end
+
+    task.spawn(function()
+        local angle = 0
+        local finish = os.clock() + FLING_HOLD
+        while os.clock() < finish and hum.Health > 0 do
+            if not (root.Parent and tPart.Parent) then break end
+            angle = angle + 100
+            place(CFrame.new(0, 1.5, 0), angle)
+            task.wait()
+            place(CFrame.new(0, -1.5, 0), 0)
+            task.wait()
+        end
+
+        if pin then pcall(function() pin:Destroy() end) end
+        if wasSeated ~= nil then
+            pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Seated, wasSeated) end)
+        end
+
+        -- put myself back where I stood and kill the leftover physics so my own
+        -- burst does not carry me away with them
+        local t = os.clock()
+        repeat
+            if not root.Parent then break end
+            local snap = oldCF * CFrame.new(0, 0.5, 0)
+            pcall(function()
+                root.CFrame = snap
+                c:PivotTo(snap)
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+                for _, p in ipairs(c:GetChildren()) do
+                    if p:IsA("BasePart") then
+                        p.AssemblyLinearVelocity = Vector3.zero
+                        p.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end
+            end)
+            task.wait()
+        until (root.Position - oldCF.Position).Magnitude < 25 or os.clock() - t > 1.5
+
+        pcall(function() workspace.FallenPartsDestroyHeight = oldDestroy end)
+        pcall(function() Camera.CameraSubject = oldSubject or hum end)
+        B.flinging = false
+    end)
+
+    print("dragon0nx fling -> " .. victim.Name)
+    say("flung " .. victim.Name, true)
+    return true
 end
 
 local function flingTarget(char, forced)
     if not forced and not B.flingOn then return end
     if not char or char == LP.Character then return end
-    if B.flingBusy[char] then return end
-    local myc = LP.Character
-    local root = myc and myc:FindFirstChild("HumanoidRootPart")
-    local tRoot = char:FindFirstChild("HumanoidRootPart")
-    if not root or not tRoot then return end
+    if B.flinging then return end
     local now = os.clock()
     if B.flingCd[char] and now - B.flingCd[char] < FLING_CD then return end
-    B.flingCd[char] = now
-    B.flingBusy[char] = true
-
-    local dir = flingAim(root, tRoot)
-    local tHum = char:FindFirstChildOfClass("Humanoid")
-    local wasStand = false
-    if tHum then
-        wasStand = tHum.PlatformStand
-        pcall(function() tHum.PlatformStand = true end)
-    end
-
-    local originPos = tRoot.Position
-    local furthest = 0
-    local start = os.clock()
-    local restarts = 0
-    local done = false
-    local conn
-    local spin = Vector3.new(math.random(-1800, 1800), math.random(-1800, 1800), math.random(-1800, 1800))
-
-    local function finish()
-        if done then return end
-        done = true
-        pcall(function() conn:Disconnect() end)
-        -- hand the momentum over instead of dropping them
-        pcall(function()
-            tRoot.AssemblyLinearVelocity = dir * 260 + Vector3.new(0, 130, 0)
-            tRoot.AssemblyAngularVelocity = spin
-        end)
-        -- a Humanoid parked in a non-standard state never leaves it on its
-        -- own, so they hang in the air forever. Push it back to Freefall so
-        -- gravity gets them and they actually come down and land.
-        if tHum then
-            pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Freefall) end)
-        end
-        task.delay(0.3, function()
-            B.flingBusy[char] = nil
-            if tHum and tHum.Parent and tHum.Health > 0 then
-                pcall(function() tHum.PlatformStand = wasStand end)
-                pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Freefall) end)
-            end
-        end)
-    end
-
-    conn = RunService.Heartbeat:Connect(function()
-        if done then return end
-
-        -- keep me on the floor: the collision pushes both ways, and my own
-        -- velocity is the one write that is always obeyed
-        local mine = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-        if mine then
-            pcall(function()
-                local v = mine.AssemblyLinearVelocity
-                if v.Y > 0.5 then
-                    mine.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
-                end
-            end)
-        end
-
-        if not tRoot.Parent then
-            B.flingBusy[char] = nil
-            done = true
-            pcall(function() conn:Disconnect() end)
-            return
-        end
-
-        local travelled = (tRoot.Position - originPos).Magnitude
-        if travelled > furthest then furthest = travelled end
-
-        -- pushed and put back? restart the carry, once
-        if restarts < 1 and furthest > 40 and travelled < 6 then
-            restarts = restarts + 1
-            originPos = tRoot.Position
-            furthest = 0
-            start = os.clock()
-        end
-
-        local elapsed = os.clock() - start
-        if elapsed < FLING_CARRY then
-            local t01 = elapsed / FLING_CARRY
-            -- squared ease: all of the speed up front, then it coasts
-            local eased = 1 - (1 - t01) * (1 - t01)
-            local dist = FLING_DIST * eased
-            -- a real parabola: up to the peak and back to zero by the end,
-            -- so they finish low and get thrown onward rather than parked up
-            local lift = FLING_LIFT * 4 * t01 * (1 - t01)
-            pcall(function()
-                local rot = tRoot.CFrame - tRoot.CFrame.Position
-                tRoot.CFrame = CFrame.new(originPos + dir * dist + Vector3.new(0, lift, 0)) * rot
-                tRoot.AssemblyLinearVelocity = dir * (FLING_DIST * 2 * (1 - t01))
-                tRoot.AssemblyAngularVelocity = spin
-            end)
-        else
-            finish()
-        end
-    end)
-
-    print("dragon0nx fling -> " .. char.Name)
-    say("flung " .. char.Name, true)
+    if skidFling(char) then B.flingCd[char] = now end
 end
 
 -- the plate is the trigger: it is solid, so they bump it and Touched fires
@@ -1537,7 +1562,7 @@ local function nearestChar(maxDist)
             if orp then
                 local d = orp.Position - root.Position
                 local flatD = Vector3.new(d.X, 0, d.Z).Magnitude
-                if math.abs(d.Y) < 14 and flatD < bestD then
+                if math.abs(d.Y) < 16 and flatD < bestD then
                     best, bestD = plr.Character, flatD
                 end
             end
@@ -1546,14 +1571,13 @@ local function nearestChar(maxDist)
     return best
 end
 
--- backup trigger for when the plate cannot reach them, e.g. invisible with
--- my body under the map: a short distance scan
+-- backup trigger for when the plate cannot reach them: a short distance scan
 local function hookFling()
     if _G.dragon0nxFlingScan then
         pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
     end
     _G.dragon0nxFlingScan = RunService.Heartbeat:Connect(function()
-        if not B.flingOn then return end
+        if not B.flingOn or B.flinging then return end
         local hit = nearestChar(FLING_RADIUS)
         if hit then flingTarget(hit, false) end
     end)
@@ -1561,7 +1585,7 @@ end
 
 local function setFling(on)
     B.flingOn = on
-    B.flingBusy = {}
+    B.flingCd = {}
     if on then
         buildPlate()
         hookFling()
@@ -2062,7 +2086,7 @@ function doDash()
     -- arc reads as a leap rather than a shove
     local dur = 0.5
     local speed = n / 0.3
-    local lift = math.min(28, 15 + n * 0.13)
+    local lift = math.min(5.6, 3 + n * 0.026)
 
     B.dashing = true
     if not hum.PlatformStand then
