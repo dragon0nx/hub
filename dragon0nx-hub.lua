@@ -14,6 +14,9 @@ end
 if _G.dragon0nxKeyConn then
     _G.dragon0nxKeyConn:Disconnect()
 end
+if _G.dragon0nxHotkeyConn then
+    pcall(function() _G.dragon0nxHotkeyConn:Disconnect() end)
+end
 if _G.dragon0nxFlingScan then
     pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
 end
@@ -573,14 +576,53 @@ pcall(function()
         B.favorites[string.lower(line)] = true
     end
 end)
+
+B.hotkeys = {}
+B.capturing = false
+B.capturingKey = nil
+B.captureStop = nil
+S.hotkeyFile = "dragon0nx_hotkeys.txt"
+S.hotkeyPaint = {}
+
+local function saveHotkeys()
+    local out = {}
+    for k, v in pairs(B.hotkeys) do
+        if v then table.insert(out, k .. "=" .. v.Name) end
+    end
+    pcall(function() writefile(S.hotkeyFile, table.concat(out, string.char(10))) end)
+end
+
+local function repaintHotkeys()
+    for k, list in pairs(S.hotkeyPaint) do
+        local keep = {}
+        for _, fn in ipairs(list) do
+            if fn() then table.insert(keep, fn) end
+        end
+        S.hotkeyPaint[k] = keep
+    end
+end
+
+pcall(function()
+    local raw = readfile(S.hotkeyFile)
+    if not raw or raw == "" then return end
+    for line in string.gmatch(raw, "[^%c]+") do
+        local k, codeName = string.match(line, "^(.-)=(.*)$")
+        if k and codeName then
+            local ok, code = pcall(function() return Enum.KeyCode[codeName] end)
+            if ok and code then B.hotkeys[string.lower(k)] = code end
+        end
+    end
+end)
+
 S.cardRows = {}
 local rebuildFavorites
 S.cardActions = {}
 S.cardMeta = {}
 S.mirrors = {}
 
-local function card(name, state, onclick, isValue, label, def, parent, favMode)
+local function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     local key = string.lower(name)
+    opts = opts or {}
     S.order = S.order + 1
     local row = Instance.new("Frame")
     row.Name = name
@@ -604,7 +646,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     hit.Parent = row
     if not favMode then
         table.insert(S.commandCards, { row = row, name = key })
-        S.cardActions[key] = onclick
+        S.cardActions[key] = opts.hotkey or onclick
         S.cardMeta[key] = { name = name, isValue = isValue, label = label, def = def }
         S.cardRows[key] = row
     end
@@ -646,20 +688,80 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     stateLbl.Parent = row
 
     local dots = Instance.new("TextButton")
-    dots.Size = UDim2.fromOffset(24, 22)
-    dots.Position = UDim2.new(1, -34, 0, 12)
+    dots.Size = UDim2.fromOffset(32, 22)
+    dots.Position = UDim2.new(1, -42, 0, 12)
     dots.BackgroundColor3 = CLR.panel
     dots.BackgroundTransparency = 0.2
     dots.BorderSizePixel = 0
     dots.AutoButtonColor = false
     dots.Font = Enum.Font.GothamBold
-    dots.TextSize = 11
+    dots.TextSize = 9
     dots.TextColor3 = CLR.txt
     dots.Text = "..."
     dots.ZIndex = 4
     dots.Parent = row
     corner(dots, 6)
     table.insert(S.themed, dots)
+    local dotsStroke = stroke(dots, CLR.line, 1)
+    table.insert(S.themedLines, dotsStroke)
+
+    local function paintKey()
+        if not dots.Parent then return false end
+        if B.capturingKey == key then return true end
+        local code = B.hotkeys[key]
+        dots.Text = code and string.upper(code.Name) or "..."
+        dots.TextColor3 = code and CLR.pink or CLR.txt
+        dots.BackgroundTransparency = code and 0.5 or 0.2
+        return true
+    end
+    paintKey()
+    S.hotkeyPaint[key] = S.hotkeyPaint[key] or {}
+    table.insert(S.hotkeyPaint[key], paintKey)
+    if not favMode then
+        dots.MouseButton1Click:Connect(function()
+            if B.captureStop then B.captureStop() end
+            B.capturingKey = key
+            B.capturing = true
+            dots.Text = "key"
+            dots.TextColor3 = CLR.pink
+            dots.BackgroundTransparency = 0.5
+            local conn
+            local settled = false
+            local function stop()
+                if settled then return end
+                settled = true
+                B.capturing = false
+                B.capturingKey = nil
+                B.captureStop = nil
+                if conn then conn:Disconnect() end
+                saveHotkeys()
+                repaintHotkeys()
+            end
+            B.captureStop = stop
+            -- the gameProcessed flag is ignored on purpose here: clicking this
+            -- button leaves the GUI focused, and Roblox then marks every key
+            -- press as processed, which is why nothing ever got bound.
+            conn = UIS.InputBegan:Connect(function(k)
+                if k.UserInputType ~= Enum.UserInputType.Keyboard then return end
+                local code = k.KeyCode
+                if code == Enum.KeyCode.Unknown then return end
+                if code == Enum.KeyCode.Escape then
+                    stop()
+                    return
+                end
+                if code == Enum.KeyCode.Delete or code == Enum.KeyCode.Backspace then
+                    B.hotkeys[key] = nil
+                else
+                    for other, oc in pairs(B.hotkeys) do
+                        if oc == code and other ~= key then B.hotkeys[other] = nil end
+                    end
+                    B.hotkeys[key] = code
+                end
+                stop()
+            end)
+            task.delay(8, function() stop() end)
+        end)
+    end
 
     local box
     if isValue then
@@ -720,12 +822,11 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode)
     end
 
     if onclick then
-        dots.MouseButton1Click:Connect(onclick)
-        hit.MouseButton1Click:Connect(onclick)
+        hit.MouseButton1Click:Connect(opts.onHit or onclick)
         if isValue then
             box:GetPropertyChangedSignal("Text"):Connect(function()
                 if B.firstRun then return end
-                onclick()
+                (opts.onType or onclick)()
             end)
         end
     end
@@ -1260,8 +1361,9 @@ B.flingBusy = {}
 B.flingPlate = nil
 
 local FLING_SIZE = Vector3.new(4.6, 4.8, 2.4)
-local FLING_CARRY = 0.55
-local FLING_SPEED = 300
+local FLING_CARRY = 0.5
+local FLING_DIST = 240
+local FLING_LIFT = 34
 local FLING_CD = 1.6
 local FLING_RADIUS = 5.5
 
@@ -1302,7 +1404,6 @@ local function flingTarget(char, forced)
     if tHum then
         wasStand = tHum.PlatformStand
         pcall(function() tHum.PlatformStand = true end)
-        pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Physics) end)
     end
 
     local originPos = tRoot.Position
@@ -1319,13 +1420,20 @@ local function flingTarget(char, forced)
         pcall(function() conn:Disconnect() end)
         -- hand the momentum over instead of dropping them
         pcall(function()
-            tRoot.AssemblyLinearVelocity = dir * 210 + Vector3.new(0, 140, 0)
+            tRoot.AssemblyLinearVelocity = dir * 260 + Vector3.new(0, 130, 0)
             tRoot.AssemblyAngularVelocity = spin
         end)
-        task.delay(0.35, function()
+        -- a Humanoid parked in a non-standard state never leaves it on its
+        -- own, so they hang in the air forever. Push it back to Freefall so
+        -- gravity gets them and they actually come down and land.
+        if tHum then
+            pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Freefall) end)
+        end
+        task.delay(0.3, function()
             B.flingBusy[char] = nil
             if tHum and tHum.Parent and tHum.Health > 0 then
                 pcall(function() tHum.PlatformStand = wasStand end)
+                pcall(function() tHum:ChangeState(Enum.HumanoidStateType.Freefall) end)
             end
         end)
     end
@@ -1365,15 +1473,17 @@ local function flingTarget(char, forced)
 
         local elapsed = os.clock() - start
         if elapsed < FLING_CARRY then
-            local accel = elapsed / 0.1
-            if accel > 1 then accel = 1 end
-            if accel < 0.45 then accel = 0.45 end
-            local dist = FLING_SPEED * 0.72 * elapsed
-            local lift = 210 * elapsed - 150 * elapsed * elapsed
+            local t01 = elapsed / FLING_CARRY
+            -- squared ease: all of the speed up front, then it coasts
+            local eased = 1 - (1 - t01) * (1 - t01)
+            local dist = FLING_DIST * eased
+            -- a real parabola: up to the peak and back to zero by the end,
+            -- so they finish low and get thrown onward rather than parked up
+            local lift = FLING_LIFT * 4 * t01 * (1 - t01)
             pcall(function()
                 local rot = tRoot.CFrame - tRoot.CFrame.Position
                 tRoot.CFrame = CFrame.new(originPos + dir * dist + Vector3.new(0, lift, 0)) * rot
-                tRoot.AssemblyLinearVelocity = dir * (FLING_SPEED * accel) + Vector3.new(0, 150 * accel, 0)
+                tRoot.AssemblyLinearVelocity = dir * (FLING_DIST * 2 * (1 - t01))
                 tRoot.AssemblyAngularVelocity = spin
             end)
         else
@@ -1754,7 +1864,7 @@ local function tileRow()
     return holder
 end
 
-local nocRow, ctRow, airRow
+local nocRow, ctRow, airRow, dashRow
 local flySpeedRow, speedRow
 local invisRow, ragRow, flingRow, flingNowRow, brightRow, espRow, styleRow, roundRow
 
@@ -1929,6 +2039,45 @@ airRow = card("Air Walk", "OFF", function()
     mark(airRow, on and "ON" or "OFF", on)
     say(on and "air walk on - floor under your feet" or "air walk off", on)
 end)
+
+function doDash()
+    local ch = LP.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then
+        say("no character")
+        return
+    end
+    local n = tonumber(valueOf(dashRow)) or 40
+    if n < 5 or n > 200 then n = 40 end
+    B.dashDist = n
+    local dir = Camera.CFrame.LookVector
+    dir = Vector3.new(dir.X, 0, dir.Z)
+    if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, -1) end
+    dir = dir.Unit
+    local steps = 6
+    local count = 0
+    local conn
+    conn = RunService.RenderStepped:Connect(function()
+        count = count + 1
+        local r = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        if not r or count > steps then
+            if conn then conn:Disconnect() end
+            return
+        end
+        r.CFrame = r.CFrame + dir * (n / steps)
+    end)
+    say("dash " .. math.floor(n) .. " studs", true)
+end
+
+dashRow = card("Dash", "dash forward", function()
+    doDash()
+end, true, "studs", 40, nil, false, {
+    onType = function()
+        local n = valueOf(dashRow)
+        if n and n >= 5 and n <= 200 then B.dashDist = n end
+    end,
+    hotkey = function() doDash() end,
+})
 
 speedRow = card("Walk Speed", "16 is normal", function()
     local n = valueOf(speedRow)
@@ -3190,9 +3339,30 @@ if _G.dragon0nxKeyConn then
     pcall(function() _G.dragon0nxKeyConn:Disconnect() end)
 end
 _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
+    if processed or B.capturing then return end
     if keyMatches(input) and not S.locked then
         U.win.Visible = not U.win.Visible
+    end
+end)
+
+-- per-card hotkeys ---------------------------------------------------
+if _G.dragon0nxHotkeyConn then
+    pcall(function() _G.dragon0nxHotkeyConn:Disconnect() end)
+end
+_G.dragon0nxHotkeyConn = UIS.InputBegan:Connect(function(input, processed)
+    if processed or B.capturing then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    if input.KeyCode == S.hideKey then return end
+    local code = input.KeyCode
+    for key, bound in pairs(B.hotkeys) do
+        if bound == code then
+            local fn = S.cardActions[key]
+            if fn then
+                local ok, err = pcall(fn)
+                if not ok then say("hotkey error: " .. tostring(err)) end
+            end
+            return
+        end
     end
 end)
 
