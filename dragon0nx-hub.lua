@@ -443,7 +443,9 @@ for i = 1, #chipNames do
     c.MouseButton1Click:Connect(function() selectChip(cname) end)
 end
 
-U.body = Instance.new("ScrollingFrame")
+local cmdHome = Instance.new("ScrollingFrame")
+U.body = cmdHome
+cmdHome.Visible = false
 U.body.Name = "Body"
 U.body.Size = UDim2.new(1, 0, 1, -96)
 U.body.Position = UDim2.fromOffset(0, 90)
@@ -821,16 +823,31 @@ end
 
 -- invisible ---------------------------------------------------------
 local invisConn, invisBase, invisActive = nil, nil, false
+local invisHip = nil
+local INVIS_DEPTH = 8
+
+local function invisParts(on)
+    local c = LP.Character
+    if not c then return end
+    for _, part in ipairs(c:GetDescendants()) do
+        if part:IsA("BasePart") then part.CanCollide = on end
+    end
+end
 
 local function clearInvisible()
     if invisConn then invisConn:Disconnect() invisConn = nil end
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
-    if hum then hum.CameraOffset = Vector3.zero end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local rj = root and root:FindFirstChild("RootJoint")
     if rj and invisBase then rj.C0 = invisBase end
+    if hum then
+        hum.CameraOffset = Vector3.zero
+        if invisHip then hum.HipHeight = invisHip end
+    end
     invisBase = nil
+    invisHip = nil
+    invisParts(true)
 end
 
 local function setInvisible(on)
@@ -841,17 +858,20 @@ local function setInvisible(on)
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local rj = root and root:FindFirstChild("RootJoint")
-    if not rj then
+    if not hum or not rj then
         invisActive = false
         say("no character")
         return
     end
     invisBase = rj.C0
-    if hum then hum.CameraOffset = Vector3.new(0, 5.5, 0) end
+    invisHip = hum.HipHeight
+    hum.HipHeight = invisHip - INVIS_DEPTH
+    hum.CameraOffset = Vector3.new(0, INVIS_DEPTH, 0)
+    invisParts(false)
     local t = 0
     invisConn = RunService.RenderStepped:Connect(function(dt)
         t = t + dt
-        rj.C0 = invisBase * CFrame.new(0, -5.5, 0) * CFrame.Angles(0, t * 1.1, 0)
+        rj.C0 = invisBase * CFrame.Angles(0, t * 1.1, 0)
     end)
 end
 
@@ -916,8 +936,6 @@ local gravityValue = 196.2
 
 local function applyAll()
     applySpeed(speedValue)
-    applyJump(jumpValue)
-    applyHeight(heightValue)
 end
 
 LP.CharacterAdded:Connect(function(c)
@@ -1098,7 +1116,7 @@ local function showPage(name)
     local isCmd = (name == "movement" or name == "character" or name == "visuals")
     U.searchBox.Visible = isCmd
     chipsRow.Visible = isCmd
-    U.body.Visible = isCmd
+    cmdHome.Visible = false
 end
 
 for i = 1, #S.pages do
@@ -1218,7 +1236,7 @@ local function tileRow()
 end
 
 local nocRow, ctRow, airRow
-local flySpeedRow, speedRow, jumpRow, gravRow, hpRow
+local flySpeedRow, speedRow
 local invisRow, ragRow, brightRow, espRow, styleRow, roundRow
 
 homeSection("favorites")
@@ -1285,10 +1303,8 @@ tile("Speed x3", rowB, function()
 end)
 tile("Reset Physics", rowB, function()
     speedValue = 16
-    jumpValue = 50
-    heightValue = 2
     applyAll()
-    workspace.Gravity = gravityValue
+    workspace.Gravity = 196.2
     say("physics reset", true)
 end)
 
@@ -1313,10 +1329,26 @@ statusLabel.Text = "ready"
 statusLabel.Parent = statusBox
 
 -- COMMAND S.pages -----------------------------------------------------
+S.bodies = {}
+
 local function commandPage(name)
     local page = newPage(name)
     page.Size = UDim2.new(1, 0, 1, -66)
     page.Position = UDim2.fromOffset(0, 62)
+    local sc = Instance.new("ScrollingFrame")
+    sc.Name = "Body"
+    sc.Size = UDim2.new(1, 0, 1, 0)
+    sc.BackgroundTransparency = 1
+    sc.BorderSizePixel = 0
+    sc.ScrollBarThickness = 3
+    sc.ScrollBarImageColor3 = CLR.line
+    sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sc.Parent = page
+    pad(sc, 0, 0, 6, 0)
+    list(sc, 7)
+    S.bodies[name] = sc
+    U.body = sc
     return page
 end
 
@@ -1389,40 +1421,7 @@ speedRow = card("Walk Speed", "16 is normal", function()
     end
 end, true, "walkspeed", 16)
 
-jumpRow = card("Jump Power", "50 is normal", function()
-    local n = valueOf(jumpRow)
-    if n and n >= 50 and n <= 500 then
-        jumpValue = n
-        applyJump(n)
-        say("jump " .. n, true)
-    else
-        say("use 50 - 500")
-    end
-end, true, "jump power", 50)
-
-gravRow = card("Gravity", "196.2 is normal", function()
-    local n = valueOf(gravRow)
-    if n and n >= 0 and n <= 500 then
-        gravityValue = n
-        workspace.Gravity = n
-        say("gravity " .. n, true)
-    else
-        say("use 0 - 500")
-    end
-end, true, "gravity", 196.2)
-
 -- character cards
-hpRow = card("Hip Height", "lower is closer to the floor", function()
-    local n = valueOf(hpRow)
-    if n and n >= -10 and n <= 20 then
-        heightValue = n
-        applyHeight(n)
-        say("hip height " .. n, true)
-    else
-        say("use -10 - 20")
-    end
-end, true, "hip height", 2)
-
 invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
@@ -1430,7 +1429,7 @@ invisRow = card("Invisible", "OFF", function()
     if not on and spyTarget then stopSpy(false) end
     setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
-    say(on and "invisible - U.body is under the map" or "invisible off", on)
+    say(on and "invisible - body is under the map" or "invisible off", on)
 end)
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
@@ -1458,7 +1457,7 @@ espRow = card("ESP Players", "OFF", function()
 end)
 
 
--- visual style now lives on the settings page
+-- visual style now lives on the visuals page
 
 -- PLAYERS page ------------------------------------------------------
 U.playersPage = newPage("players")
@@ -1676,7 +1675,7 @@ end)
 local settingsPage = newPage("settings")
 local sList = list(settingsPage, 7)
 
-local function heading(text)
+local function heading(text, parent)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, 0, 0, 16)
     l.BackgroundTransparency = 1
@@ -1685,20 +1684,20 @@ local function heading(text)
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.TextColor3 = CLR.muted
     l.Text = string.upper(text)
-    l.Parent = settingsPage
+    l.Parent = parent or settingsPage
     return l
 end
 
 local applyTheme
 
-heading("appearance")
+heading("appearance", S.bodies.visuals)
 
 styleRow = card("Theme colour", "pink", function()
     local idx = (styleRow:GetAttribute("i") or 1) + 1
     if idx > #ACCENTS then idx = 1 end
     styleRow:SetAttribute("i", idx)
     applyTheme(idx)
-end, nil, nil, nil, settingsPage)
+end, nil, nil, nil, S.bodies.visuals)
 
 roundRow = card("Corners", "rounded", function()
     local on = not roundRow:GetAttribute("on")
@@ -1710,14 +1709,14 @@ roundRow = card("Corners", "rounded", function()
         end
     end
     mark(roundRow, on and "rounded" or "square", on)
-end, nil, nil, nil, settingsPage)
+end, nil, nil, nil, S.bodies.visuals)
 
-heading("background colour")
+heading("background colour", S.bodies.visuals)
 
 local swatchRow = Instance.new("Frame")
 swatchRow.Size = UDim2.new(1, 0, 0, 42)
 swatchRow.BackgroundTransparency = 1
-swatchRow.Parent = settingsPage
+swatchRow.Parent = S.bodies.visuals
 
 local currentSwatch = Instance.new("TextLabel")
 currentSwatch.Size = UDim2.new(0, 120, 1, 0)
@@ -1779,12 +1778,12 @@ for _, p in ipairs(S.presets) do
     end)
 end
 
-heading("custom hex")
+heading("custom hex", S.bodies.visuals)
 
 local hexRow = Instance.new("Frame")
 hexRow.Size = UDim2.new(1, 0, 0, 30)
 hexRow.BackgroundTransparency = 1
-hexRow.Parent = settingsPage
+hexRow.Parent = S.bodies.visuals
 
 local hexBox = Instance.new("TextBox")
 hexBox.Size = UDim2.new(1, -76, 1, 0)
@@ -1846,7 +1845,7 @@ U.hexHint.TextXAlignment = Enum.TextXAlignment.Left
 U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
 U.hexHint.Text = "colour resets when you re-run the script."
-U.hexHint.Parent = settingsPage
+U.hexHint.Parent = S.bodies.visuals
 
 applyTheme = function(idx)
     local a = ACCENTS[idx]
@@ -1963,12 +1962,12 @@ U.scaleText.TextSize = 9
 U.scaleText.TextXAlignment = Enum.TextXAlignment.Left
 U.scaleText.TextColor3 = CLR.muted
 U.scaleText.Text = "UI SCALE"
-U.scaleText.Parent = settingsPage
+U.scaleText.Parent = S.bodies.visuals
 
 U.scaleRow = Instance.new("Frame")
 U.scaleRow.Size = UDim2.new(1, 0, 0, 28)
 U.scaleRow.BackgroundTransparency = 1
-U.scaleRow.Parent = settingsPage
+U.scaleRow.Parent = S.bodies.visuals
 U.scaleList = list(U.scaleRow, 6, true)
 
 for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
