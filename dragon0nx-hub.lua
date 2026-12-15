@@ -357,16 +357,6 @@ main.BackgroundTransparency = 1
 main.Parent = U.win
 pad(main, 14, 4, 14, 10)
 
-local crumb = Instance.new("TextLabel")
-crumb.Size = UDim2.new(1, 0, 0, 14)
-crumb.BackgroundTransparency = 1
-crumb.Font = Enum.Font.Gotham
-crumb.TextSize = 10
-crumb.TextXAlignment = Enum.TextXAlignment.Left
-crumb.TextColor3 = CLR.muted
-crumb.Text = "dragon0nx" .. ARROW .. "home"
-crumb.Parent = main
-
 local pageTitle = Instance.new("TextLabel")
 pageTitle.Size = UDim2.new(1, 0, 0, 22)
 pageTitle.BackgroundTransparency = 1
@@ -1112,7 +1102,6 @@ local function showPage(name)
         end
     end
     pageTitle.Text = name
-    crumb.Text = "dragon0nx" .. ARROW .. name
     local isCmd = (name == "movement" or name == "character" or name == "visuals")
     U.searchBox.Visible = isCmd
     chipsRow.Visible = isCmd
@@ -1356,7 +1345,10 @@ commandPage("movement")
 commandPage("character")
 commandPage("visuals")
 
--- movement cards
+-- all command cards live on the movement list; character stays empty
+U.body = S.bodies.movement
+
+section("fly")
 flyRow = card("Fly", "OFF", function() toggleFly() end)
 
 toggleFly = function()
@@ -1384,6 +1376,7 @@ flySpeedRow = card("Fly Speed", "how fast you move while S.flying", function()
     end
 end, true, "fly speed", 60)
 
+section("travel")
 nocRow = card("Noclip", "OFF", function()
     local on = nocRow:GetAttribute("on")
     on = not on
@@ -1421,7 +1414,7 @@ speedRow = card("Walk Speed", "16 is normal", function()
     end
 end, true, "walkspeed", 16)
 
--- character cards
+section("character")
 invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
@@ -1439,15 +1432,17 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
     mark(ragRow, on and "Enabled" or "Disabled", on)
 end)
 
--- visuals cards
+-- visuals lighting
+heading("lighting", S.bodies.visuals)
 brightRow = card("Fullbright", "OFF", function()
     local on = brightRow:GetAttribute("on")
     on = not on
     brightRow:SetAttribute("on", on)
     setBright(on)
     mark(brightRow, on and "ON" or "OFF", on)
-end)
+end, nil, nil, nil, S.bodies.visuals)
 
+section("visuals")
 espRow = card("ESP Players", "OFF", function()
     local on = espRow:GetAttribute("on")
     on = not on
