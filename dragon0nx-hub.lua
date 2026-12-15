@@ -14,6 +14,8 @@ if _G.dragon0nxKeyConn then
 end
 
 local BG = Color3.fromRGB(9, 9, 12)
+local SIDEBG = Color3.fromRGB(12, 12, 16)
+local SIDEBG = Color3.fromRGB(12, 12, 16)
 local PANEL = Color3.fromRGB(15, 15, 20)
 local CARD = Color3.fromRGB(23, 22, 30)
 local LINE = Color3.fromRGB(47, 43, 58)
@@ -492,8 +494,17 @@ local function tile(name, parentFrame, clickFn)
 end
 
 local firstRun = false
+local favorites = {}
+local cardRows = {}
+local rebuildFavorites
+local cardActions = {}
+local cardMeta = {}
+local mirrors = {}
+local cardMeta = {}
+local mirrors = {}
 
-local function card(name, state, onclick, isValue, label, def)
+local function card(name, state, onclick, isValue, label, def, parent, favMode)
+    local key = string.lower(name)
     order = order + 1
     local row = Instance.new("TextButton")
     row.Name = name
@@ -504,10 +515,20 @@ local function card(name, state, onclick, isValue, label, def)
     row.AutoButtonColor = false
     row.Text = ""
     row.LayoutOrder = order
-    row.Parent = body
+    row.Parent = parent or body
     corner(row, 9)
     local s = stroke(row, LINE, 1)
-    table.insert(commandCards, { row = row, name = string.lower(name) })
+    if not favMode then
+        if not favMode then
+        table.insert(commandCards, { row = row, name = key })
+        cardActions[key] = onclick
+        cardMeta[key] = { name = name, isValue = isValue, label = label, def = def }
+        cardRows[key] = row
+    end
+        cardActions[key] = onclick
+        cardMeta[key] = { name = name, isValue = isValue, label = label, def = def }
+        cardRows[key] = row
+    end
     table.insert(themed, row)
     table.insert(themedLines, s)
 
@@ -627,11 +648,18 @@ local function card(name, state, onclick, isValue, label, def)
     star.Parent = row
     table.insert(themedLines, star)
 
-    local starred = false
+    local function paintStar()
+        star.TextColor3 = favorites[key] and PINK or LINE
+    end
+    paintStar()
+    if favMode then
+        mirrors[key] = mirrors[key] or {}
+        table.insert(mirrors[key], row)
+    end
     star.MouseButton1Click:Connect(function()
-        starred = not starred
-        star.TextColor3 = starred and PINK or LINE
-        s.Color = starred and PINK_DIM or LINE
+        favorites[key] = (not favorites[key]) and true or nil
+        paintStar()
+        rebuildFavorites()
     end)
 
     return row
@@ -642,9 +670,15 @@ local function mark(row, text, on)
     if lbl then
         lbl.Text = text
         lbl.TextColor3 = on and PINK or MUTED
-        local nameLbl = row:FindFirstChildWhichIsA("TextLabel")
-        if nameLbl then
-            nameLbl.TextColor3 = on and TXT or TXT
+    end
+    local list = mirrors[string.lower(row.Name)]
+    if list then
+        for _, m in ipairs(list) do
+            local ml = m:FindFirstChild("State")
+            if ml then
+                ml.Text = text
+                ml.TextColor3 = on and PINK or MUTED
+            end
         end
     end
 end
@@ -887,7 +921,7 @@ local function setESP(on)
 end
 
 -- pages -------------------------------------------------------------
-local pages = { "home", "movement", "character", "visuals", "players", "settings" }
+local pages = { "favorites", "movement", "character", "visuals", "players", "settings" }
 local pageViews = {}
 local navRows = {}
 
@@ -917,7 +951,7 @@ end
 for i = 1, #pages do
     local pname = pages[i]
     local ICON = {
-        home = ">", movement = "~", character = "@",
+        favorites = "*", movement = "~", character = "@",
         visuals = "*", players = "o", settings = "=",
     }
     local b = Instance.new("TextButton")
@@ -958,7 +992,7 @@ local function newPage(name)
 end
 
 -- HOME page ---------------------------------------------------------
-local homePage = newPage("home")
+local homePage = newPage("favorites")
 local homeList = list(homePage, 8)
 
 local homeScroller = Instance.new("ScrollingFrame")
@@ -1031,6 +1065,49 @@ local function tileRow()
 end
 
 local nocRow, ctRow, airRow
+
+homeSection("favorites")
+
+local favHolder = Instance.new("Frame")
+favHolder.Size = UDim2.new(1, 0, 0, 0)
+favHolder.AutomaticSize = Enum.AutomaticSize.Y
+favHolder.BackgroundTransparency = 1
+favHolder.Parent = homeScroller
+local favList = Instance.new("UIListLayout")
+favList.Padding = UDim.new(0, 6)
+favList.SortOrder = Enum.SortOrder.LayoutOrder
+favList.Parent = favHolder
+
+rebuildFavorites = function()
+    for k in pairs(mirrors) do mirrors[k] = {} end
+    for _, ch in ipairs(favHolder:GetChildren()) do
+        if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
+    end
+    local any = false
+    for key, meta in pairs(cardMeta) do
+        if favorites[key] and cardActions[key] then
+            any = true
+            local src = cardRows[key]
+            local st = "OFF"
+            if src then
+                local l = src:FindFirstChild("State")
+                if l then st = l.Text end
+            end
+            card(meta.name, st, cardActions[key], meta.isValue, meta.label, meta.def, favHolder, true)
+        end
+    end
+    if not any then
+        local e = Instance.new("TextLabel")
+        e.Size = UDim2.new(1, 0, 0, 26)
+        e.BackgroundTransparency = 1
+        e.Font = Enum.Font.Gotham
+        e.TextSize = 10
+        e.TextXAlignment = Enum.TextXAlignment.Left
+        e.TextColor3 = MUTED
+        e.Text = "no favorites yet  -  press the star on any command"
+        e.Parent = favHolder
+    end
+end
 
 homeSection("quick actions")
 local rowA = tileRow()
@@ -1466,10 +1543,12 @@ applyTheme = function(idx)
     PINK_DIM = a[3]
     LINE = a[4]
     CARD = a[5]
-    BG = a[6]
 
     for _, ob in ipairs(themed) do
-        if ob.Parent then ob.BackgroundColor3 = CARD end
+        if ob.Parent then
+            ob.BackgroundColor3 = PINK
+            ob.BackgroundTransparency = 0.86
+        end
     end
     for _, st in ipairs(themedLines) do
         if st.Parent then st.Color = LINE end
@@ -1481,7 +1560,7 @@ applyTheme = function(idx)
     win.BackgroundColor3 = BG
     shadow.BackgroundColor3 = BG
     grad.BackgroundColor3 = BG
-    side.BackgroundColor3 = CARD
+    side.BackgroundColor3 = SIDEBG
     header.BackgroundColor3 = BG
 
     logo.BackgroundColor3 = PINK
@@ -1683,7 +1762,9 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 -- boot --------------------------------------------------------------
-showPage("home")
+showPage("favorites")
+rebuildFavorites()
+applyTheme(1)
 buildPlayers()
 applyAll()
 LP.CharacterAdded:Connect(function()
