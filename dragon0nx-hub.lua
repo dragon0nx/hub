@@ -830,12 +830,12 @@ local function setNoclip(on)
 end
 
 -- invisible ---------------------------------------------------------
-local INV_DEPTH = 9
+local INV_DEPTH = 12
 local invisActive = false
 local invisBound = false
 local invisBaseY = nil
 local spyTarget = nil
-local ghost, ghostRoot, ghostConn = nil, nil, nil
+local ghost, ghostRoot, ghostPad = nil, nil, nil
 local spinAngle, flipAngle = 0, 0
 
 local function invisCollide(on)
@@ -850,12 +850,9 @@ local function invisCollide(on)
 end
 
 local function killGhost()
-    if ghostConn then
-        ghostConn:Disconnect()
-        ghostConn = nil
-    end
     if ghost then ghost:Destroy() end
-    ghost, ghostRoot = nil, nil
+    if ghostPad then ghostPad:Destroy() end
+    ghost, ghostRoot, ghostPad = nil, nil, nil
 end
 
 local function makeGhost()
@@ -863,16 +860,32 @@ local function makeGhost()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
-    local cam = workspace.CurrentCamera
-    if not cam then return end
+
+    local pad = Instance.new("Part")
+    pad.Name = "dnxPad"
+    pad.Size = Vector3.new(7, 1, 7)
+    pad.Anchored = true
+    pad.CanCollide = true
+    pad.CanQuery = true
+    pad.CanTouch = false
+    pad.Transparency = 1
+    pad.CFrame = CFrame.new(root.Position - Vector3.new(0, 3.3, 0))
+    pad.Parent = workspace
+    ghostPad = pad
+
     local g = c:Clone()
-    local dead = {}
+    local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
-        if d:IsA("Script") or d:IsA("LocalScript") then
-            table.insert(dead, d)
+        if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator") then
+            table.insert(strip, d)
         end
     end
-    for _, d in ipairs(dead) do d:Destroy() end
+    for _, d in ipairs(strip) do d:Destroy() end
+    local gRoot = g:FindFirstChild("HumanoidRootPart")
+    if not gRoot then
+        g:Destroy()
+        return
+    end
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("BasePart") then
             d.Anchored = true
@@ -884,38 +897,10 @@ local function makeGhost()
             d.Transparency = 0
         end
     end
-    local gRoot = g:FindFirstChild("HumanoidRootPart")
-    if not gRoot then
-        g:Destroy()
-        return
-    end
+    if gRoot:IsA("BasePart") then gRoot.Transparency = 1 end
     g.PrimaryPart = gRoot
-    local gHum = g:FindFirstChildOfClass("Humanoid")
-    if gHum then
-        gHum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-        gHum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-        gHum.EvaluateStateMachine = false
-        local gAnim = gHum:FindFirstChildOfClass("Animator")
-        local rHum = c:FindFirstChildOfClass("Humanoid")
-        local rAnim = rHum and rHum:FindFirstChildOfClass("Animator")
-        if gAnim and rAnim then
-            ghostConn = rAnim.AnimationPlayed:Connect(function(track)
-                local a = track.Animation
-                if not a then return end
-                local ok, copy = pcall(function() return gAnim:LoadAnimation(a) end)
-                if ok and copy then copy:Play(track.Speed, track.Weight) end
-            end)
-            for _, track in ipairs(rAnim:GetPlayingAnimationTracks()) do
-                local a = track.Animation
-                if a then
-                    local ok, copy = pcall(function() return gAnim:LoadAnimation(a) end)
-                    if ok and copy then copy:Play(track.Speed, track.Weight) end
-                end
-            end
-        end
-    end
     ghost, ghostRoot = g, gRoot
-    g.Parent = cam
+    g.Parent = workspace
 end
 
 local function invisStep(dt)
@@ -936,12 +921,14 @@ local function invisStep(dt)
     root.CFrame = CFrame.new(px, base - INV_DEPTH, pz) * rot
     local hum = c:FindFirstChildOfClass("Humanoid")
     if hum then hum.CameraOffset = Vector3.new(0, INV_DEPTH, 0) end
-    if not ghost or ghost.Parent ~= workspace.CurrentCamera then makeGhost() end
+    if not ghost or not ghost.Parent then makeGhost() end
+    if ghostPad and ghostPad.Parent then
+        ghostPad.CFrame = CFrame.new(px, base - INV_DEPTH - 3.3, pz)
+    end
     if ghost and ghostRoot then
         spinAngle = spinAngle + dt * 3.0
         flipAngle = flipAngle + dt * 4.2
-        local at = root.Position + Vector3.new(0, INV_DEPTH, 0)
-        ghost:PivotTo(CFrame.new(at) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
+        ghost:PivotTo(CFrame.new(px, base, pz) * CFrame.Angles(0, spinAngle, 0) * CFrame.Angles(flipAngle, 0, 0))
     end
 end
 
@@ -959,7 +946,8 @@ local function sinkEnd()
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and invisBaseY then
-        root.CFrame = CFrame.new(root.Position.X, invisBaseY, root.Position.Z)
+        local rot = root.CFrame - root.CFrame.Position
+        root.CFrame = CFrame.new(root.Position.X, invisBaseY, root.Position.Z) * rot
     end
     invisCollide(true)
     invisBaseY = nil
