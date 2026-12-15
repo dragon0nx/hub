@@ -2265,6 +2265,52 @@ S.saveEmotes = function()
 end
 
 S.emotePaints = S.emotePaints or {}
+
+S.emoteOldEmotes = nil
+S.emoteOldEquipped = nil
+
+S.restartAnimate = function()
+    if not S.emoteAnimate then return end
+    local a2 = S.emoteAnimate
+    S.emoteAnimate = nil
+    pcall(function()
+        a2.Disabled = true
+        task.wait()
+        a2.Disabled = false
+    end)
+end
+
+-- the emotes that were on the body before the hub touched them, put back
+S.restoreEmotes = function()
+    local name = S.emoteDescName
+    S.emoteDescName = nil
+    local hum = humanoid()
+    local d = hum and hum:FindFirstChildOfClass("HumanoidDescription")
+    local back = S.emoteOldEmotes
+    local eq = S.emoteOldEquipped
+    S.emoteOldEmotes = nil
+    S.emoteOldEquipped = nil
+    if not d then return end
+    if back then
+        pcall(function() d:SetEmotes(back) end)
+        if eq then pcall(function() d:SetEquippedEmotes(eq) end) end
+    elseif name then
+        pcall(function() d:RemoveEmote(name) end)
+    end
+end
+
+-- the description the body is actually wearing. PlayEmote looks the name up in
+-- that one and nowhere else, so a copy that was never applied is useless.
+S.emoteDesc = function(hum)
+    local d = hum:FindFirstChildOfClass("HumanoidDescription")
+    if d then return d end
+    local ok, applied = pcall(function() return hum:GetAppliedDescription() end)
+    if ok and applied then
+        applied.Parent = hum
+        return applied
+    end
+    return nil
+end
 S.stopEmote = function()
     local hum = humanoid()
     if S.emoteAnim then
@@ -2282,21 +2328,8 @@ S.stopEmote = function()
         pcall(function() hum:ChangeState(Enum.HumanoidStateType.None) end)
     end
     -- and the temporary emote is taken back out of the description
-    if S.emoteDescName then
-        local name = S.emoteDescName
-        S.emoteDescName = nil
-        local d = hum and hum.HumanoidDescription
-        if d then pcall(function() d:RemoveEmote(name) end) end
-    end
-    if S.emoteAnimate then
-        local a2 = S.emoteAnimate
-        S.emoteAnimate = nil
-        pcall(function()
-            a2.Disabled = true
-            task.wait()
-            a2.Disabled = false
-        end)
-    end
+    S.restoreEmotes()
+    S.restartAnimate()
     if S.emoteMoveConn then
         pcall(function() S.emoteMoveConn:Disconnect() end)
         S.emoteMoveConn = nil
@@ -2408,34 +2441,43 @@ S.paintChip = function(id, on)
     end
 end
 
--- how hard the joints are actually being driven right now. A track from the
--- wrong rig loads with a length and reports that it is playing, but every
--- Motor6D stays at its rest pose, so the character only twitches. Measuring the
--- rotors is the only honest test.
-S.emoteMotion = function(char)
-    local motors = {}
+-- A track from the wrong rig loads with a length and cheerfully reports that it
+-- is playing while every joint stays where it started, so the body only buzzes.
+-- The honest test is how far each joint has travelled away from the pose it was
+-- in BEFORE the emote, not how jittery the frame-to-frame deltas are: a buzz
+-- wobbles by a degree or two, a real emote throws an arm half a stud.
+S.emotePose = function(char)
+    local motors, base = {}, {}
     for _, d in ipairs(char:GetDescendants()) do
-        if d:IsA("Motor6D") then table.insert(motors, d) end
+        if d:IsA("Motor6D") then
+            table.insert(motors, d)
+            table.insert(base, d.Transform)
+        end
     end
-    if #motors == 0 then return 0, 0 end
-    local base = {}
-    for i, m in ipairs(motors) do
-        base[i] = { m.Transform.LookVector, m.Transform.UpVector }
-    end
+    return motors, base
+end
+
+S.emoteMoved = function(motors, base)
     local best, hits = 0, 0
-    for _ = 1, 4 do
-        task.wait(0.09)
+    for _ = 1, 7 do
+        task.wait(0.06)
         local moved = 0
         for i, m in ipairs(motors) do
-            local look = (m.Transform.LookVector - base[i][1]).Magnitude
-            local up = (m.Transform.UpVector - base[i][2]).Magnitude
-            local dev = math.max(look, up)
-            if dev > 0.04 then moved = moved + 1 end
-            if dev > best then best = dev end
+            if m.Parent and base[i] then
+                local t = m.Transform
+                local dev = (t.Position - base[i].Position).Magnitude * 2
+                    + (t.LookVector - base[i].LookVector).Magnitude
+                if dev > 0.16 then moved = moved + 1 end
+                if dev > best then best = dev end
+            end
         end
         if moved > hits then hits = moved end
     end
     return best, hits
+end
+
+S.emotePassed = function(best, hits)
+    return hits >= 2 or best > 0.35
 end
 
 -- a running emote is cancelled by walking, and never by standing still
@@ -2465,12 +2507,12 @@ S.watchEmote = function()
     end)
 end
 
--- The engine plays emotes for us. The number is added to the HumanoidDescription
--- under a private name and Humanoid:PlayEmote does the rest: that route picks
--- the variant that matches the rig (R6 body, R6 animation), replicates to every
--- other player, loops until it is interrupted, and cancels itself the moment the
--- player walks. Loading an Animation by hand onto whatever rig the player has is
--- what produced the vibrate.
+-- The engine plays emotes, and it is the only route that picks the variant that
+-- matches the body. The documented trap: AddEmote on a player's description is
+-- unreliable, it can switch the whole emote table off. SetEmotes replaces the
+-- table properly, so the body's own emotes are copied out first, ours is merged
+-- in, and the copy is put back afterwards. PlayEmoteAsync is the current call;
+-- PlayEmote is the deprecated one and only a fallback.
 S.playEmote = function(chip, id)
     local wasActive = (S.emoteActive == id)
     S.stopEmote()
@@ -2496,7 +2538,7 @@ S.playEmote = function(chip, id)
 
     S.emoteActive = id
     S.paintChip(id, true)
-    say("loading emote " .. tostring(id))
+    say("playing emote " .. tostring(id))
 
     local animator = hum:FindFirstChildOfClass("Animator")
     if not animator then
@@ -2504,8 +2546,6 @@ S.playEmote = function(chip, id)
         animator.Parent = hum
     end
 
-    -- Animate's idle sits at Core priority and fades the emote straight back
-    -- out, so it is switched off while the emote runs and restarted after.
     local animateScript = char:FindFirstChild("Animate")
     if animateScript and animateScript:IsA("BaseScript") then
         S.emoteAnimate = animateScript
@@ -2513,78 +2553,72 @@ S.playEmote = function(chip, id)
     end
 
     task.spawn(function()
-        local desc = hum.HumanoidDescription
         local num = tonumber(tostring(id):match("(%d+)"))
         local name = "dragon0nx_" .. tostring(id)
 
         -- 1. engine route
-        if desc and num then
-            local added = pcall(function() desc:AddEmote(name, num) end)
-            if added then
-                local before = {}
-                for _, t in ipairs(animator:GetPlayingAnimationTracks()) do before[t] = true end
-
-                local ok = pcall(function()
-                    local r = hum:PlayEmote(name)
-                    if r == false then error("refused") end
-                end)
-                if not ok then
-                    ok = pcall(function()
-                        local r = hum:PlayEmoteAsync(name)
-                        if r == false then error("refused") end
-                    end)
-                end
-                if not ok then
-                    ok = pcall(function() hum:EmoteAsync(name) end)
-                end
-
-                if ok then
-                    S.emoteDescName = name
-                    task.wait(0.2)
-                    if S.emoteActive ~= id then return end
-                    local best, hits = S.emoteMotion(char)
-                    if best > 0.12 or hits >= 2 then
-                        for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-                            if not before[t] then
-                                S.emoteTrack = t
-                                break
-                            end
-                        end
-                        S.watchEmote()
-                        say("emote playing")
-                        return
-                    end
-                    -- it claimed success and the body never moved
-                    pcall(function() hum:ChangeState(Enum.HumanoidStateType.None) end)
-                    S.emoteDescName = nil
-                    pcall(function() desc:RemoveEmote(name) end)
-                else
-                    pcall(function() desc:RemoveEmote(name) end)
-                end
+        local desc = num and S.emoteDesc(hum) or nil
+        if desc then
+            local okGet, emotes = pcall(function() return desc:GetEmotes() end)
+            local merged = {}
+            if okGet and type(emotes) == "table" then
+                S.emoteOldEmotes = emotes
+                S.emoteOldEquipped = nil
+                pcall(function() S.emoteOldEquipped = desc:GetEquippedEmotes() end)
+                for k, v in pairs(emotes) do merged[k] = v end
             end
+            merged[name] = { num }
+            pcall(function() desc:SetEmotes(merged) end)
+
+            local played = false
+            pcall(function()
+                if hum.PlayEmoteAsync and hum:PlayEmoteAsync(name) then played = true end
+            end)
+            if not played then
+                pcall(function()
+                    if hum:PlayEmote(name) then played = true end
+                end)
+            end
+            if not played then
+                pcall(function() hum:ApplyDescription(desc) end)
+                pcall(function()
+                    if hum.PlayEmoteAsync and hum:PlayEmoteAsync(name) then played = true end
+                end)
+            end
+
+            if played then
+                S.emoteDescName = name
+                local motors, base = S.emotePose(char)
+                local best, hits = S.emoteMoved(motors, base)
+                if S.emoteActive ~= id then return end
+                if S.emotePassed(best, hits) then
+                    S.watchEmote()
+                    say("emote playing")
+                    return
+                end
+                print("dragon0nx emote: engine said yes but the body stayed still", tostring(id), best, hits)
+            else
+                print("dragon0nx emote: engine refused", tostring(id))
+            end
+            S.restoreEmotes()
+            if S.emoteActive ~= id then return end
         end
 
-        -- 2. fall back to loading candidates and testing each one
+        -- 2. load it by hand and prove it moves before keeping it
         local tried = {}
-        local function giveUp(msg, detail)
+        local function giveUp(msg)
             say("emote " .. tostring(id) .. " " .. msg)
-            print("dragon0nx emote:", msg, tostring(id), detail or "")
+            print("dragon0nx emote:", msg, tostring(id))
             print("dragon0nx emote tried:", table.concat(tried, ", "))
             S.emoteActive = nil
-            S.paintChip(id, false)
-            if S.emoteAnimate then
-                local a2 = S.emoteAnimate
-                S.emoteAnimate = nil
-                pcall(function()
-                    a2.Disabled = true
-                    task.wait()
-                    a2.Disabled = false
-                end)
-            end
+            S.stopEmote()
         end
 
         for _, candidate in ipairs(S.emoteCandidates(id)) do
             if S.emoteActive ~= id then return end
+            for _, old in ipairs(animator:GetPlayingAnimationTracks()) do
+                pcall(function() old:Stop(0.1) end)
+            end
             local thisAnim = Instance.new("Animation")
             thisAnim.AnimationId = candidate
             thisAnim.Parent = animator
@@ -2592,33 +2626,32 @@ S.playEmote = function(chip, id)
             if okLoad and thisTrack and (thisTrack.Length or 0) > 0 then
                 pcall(function() thisTrack.Priority = Enum.AnimationPriority.Action4 end)
                 pcall(function() thisTrack.Looped = true end)
+                local motors, base = S.emotePose(char)
                 pcall(function() thisTrack:Play(0.1, 1, 1) end)
-
+                task.wait(0.08)
                 if S.emoteActive ~= id then
                     pcall(function() thisTrack:Stop(0.1) end)
                     pcall(function() thisAnim:Destroy() end)
                     return
                 end
-
-                local best, hits = S.emoteMotion(char)
-                if best > 0.12 or hits >= 2 then
+                local best, hits = S.emoteMoved(motors, base)
+                if S.emotePassed(best, hits) then
                     S.emoteTrack = thisTrack
                     S.emoteAnim = thisAnim
                     S.watchEmote()
                     say("emote playing")
                     return
                 end
-
-                table.insert(tried, candidate)
+                table.insert(tried, candidate .. " " .. tostring(math.floor(best * 100)) .. "/" .. tostring(hits))
                 pcall(function() thisTrack:Stop(0.1) end)
                 pcall(function() thisAnim:Destroy() end)
             else
-                table.insert(tried, candidate)
+                table.insert(tried, candidate .. " none")
                 pcall(function() thisAnim:Destroy() end)
             end
         end
 
-        giveUp("not found", "nothing moved the character")
+        giveUp("not found")
     end)
 end
 
