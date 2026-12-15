@@ -3354,74 +3354,129 @@ roundRow = card("Corners", "rounded", function()
     mark(roundRow, on and "rounded" or "square", on)
 end, nil, nil, nil, B.settingsBox)
 
-heading("background colour")
+heading("window background")
 
-B.swatchRow = Instance.new("Frame")
-B.swatchRow.Size = UDim2.new(1, 0, 0, 42)
-B.swatchRow.BackgroundTransparency = 1
-B.swatchRow.Parent = B.settingsBox
+B.bgGrid = Instance.new("Frame")
+B.bgGrid.Size = UDim2.new(1, 0, 0, 80)
+B.bgGrid.BackgroundTransparency = 1
+B.bgGrid.Parent = B.settingsBox
 
-B.currentSwatch = Instance.new("TextLabel")
-B.currentSwatch.Size = UDim2.new(0, 120, 1, 0)
-B.currentSwatch.BackgroundColor3 = CLR.bg
-B.currentSwatch.BorderSizePixel = 0
-B.currentSwatch.Font = Enum.Font.GothamBold
-B.currentSwatch.TextSize = 10
-B.currentSwatch.TextColor3 = CLR.txt
-B.currentSwatch.Text = "current"
-B.currentSwatch.Parent = B.swatchRow
-corner(B.currentSwatch, 8)
-stroke(B.currentSwatch, CLR.line, 1)
+bgLayout = Instance.new("UIGridLayout")
+bgLayout.CellSize = UDim2.fromOffset(34, 34)
+bgLayout.CellPadding = UDim2.fromOffset(6, 6)
+bgLayout.FillDirection = Enum.FillDirection.Horizontal
+bgLayout.FillDirectionMaxCells = 6
+bgLayout.SortOrder = Enum.SortOrder.LayoutOrder
+bgLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+bgLayout.Parent = B.bgGrid
 
-S.presets = {
-    { name = "void", r = 14, g = 12, b = 20 },
-    { name = "blood", r = 34, g = 8, b = 12 },
-    { name = "abyss", r = 8, g = 14, b = 28 },
-    { name = "forest", r = 10, g = 26, b = 18 },
-    { name = "coal", r = 18, g = 18, b = 20 },
-    { name = "royal", r = 26, g = 12, b = 38 },
-    { name = "bone", r = 210, g = 205, b = 190 },
-}
+B.bgNow = Instance.new("TextLabel")
+B.bgNow.Size = UDim2.new(1, 0, 0, 14)
+B.bgNow.BackgroundTransparency = 1
+B.bgNow.Font = Enum.Font.Gotham
+B.bgNow.TextSize = 9
+B.bgNow.TextXAlignment = Enum.TextXAlignment.Left
+B.bgNow.TextColor3 = CLR.muted
+B.bgNow.Text = "now #09090c"
+B.bgNow.Parent = B.settingsBox
 
-B.presetHolder = Instance.new("Frame")
-B.presetHolder.Size = UDim2.new(1, -130, 1, 0)
-B.presetHolder.Position = UDim2.fromOffset(130, 0)
-B.presetHolder.BackgroundTransparency = 1
-B.presetHolder.Parent = B.swatchRow
+heading("glow lines")
 
-B.presetList = list(B.presetHolder, 5, true)
+B.lineGrid = Instance.new("Frame")
+B.lineGrid.Size = UDim2.new(1, 0, 0, 80)
+B.lineGrid.BackgroundTransparency = 1
+B.lineGrid.Parent = B.settingsBox
+
+lineLayout = Instance.new("UIGridLayout")
+lineLayout.CellSize = UDim2.fromOffset(34, 34)
+lineLayout.CellPadding = UDim2.fromOffset(6, 6)
+lineLayout.FillDirection = Enum.FillDirection.Horizontal
+lineLayout.FillDirectionMaxCells = 6
+lineLayout.SortOrder = Enum.SortOrder.LayoutOrder
+lineLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+lineLayout.Parent = B.lineGrid
+
+B.lineNow = Instance.new("TextLabel")
+B.lineNow.Size = UDim2.new(1, 0, 0, 14)
+B.lineNow.BackgroundTransparency = 1
+B.lineNow.Font = Enum.Font.Gotham
+B.lineNow.TextSize = 9
+B.lineNow.TextXAlignment = Enum.TextXAlignment.Left
+B.lineNow.TextColor3 = CLR.muted
+B.lineNow.Text = "now #ff2e48"
+B.lineNow.Parent = B.settingsBox
+
+local function hexOf(col)
+    return string.format("#%02x%02x%02x", math.floor(col.R * 255), math.floor(col.G * 255), math.floor(col.B * 255))
+end
+
+local function fitGrid(host, layout, n)
+    local rows = math.max(1, math.ceil(n / layout.FillDirectionMaxCells))
+    host.Size = UDim2.new(1, 0, 0, rows * 40)
+end
 
 local function applyBackground(col)
     CLR.bg = col
     U.win.BackgroundColor3 = col
-    recolourHex(col)
+    B.shadow.BackgroundColor3 = col
     B.grad.BackgroundColor3 = col
-    B.currentSwatch.BackgroundColor3 = col
-    local r = math.floor(col.R * 255)
-    local g = math.floor(col.G * 255)
-    local b = math.floor(col.B * 255)
-    B.currentSwatch.Text = r .. ", " .. g .. ", " .. b
+    U.header.BackgroundColor3 = col
+    B.bgNow.Text = "now " .. hexOf(col)
 end
 
-for _, p in ipairs(S.presets) do
-    local sw = Instance.new("TextButton")
-    sw.Size = UDim2.fromOffset(34, 34)
-    sw.BackgroundColor3 = Color3.fromRGB(p.r, p.g, p.b)
-    sw.BorderSizePixel = 0
-    sw.AutoButtonColor = false
-    sw.Font = Enum.Font.Gotham
-    sw.TextSize = 8
-    sw.TextColor3 = Color3.new(1, 1, 1)
-    sw.Text = p.name
-    sw.Parent = B.presetHolder
-    corner(sw, 8)
-    stroke(sw, CLR.line, 1)
-    sw.MouseButton1Click:Connect(function()
-        applyBackground(Color3.fromRGB(p.r, p.g, p.b))
+local function applyLines(col)
+    S.linePicked = true
+    recolourHex(col)
+    B.lineNow.Text = "now " .. hexOf(col)
+end
+
+S.bgSwatches = {}
+S.lineSwatches = {}
+
+local function swatch(host, layout, arr, col, applyFn)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(34, 34)
+    b.BackgroundColor3 = col
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    b.Text = ""
+    b.LayoutOrder = #arr + 1
+    b.Parent = host
+    corner(b, 8)
+    local st = stroke(b, CLR.line, 1)
+    b.MouseButton1Click:Connect(function()
+        applyFn(col)
+        for _, o in ipairs(arr) do
+            if o.st.Parent then o.st.Color = CLR.line end
+        end
+        st.Color = CLR.txt
     end)
+    table.insert(arr, { b = b, st = st, col = col })
+    fitGrid(host, layout, #arr)
+    return b
 end
 
-heading("custom hex")
+S.bgCols = {
+    { 14, 12, 20 }, { 34, 8, 12 }, { 8, 14, 28 }, { 10, 26, 18 },
+    { 18, 18, 20 }, { 26, 12, 38 }, { 24, 26, 32 }, { 28, 20, 16 },
+    { 22, 26, 14 }, { 10, 18, 34 }, { 24, 14, 26 }, { 210, 205, 190 },
+}
+
+S.lineCols = {
+    { 255, 46, 72 }, { 255, 132, 44 }, { 255, 196, 64 }, { 128, 232, 96 },
+    { 60, 224, 168 }, { 64, 206, 255 }, { 76, 140, 255 }, { 168, 106, 255 },
+    { 255, 92, 206 }, { 240, 240, 245 },
+}
+
+for _, c in ipairs(S.bgCols) do
+    swatch(B.bgGrid, bgLayout, S.bgSwatches, Color3.fromRGB(c[1], c[2], c[3]), applyBackground)
+end
+
+for _, c in ipairs(S.lineCols) do
+    swatch(B.lineGrid, lineLayout, S.lineSwatches, Color3.fromRGB(c[1], c[2], c[3]), applyLines)
+end
+
+heading("add your own colour")
 
 B.hexRow = Instance.new("Frame")
 B.hexRow.Size = UDim2.new(1, 0, 0, 30)
@@ -3429,7 +3484,7 @@ B.hexRow.BackgroundTransparency = 1
 B.hexRow.Parent = B.settingsBox
 
 B.hexBox = Instance.new("TextBox")
-B.hexBox.Size = UDim2.new(1, -76, 1, 0)
+B.hexBox.Size = UDim2.new(1, -170, 1, 0)
 B.hexBox.BackgroundColor3 = CLR.card
 B.hexBox.BackgroundTransparency = 0.2
 B.hexBox.BorderSizePixel = 0
@@ -3437,7 +3492,7 @@ B.hexBox.Font = Enum.Font.Gotham
 B.hexBox.TextSize = 11
 B.hexBox.TextColor3 = CLR.txt
 B.hexBox.PlaceholderColor3 = CLR.muted
-B.hexBox.PlaceholderText = "#0e0c14"
+B.hexBox.PlaceholderText = "#ff2e48"
 B.hexBox.Text = ""
 B.hexBox.ClearTextOnFocus = false
 B.hexBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -3445,20 +3500,34 @@ B.hexBox.Parent = B.hexRow
 corner(B.hexBox, 8)
 pad(B.hexBox, 10, 0, 8, 0)
 
-B.hexApply = Instance.new("TextButton")
-B.hexApply.Size = UDim2.fromOffset(66, 30)
-B.hexApply.Position = UDim2.new(1, -66, 0, 0)
-B.hexApply.BackgroundColor3 = CLR.pink
-B.hexApply.BorderSizePixel = 0
-B.hexApply.AutoButtonColor = false
-B.hexApply.Font = Enum.Font.GothamBold
-B.hexApply.TextSize = 10
-B.hexApply.TextColor3 = Color3.fromRGB(24, 18, 30)
-B.hexApply.Text = "apply"
-B.hexApply.Parent = B.hexRow
-corner(B.hexApply, 8)
+B.hexBg = Instance.new("TextButton")
+B.hexBg.Size = UDim2.fromOffset(78, 30)
+B.hexBg.Position = UDim2.new(1, -166, 0, 0)
+B.hexBg.BackgroundColor3 = CLR.card
+B.hexBg.BorderSizePixel = 0
+B.hexBg.AutoButtonColor = false
+B.hexBg.Font = Enum.Font.GothamBold
+B.hexBg.TextSize = 9
+B.hexBg.TextColor3 = CLR.txt
+B.hexBg.Text = "to background"
+B.hexBg.Parent = B.hexRow
+corner(B.hexBg, 8)
+stroke(B.hexBg, CLR.line, 1)
 
-local function applyHex()
+B.hexLine = Instance.new("TextButton")
+B.hexLine.Size = UDim2.fromOffset(80, 30)
+B.hexLine.Position = UDim2.new(1, -84, 0, 0)
+B.hexLine.BackgroundColor3 = CLR.pink
+B.hexLine.BorderSizePixel = 0
+B.hexLine.AutoButtonColor = false
+B.hexLine.Font = Enum.Font.GothamBold
+B.hexLine.TextSize = 9
+B.hexLine.TextColor3 = Color3.fromRGB(24, 18, 30)
+B.hexLine.Text = "to lines"
+B.hexLine.Parent = B.hexRow
+corner(B.hexLine, 8)
+
+local function applyHex(toLines)
     local raw = string.gsub(B.hexBox.Text, "#", "")
     if #raw ~= 6 then
         B.hexBox.Text = ""
@@ -3473,11 +3542,24 @@ local function applyHex()
         B.hexBox.PlaceholderText = "not a valid colour"
         return
     end
-    applyBackground(Color3.fromRGB(r, g, b))
+    local col = Color3.fromRGB(r, g, b)
+    local sw
+    if toLines then
+        sw = swatch(B.lineGrid, lineLayout, S.lineSwatches, col, applyLines)
+        applyLines(col)
+    else
+        sw = swatch(B.bgGrid, bgLayout, S.bgSwatches, col, applyBackground)
+        applyBackground(col)
+    end
+    for _, o in ipairs(toLines and S.lineSwatches or S.bgSwatches) do
+        if o.st.Parent then o.st.Color = CLR.line end
+    end
+    B.hexBox.Text = ""
 end
 
-B.hexApply.MouseButton1Click:Connect(applyHex)
-B.hexBox.FocusLost:Connect(applyHex)
+B.hexLine.MouseButton1Click:Connect(function() applyHex(true) end)
+B.hexBg.MouseButton1Click:Connect(function() applyHex(false) end)
+B.hexBox.FocusLost:Connect(function() applyHex(false) end)
 
 U.hexHint = Instance.new("TextLabel")
 U.hexHint.Size = UDim2.new(1, 0, 0, 24)
@@ -3487,7 +3569,7 @@ U.hexHint.TextSize = 9
 U.hexHint.TextXAlignment = Enum.TextXAlignment.Left
 U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
-U.hexHint.Text = "colour resets when you re-run the script."
+U.hexHint.Text = "type a hex, then pick which group it joins. it stays as a swatch for this session."
 U.hexHint.Parent = B.settingsBox
 
 applyTheme = function(idx)
@@ -3513,7 +3595,7 @@ applyTheme = function(idx)
     for _, st in ipairs(S.themedLines) do
         if st.Parent then st.Color = CLR.line end
     end
-    recolourHex(CLR.pink)
+    if not S.linePicked then recolourHex(CLR.pink) end
 
     U.win.BackgroundColor3 = CLR.bg
     B.shadow.BackgroundColor3 = CLR.bg
@@ -3523,6 +3605,8 @@ applyTheme = function(idx)
 
     B.logo.BackgroundColor3 = CLR.pink
     B.logoText.TextColor3 = CLR.pink
+    B.hexLine.BackgroundColor3 = CLR.pink
+    B.hexBg.BackgroundColor3 = CLR.card
     B.winStroke.Color = CLR.line
     B.keyPill.BackgroundColor3 = CLR.card
     B.dot.BackgroundColor3 = CLR.green
