@@ -1559,189 +1559,114 @@ LP.CharacterAdded:Connect(function(c)
     task.wait(0.4)
     applyAll()
     if B.invisActive then setInvisible(true) end
-    if B.flingOn then buildPlate() end
+    if B.flyOn then buildPad() end
     if S.flying then
         stopFly()
         startFly()
     end
 end)
 
--- fling -------------------------------------------------------------
--- The technique every published fling actually uses writes NOTHING to the
--- victim. Their client owns their body, so any velocity or position write we
--- make to it is thrown away on their next simulation step -- that is why
--- every version so far either did nothing or parked them in the sky.
+-- fly --------------------------------------------------------------
+-- NOT the flying card in Movement. This one is a firefly: whoever you touch
+-- gets picked up, spun end over end and left hanging there, bobbing and
+-- tumbling, until you turn it off again.
 --
--- What the server *does* accept is us. Our client owns our own physics, so we
--- pin ourselves with a huge BodyVelocity, then teleport ourselves through the
--- victim at absurd velocity over and over. The collision solver bursts them
--- away and it sticks, because it is real contact rather than a write.
-B.flingCd = {}
-B.flinging = false
-B.flingPlate = nil
+-- The spin can only be written, not pushed. A part owned by somebody else is
+-- simulated on their own client, so a BodyAngularVelocity dropped inside it
+-- gets overwritten on their next step. Writing the CFrame here every frame,
+-- after their simulation has run, is the only version that holds.
+B.flyOn = false
+B.flyPad = nil
+B.spins = {}
+B.flyTick = 0
 
-local FLING_SIZE = Vector3.new(4.6, 4.8, 2.4)
-local FLING_HOLD = 0.45
-local FLING_CD = 1.6
-local FLING_RADIUS = 6.5
-local FLING_FORCE = 100
+local FLY_PAD = Vector3.new(4.6, 4.8, 2.4)
+local FLY_MAX = 12
+local FLY_REACH = 6.5
 
-local function killPlate()
-    if B.flingPlate then
-        pcall(function() B.flingPlate:Destroy() end)
+local function endSpin(model)
+    local st = model and B.spins[model]
+    if not st then return false end
+    B.spins[model] = nil
+    if st.hum then pcall(function() st.hum.AutoRotate = true end) end
+    if st.root and st.root.Parent then
+        pcall(function() st.root.CFrame = CFrame.new(st.root.Position) end)
     end
-    B.flingPlate = nil
-    _G.dragon0nxFlingPlate = nil
-end
-
-local function skidFling(victim)
-    if B.flinging then return false end
-    if not victim or victim == LP.Character then return false end
-    local c = LP.Character
-    local hum = c and c:FindFirstChildOfClass("Humanoid")
-    local root = hum and hum.RootPart
-    if not (c and hum and root and root.Parent) then return false end
-    local vHum = victim:FindFirstChildOfClass("Humanoid")
-    if not vHum or vHum.Sit then return false end
-    local tPart = vHum.RootPart
-        or victim:FindFirstChild("HumanoidRootPart")
-        or victim:FindFirstChild("Head")
-        or victim:FindFirstChildWhichIsA("BasePart")
-    if not tPart then return false end
-
-    B.flinging = true
-    local oldCF = root.CFrame
-    local oldDestroy = workspace.FallenPartsDestroyHeight
-    local oldSubject = Camera.CameraSubject
-    local scale = math.clamp(FLING_FORCE / 100, 0.5, 2)
-    local linear = 9e7 * scale
-    local angular = 9e8 * scale
-
-    -- without this the engine deletes them mid-flight and they respawn instead
-    pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
-    -- so I get to watch them go
-    pcall(function() Camera.CameraSubject = vHum end)
-
-    -- the pin: otherwise my own burst carries me off and I never come back
-    local pin
-    pcall(function()
-        pin = Instance.new("BodyVelocity")
-        pin.Name = "dnxFlingPin"
-        pin.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-        pin.Velocity = Vector3.zero
-        pin.Parent = root
-    end)
-
-    -- the teleports would otherwise seat me
-    local wasSeated
-    pcall(function()
-        wasSeated = hum:GetStateEnabled(Enum.HumanoidStateType.Seated)
-        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
-    end)
-
-    -- throw them away from me, not just up; if we are stacked, use my view
-    local away = tPart.Position - root.Position
-    away = Vector3.new(away.X, 0, away.Z)
-    if away.Magnitude < 0.5 then
-        away = Camera.CFrame.LookVector
-        away = Vector3.new(away.X, 0, away.Z)
-    end
-    if away.Magnitude < 0.01 then away = Vector3.new(0, 0, -1) end
-    away = away.Unit
-
-    local function place(offset, angle)
-        local cf = CFrame.new(tPart.Position) * offset * CFrame.Angles(math.rad(angle), 0, 0)
-        pcall(function()
-            root.CFrame = cf
-            c:PivotTo(cf)
-            root.AssemblyLinearVelocity = Vector3.new(linear, linear * 10, linear)
-            root.AssemblyAngularVelocity = Vector3.new(angular, angular, angular)
-        end)
-        -- also write to them: their client owns their body, and a repeated
-        -- write is the only version of it that survives their own physics step
-        pcall(function()
-            tPart.AssemblyLinearVelocity = away * 620 + Vector3.new(0, 340, 0)
-            tPart.AssemblyAngularVelocity = Vector3.new(
-                math.random(-900, 900), math.random(-900, 900), math.random(-900, 900)
-            )
-        end)
-    end
-
-    task.spawn(function()
-        local angle = 0
-        local finish = os.clock() + FLING_HOLD
-        while os.clock() < finish and hum.Health > 0 do
-            if not (root.Parent and tPart.Parent) then break end
-            angle = angle + 100
-            place(CFrame.new(0, 1.5, 0), angle)
-            task.wait()
-            place(CFrame.new(0, -1.5, 0), 0)
-            task.wait()
-        end
-
-        if pin then pcall(function() pin:Destroy() end) end
-        if wasSeated ~= nil then
-            pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Seated, wasSeated) end)
-        end
-
-        -- hand them back to gravity with a sane speed, or they sit in the sky
-        pcall(function()
-            vHum.PlatformStand = false
-            vHum.AutoRotate = true
-            vHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
-            vHum:ChangeState(Enum.HumanoidStateType.Freefall)
-            tPart.AssemblyLinearVelocity = away * 460 + Vector3.new(0, 190, 0)
-            tPart.AssemblyAngularVelocity = Vector3.new(120, 60, 0)
-        end)
-
-        -- put myself back where I stood and kill the leftover physics so my own
-        -- burst does not carry me away with them
-        local t = os.clock()
-        repeat
-            if not root.Parent then break end
-            local snap = oldCF * CFrame.new(0, 0.5, 0)
-            pcall(function()
-                root.CFrame = snap
-                c:PivotTo(snap)
-                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-                for _, p in ipairs(c:GetChildren()) do
-                    if p:IsA("BasePart") then
-                        p.AssemblyLinearVelocity = Vector3.zero
-                        p.AssemblyAngularVelocity = Vector3.zero
-                    end
-                end
-            end)
-            task.wait()
-        until (root.Position - oldCF.Position).Magnitude < 25 or os.clock() - t > 1.5
-
-        pcall(function() workspace.FallenPartsDestroyHeight = oldDestroy end)
-        pcall(function() Camera.CameraSubject = oldSubject or hum end)
-        B.flinging = false
-    end)
-
-    print("dragon0nx fling -> " .. victim.Name)
-    say("flung " .. victim.Name, true)
     return true
 end
 
-local function flingTarget(char, forced)
-    if not forced and not B.flingOn then return end
-    if not char or char == LP.Character then return end
-    if B.flinging then return end
-    local now = os.clock()
-    if B.flingCd[char] and now - B.flingCd[char] < FLING_CD then return end
-    if skidFling(char) then B.flingCd[char] = now end
+local function startSpin(model, quiet)
+    if not model or model == LP.Character then return false end
+    if B.spins[model] then return false end
+    if not Players:GetPlayerFromCharacter(model) then return false end
+    local root = model:FindFirstChild("HumanoidRootPart")
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then return false end
+    local count = 0
+    for _ in pairs(B.spins) do count = count + 1 end
+    if count >= FLY_MAX then
+        for m in pairs(B.spins) do
+            endSpin(m)
+            break
+        end
+    end
+    B.spins[model] = {
+        root = root,
+        hum = hum,
+        y = root.Position.Y,
+        angle = 0,
+        clock = 0,
+        seed = math.random() * 6.28,
+        rate = 5.5 + math.random() * 3,
+    }
+    -- the humanoid turns them towards wherever they walk; that fights the spin
+    pcall(function() hum.AutoRotate = false end)
+    if not quiet then
+        local plr = Players:GetPlayerFromCharacter(model)
+        say("fly - " .. tostring(plr and plr.Name or "someone"), true)
+    end
+    return true
 end
 
--- the plate is the trigger: it is solid, so they bump it and Touched fires
-local function buildPlate()
-    killPlate()
+-- one pass of every spin in flight
+local function spinRunner(dt)
+    for model, st in pairs(B.spins) do
+        local root, hum = st.root, st.hum
+        if not root or not root.Parent or not hum or hum.Health <= 0 or not model.Parent then
+            endSpin(model)
+        else
+            st.clock = st.clock + dt
+            st.angle = st.angle + dt * st.rate
+            -- bob and wobble out of phase so they look alive, not on a spit
+            local bob = math.sin(st.clock * 6.5 + st.seed) * 1.3
+            local tiltX = math.sin(st.clock * 4.7 + st.seed) * 0.45
+            local tiltZ = math.cos(st.clock * 3.9 + st.seed * 1.7) * 0.45
+            local p = root.Position
+            pcall(function()
+                -- height is held where they were picked up: sideways is theirs
+                root.CFrame = CFrame.new(Vector3.new(p.X, st.y + bob, p.Z))
+                    * CFrame.Angles(0, st.angle, 0)
+                    * CFrame.Angles(tiltX, 0, tiltZ)
+            end)
+        end
+    end
+end
+
+-- the pad is the trigger: solid and welded to us, so they bump it
+local function killPad()
+    if B.flyPad then pcall(function() B.flyPad:Destroy() end) end
+    B.flyPad = nil
+    _G.dragon0nxFlyPad = nil
+end
+
+local function buildPad()
+    killPad()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
     local p = Instance.new("Part")
-    p.Name = "dragon0nxFlingPlate"
-    p.Size = FLING_SIZE
+    p.Name = "dragon0nxFlyPad"
+    p.Size = FLY_PAD
     p.CFrame = root.CFrame
     p.Transparency = 1
     p.CanCollide = true
@@ -1754,64 +1679,55 @@ local function buildPlate()
     w.Part0 = p
     w.Part1 = root
     w.Parent = p
-    B.flingPlate = p
-    _G.dragon0nxFlingPlate = p
+    B.flyPad = p
+    _G.dragon0nxFlyPad = p
 
     p.Touched:Connect(function(hit)
-        if not B.flingOn or not B.flingPlate then return end
+        if not B.flyOn then return end
         local model = hit:FindFirstAncestorOfClass("Model")
         if not model or model == LP.Character then return end
-        if not Players:GetPlayerFromCharacter(model) then return end
-        flingTarget(model, false)
+        startSpin(model)
     end)
 end
 
-local function nearestChar(maxDist)
-    local myc = LP.Character
-    local root = myc and myc:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local best, bestD = nil, maxDist or FLING_RADIUS
+-- CanTouch can miss a fast pass, so work the pad area on a slow timer too
+local function flyScan(dt)
+    B.flyTick = B.flyTick + dt
+    if B.flyTick < 0.2 then return end
+    B.flyTick = 0
+    local c = LP.Character
+    if not c then return end
+    local myRoot = c:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return end
     for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character and plr.Character ~= myc then
+        if plr ~= LP and plr.Character then
             local orp = plr.Character:FindFirstChild("HumanoidRootPart")
-            if orp then
-                local d = orp.Position - root.Position
-                local flatD = Vector3.new(d.X, 0, d.Z).Magnitude
-                if math.abs(d.Y) < 16 and flatD < bestD then
-                    best, bestD = plr.Character, flatD
-                end
+            if orp and (orp.Position - myRoot.Position).Magnitude < FLY_REACH then
+                startSpin(plr.Character, true)
             end
         end
     end
-    return best
 end
 
--- backup trigger for when the plate cannot reach them: a short distance scan
-local function hookFling()
-    if _G.dragon0nxFlingScan then
-        pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
-    end
-    _G.dragon0nxFlingScan = RunService.Heartbeat:Connect(function()
-        if not B.flingOn or B.flinging then return end
-        local hit = nearestChar(FLING_RADIUS)
-        if hit then flingTarget(hit, false) end
-    end)
-end
-
-local function setFling(on)
-    B.flingOn = on
-    B.flingCd = {}
+local function setFly(on)
+    B.flyOn = on
+    B.flyTick = 0
     if on then
-        buildPlate()
-        hookFling()
+        buildPad()
     else
-        killPlate()
-        if _G.dragon0nxFlingScan then
-            pcall(function() _G.dragon0nxFlingScan:Disconnect() end)
-        end
-        _G.dragon0nxFlingScan = nil
+        killPad()
+        for m in pairs(B.spins) do endSpin(m) end
+        B.spins = {}
     end
 end
+
+if _G.dragon0nxFlyLoop then
+    pcall(function() _G.dragon0nxFlyLoop:Disconnect() end)
+end
+_G.dragon0nxFlyLoop = RunService.Heartbeat:Connect(function(dt)
+    if B.flyOn then flyScan(dt) end
+    spinRunner(dt)
+end)
 
 -- teleport ----------------------------------------------------------
 local function teleportTo(target)
@@ -2103,7 +2019,7 @@ end
 
 local nocRow, ctRow, airRow, dashRow
 local flySpeedRow, speedRow
-local invisRow, ragRow, flingRow, flingNowRow, brightRow, espRow, styleRow, roundRow
+local invisRow, ragRow, flyRow, brightRow, espRow, styleRow, roundRow
 
 homeSection("favorites")
 
@@ -2369,22 +2285,13 @@ invisRow = card("Invisible", "OFF", function()
     say(on and "invisible - your copy stays above the ground" or "invisible off", on)
 end)
 
-flingRow = card("Fling Touch", "OFF", function()
-    local on = flingRow:GetAttribute("on")
+flyRow = card("Fly", "spins whoever you touch", function()
+    local on = flyRow:GetAttribute("on")
     on = not on
-    flingRow:SetAttribute("on", on)
-    setFling(on)
-    mark(flingRow, on and "ON" or "OFF", on)
-    say(on and "solid - anyone who touches you gets flung" or "fling off", on)
-end)
-
-flingNowRow = card("Fling Nearest", "fire", function()
-    local hit = nearestChar(45)
-    if hit then
-        flingTarget(hit, true)
-    else
-        say("nobody within 45 studs", false)
-    end
+    flyRow:SetAttribute("on", on)
+    setFly(on)
+    mark(flyRow, on and "ON" or "OFF", on)
+    say(on and "fly on - touch someone and they spin" or "fly off", on)
 end)
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
@@ -3405,7 +3312,7 @@ B.profTp = profButton("teleport", 15, 96, function()
     if root then teleportTo(root.CFrame) else say("no character") end
 end)
 
-B.profSpy = profButton("spy", 121, 72, function()
+B.profSpy = profButton("spy", 121, 64, function()
     if not profTarget then return end
     if B.spyTarget == profTarget then
         stopSpy()
@@ -3416,7 +3323,21 @@ B.profSpy = profButton("spy", 121, 72, function()
     end
 end)
 
-profButton("close", 203, 72, function()
+B.profFly = profButton("fly", 191, 56, function()
+    if not profTarget then return end
+    local c = profTarget.Character
+    if B.spins[c] then
+        endSpin(c)
+        B.profFly.Text = "fly"
+        say("released " .. profTarget.Name)
+    elseif startSpin(c) then
+        B.profFly.Text = "stop fly"
+    else
+        say("they have no character")
+    end
+end)
+
+profButton("close", 253, 62, function()
     profPanel.Visible = false
 end)
 
@@ -3469,6 +3390,7 @@ local function openProfile(p)
     profCounts.Text = ""
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
+    B.profFly.Text = B.spins[p.Character] and "stop fly" or "fly"
 
     task.spawn(function()
         local ok, info = pcall(function()
