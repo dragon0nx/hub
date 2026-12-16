@@ -3473,6 +3473,7 @@ table.insert(S.themedLines, stroke(U.pRefresh, CLR.line, 1))
 U.pRefresh.MouseButton1Click:Connect(function() B.reloadFriends() end)
 
 local profPanel, profName, profAvatar, profStats, profCounts
+local profFriendsScroll, profFriendsHint, profFriendMode, fillProfFriends
 local profTarget
 
 B.profGui = Instance.new("ScreenGui")
@@ -3484,7 +3485,7 @@ B.profGui.Parent = game.CoreGui
 
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
-profPanel.Size = UDim2.fromOffset(346, 286)
+profPanel.Size = UDim2.fromOffset(356, 470)
 profPanel.Position = UDim2.fromOffset(16, 64)
 profPanel.BackgroundColor3 = CLR.card
 profPanel.BackgroundTransparency = 0.02
@@ -3504,7 +3505,7 @@ B.profHex.ClipsDescendants = true
 B.profHex.ZIndex = 40
 B.profHex.Parent = profPanel
 corner(B.profHex, 9)
-buildHexes(B.profHex, 356, 296, 24, 40)
+buildHexes(B.profHex, 366, 480, 24, 40)
 
 B.profBar = Instance.new("Frame")
 B.profBar.Name = "Bar"
@@ -3575,6 +3576,57 @@ profCounts.TextColor3 = CLR.muted
 profCounts.Text = ""
 profCounts.ZIndex = 42
 profCounts.Parent = profPanel
+
+profFriendMode = "friends"
+B.profSw = {}
+profFriendTabs = Instance.new("Frame")
+profFriendTabs.Size = UDim2.fromOffset(160, 20)
+profFriendTabs.Position = UDim2.fromOffset(15, 130)
+profFriendTabs.BackgroundTransparency = 1
+profFriendTabs.ZIndex = 42
+profFriendTabs.Parent = profPanel
+list(profFriendTabs, 6, true)
+
+for _, def in ipairs({ { "friends", "friends" }, { "following", "following" } }) do
+    local b = tabBtn(profFriendTabs, def[2])
+    b.ZIndex = 43
+    B.profSw[def[1]] = b
+    b.MouseButton1Click:Connect(function()
+        profFriendMode = def[1]
+        paintTabs(B.profSw, profFriendMode)
+        if fillProfFriends then fillProfFriends(profTarget, profFriendMode) end
+    end)
+end
+paintTabs(B.profSw, profFriendMode)
+
+profFriendsHint = Instance.new("TextLabel")
+profFriendsHint.Size = UDim2.new(1, -30, 0, 16)
+profFriendsHint.Position = UDim2.fromOffset(15, 150)
+profFriendsHint.BackgroundTransparency = 1
+profFriendsHint.Font = Enum.Font.Gotham
+profFriendsHint.TextSize = 10
+profFriendsHint.TextXAlignment = Enum.TextXAlignment.Left
+profFriendsHint.TextColor3 = CLR.muted
+profFriendsHint.Text = "loading..."
+profFriendsHint.Visible = false
+profFriendsHint.ZIndex = 42
+profFriendsHint.Parent = profPanel
+
+profFriendsScroll = Instance.new("ScrollingFrame")
+profFriendsScroll.Name = "ProfList"
+profFriendsScroll.Size = UDim2.new(1, -30, 1, -270)
+profFriendsScroll.Position = UDim2.fromOffset(15, 172)
+profFriendsScroll.BackgroundTransparency = 1
+profFriendsScroll.BorderSizePixel = 0
+profFriendsScroll.ScrollBarThickness = 3
+profFriendsScroll.ScrollBarImageColor3 = CLR.line
+profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+profFriendsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+profFriendsScroll.ClipsDescendants = true
+profFriendsScroll.ZIndex = 42
+profFriendsScroll.Parent = profPanel
+pad(profFriendsScroll, 0, 0, 6, 0)
+list(profFriendsScroll, 6)
 
 local function profButton(text, x, wide, click, row)
     local b = Instance.new("TextButton")
@@ -3674,7 +3726,7 @@ UIS.InputChanged:Connect(function(input)
         local pos = profPanel.Position
         local vp = Camera.ViewportSize
         local nx = math.clamp(pos.X.Offset + d.X, -150, vp.X - 150)
-        local ny = math.clamp(pos.Y.Offset + d.Y, -10, vp.Y - 40)
+        local ny = math.clamp(pos.Y.Offset + d.Y, -10, vp.Y - 60)
         profPanel.Position = UDim2.fromOffset(nx, ny)
         S.profPos = Vector2.new(nx, ny)
         profFrom = now
@@ -3698,6 +3750,9 @@ local function openProfile(p)
     profName.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
     profStats.Text = "loading..."
     profCounts.Text = ""
+    profFriendsHint.Visible = false
+    paintTabs(B.profSw, profFriendMode)
+    if fillProfFriends then fillProfFriends(p, profFriendMode) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
     B.profFly.Text = B.spins[p.Character] and "stop fly" or "fly"
@@ -3728,6 +3783,97 @@ local function openProfile(p)
         profCounts.Text = cnt("friends/count") .. " friends    "
             .. cnt("followers/count") .. " followers    "
             .. cnt("followings/count") .. " following"
+    end)
+end
+
+local function profFriendRow(id, name, disp)
+    local row = Instance.new("Frame")
+    row.Name = "FRow"
+    row.Size = UDim2.new(1, -6, 0, 38)
+    row.BackgroundColor3 = CLR.card
+    row.BackgroundTransparency = 0.15
+    row.BorderSizePixel = 0
+    row.Parent = profFriendsScroll
+    corner(row, 8)
+    stroke(row, CLR.line, 1)
+
+    local img = Instance.new("ImageLabel")
+    img.Name = "Shot"
+    img.Size = UDim2.fromOffset(30, 30)
+    img.Position = UDim2.fromOffset(4, 4)
+    img.BackgroundColor3 = CLR.panel
+    img.BorderSizePixel = 0
+    img.Image = "rbxthumb://type=Avatar&id=" .. id .. "&w=150&h=150"
+    img.ZIndex = 42
+    img.Parent = row
+    corner(img, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -92, 1, 0)
+    lbl.Position = UDim2.fromOffset(42, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 11
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.TextColor3 = CLR.txt
+    lbl.Text = (disp or name) .. "  (@" .. name .. ")"
+    lbl.ZIndex = 42
+    lbl.Parent = row
+
+    local view = Instance.new("TextButton")
+    view.Size = UDim2.fromOffset(46, 22)
+    view.Position = UDim2.new(1, -52, 0, 8)
+    view.BackgroundColor3 = CLR.panel
+    view.BorderSizePixel = 0
+    view.AutoButtonColor = false
+    view.Font = Enum.Font.GothamBold
+    view.TextSize = 10
+    view.TextColor3 = CLR.txt
+    view.Text = "view"
+    view.ZIndex = 43
+    view.Parent = row
+    corner(view, 6)
+    view.MouseButton1Click:Connect(function()
+        openProfile({ UserId = id, Name = name, DisplayName = disp or name })
+    end)
+end
+
+fillProfFriends = function(p, mode)
+    if not p or not p.UserId then return end
+    local mine = p
+    local path = (mode == "following") and "followings" or "friends"
+
+    for _, c in ipairs(profFriendsScroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    profFriendsHint.Text = "loading..."
+    profFriendsHint.Visible = true
+
+    task.spawn(function()
+        local ok, body = pcall(function()
+            return B.HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/"
+                .. mine.UserId .. "/" .. path .. "?limit=100&sortOrder=Asc"))
+        end)
+        if profTarget ~= mine or profFriendMode ~= mode then return end
+        for _, c in ipairs(profFriendsScroll:GetChildren()) do
+            if c:IsA("Frame") then c:Destroy() end
+        end
+        local data = (ok and type(body) == "table") and body.data or nil
+        if type(data) ~= "table" or #data == 0 then
+            profFriendsHint.Text = ok and ("no one on their " .. path .. " list")
+                or ("could not read their " .. path)
+            profFriendsHint.Visible = true
+            profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+            return
+        end
+        profFriendsHint.Visible = false
+        for _, f in ipairs(data) do
+            if profTarget ~= mine or profFriendMode ~= mode then return end
+            if f.id and f.name then profFriendRow(f.id, f.name, f.displayName) end
+        end
+        profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, (#data) * 44)
     end)
 end
 
