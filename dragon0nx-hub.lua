@@ -2871,6 +2871,51 @@ airRow = card("Air Walk", "OFF", function()
     say(on and "air walk on - floor under your feet" or "air walk off", on)
 end)
 
+-- infinite jump ------------------------------------------------------
+B.infJump = false
+local infJumpConn
+
+local function infJumpNow()
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then return end
+    local sp = 50
+    if hum.UseJumpPower then
+        sp = hum.JumpPower or 50
+    else
+        sp = math.sqrt(2 * workspace.Gravity * math.max(hum.JumpHeight or 7.2, 1))
+    end
+    sp = math.clamp(sp, 20, 250)
+    local v = root.AssemblyLinearVelocity
+    if v.Y < sp then
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.new(v.X, sp, v.Z)
+        end)
+    end
+    pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+end
+
+local function setInfJump(on)
+    B.infJump = on
+    if infJumpConn then infJumpConn:Disconnect() infJumpConn = nil end
+    if not on then return end
+    infJumpConn = UIS.JumpRequest:Connect(function()
+        if not B.infJump then return end
+        if UIS:GetFocusedTextBox() then return end
+        infJumpNow()
+    end)
+end
+
+infRow = card("Infinite Jump", "OFF", function()
+    local on = infRow:GetAttribute("on")
+    on = not on
+    infRow:SetAttribute("on", on)
+    setInfJump(on)
+    mark(infRow, on and "ON" or "OFF", on)
+    say(on and "infinite jump on - tap space in the air" or "infinite jump off", on)
+end)
+
 B.dashing = false
 function doDash()
     local ch = LP.Character
