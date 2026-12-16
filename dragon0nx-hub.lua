@@ -1989,7 +1989,7 @@ B.cardMv = {}
 B.profMv = {}
 -- B.profWho is set by openProfile; profTarget is declared long after this
 -- block, so the paint has to read a field instead of the local.
-local mvKindList = { "orbit", "sit", "scare" }
+local mvKindList = { "orbit", "sit", "scare", "pack" }
 
 local function mvPaint()
     for kind, btn in pairs(B.profMv) do
@@ -2035,6 +2035,9 @@ local function mvDrop(p, quiet)
     if st.tracks then
         for _, t in ipairs(st.tracks) do pcall(function() t:Stop(0.15) end) end
     end
+    if st.crouch then
+        for _, e in ipairs(st.crouch) do pcall(function() e[1].C0 = e[2] end) end
+    end
     if B.mvConn and not next(B.mv) then
         pcall(function() B.mvConn:Disconnect() end)
         B.mvConn = nil
@@ -2076,6 +2079,30 @@ local function sitTracks(model)
     return out
 end
 
+-- Crouch made from the R15 leg joints: thighs up, knees folded, a little lean
+-- forward. Every joint's old C0 is kept so letting go puts the rig exactly
+-- back. R6 has no knees, so nothing is found and the caller falls back to the
+-- sit animation instead.
+local function packCrouch(model)
+    local out = {}
+    local function bend(name, rx)
+        local j = model and model:FindFirstChild(name, true)
+        if j and j:IsA("Motor6D") then
+            local c0 = j.C0
+            j.C0 = c0 * CFrame.Angles(rx, 0, 0)
+            table.insert(out, { j, c0 })
+        end
+    end
+    bend("LeftHip", 0.95)
+    bend("RightHip", 0.95)
+    bend("LeftKnee", -1.75)
+    bend("RightKnee", -1.75)
+    bend("LeftAnkle", 0.45)
+    bend("RightAnkle", 0.45)
+    bend("Waist", -0.2)
+    return out
+end
+
 local function mvStep()
     local mc = LP.Character
     local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
@@ -2111,6 +2138,19 @@ local function mvStep()
                     st.pos = slot
                 end
                 cf = CFrame.new(st.pos) * rot
+            elseif st.kind == "pack" then
+                -- back glued to their back, facing away from them, tucked up
+                -- like a backpack. Follows their height and their turn, eased
+                -- so their network updates do not shake me about.
+                local flat = Vector3.new(look.X, 0, look.Z)
+                if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, 1) end
+                local slot = base - flat.Unit * st.off + Vector3.new(0, st.high, 0)
+                if st.pos then
+                    st.pos = st.pos:Lerp(slot, math.min(1, gap * 18))
+                else
+                    st.pos = slot
+                end
+                cf = CFrame.new(st.pos) * rot * CFrame.Angles(0, math.pi, 0)
             else
                 -- scare: I start fully under the ground, shoot straight up to
                 -- standing in front of them, and stay there until clicked again
@@ -2163,6 +2203,14 @@ local function mvStart(p, kind, quiet)
     elseif kind == "sit" then
         st.high = 3.55
         st.tracks = sitTracks(mc)
+    elseif kind == "pack" then
+        st.off = 1.15
+        st.high = 0.35
+        st.crouch = packCrouch(mc)
+        if not st.crouch or #st.crouch == 0 then
+            st.crouch = nil
+            st.tracks = sitTracks(mc)
+        end
     else
         -- jump scare: remember where I stood so letting go puts me right back
         st.home = mroot.CFrame
@@ -2801,7 +2849,7 @@ shadowRow = card("Shadow", "locks you at their right side", function()
     startShadow(best)
 end)
 
-local orbitRow, sitRow, scareRow
+local orbitRow, sitRow, scareRow, packRow
 
 orbitRow = card("Orbit", "orbits you around them", function() mvCardClick("orbit", orbitRow) end)
 B.cardMv.orbit = orbitRow
@@ -2811,6 +2859,9 @@ B.cardMv.sit = sitRow
 
 scareRow = card("Jump Scare", "rises up in their face", function() mvCardClick("scare", scareRow) end)
 B.cardMv.scare = scareRow
+
+packRow = card("Backpack", "clings to their back, facing away", function() mvCardClick("pack", packRow) end)
+B.cardMv.pack = packRow
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
     local on = ragRow:GetAttribute("on")
@@ -3992,6 +4043,11 @@ end, -47)
 B.profMv.scare = profButton("scare", 208, 56, function()
     if not profTarget then return end
     if B.mv[profTarget] and B.mv[profTarget].kind == "scare" then mvDrop(profTarget) else mvStart(profTarget, "scare") end
+end, -47)
+
+B.profMv.pack = profButton("pack", 269, 56, function()
+    if not profTarget then return end
+    if B.mv[profTarget] and B.mv[profTarget].kind == "pack" then mvDrop(profTarget) else mvStart(profTarget, "pack") end
 end, -47)
 
 profButton("close", 157, 56, function()
