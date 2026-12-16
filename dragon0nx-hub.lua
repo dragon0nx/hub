@@ -1219,6 +1219,7 @@ B.invisHoldY = nil
 B.physConn = nil
 B.jumpConn = nil
 B.spyTarget = nil
+B.spyCam = nil
 B.lift = 0
 B.liftVel = 0
 local ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
@@ -1414,9 +1415,13 @@ local function invisStep(dt)
     -- while spying, the floor scanner watches THEIR feet, not mine, so the
     -- pinned depth is the same one invisibility uses and it travels with them
     local watch = root.Position
+    local spyRot = nil
     if B.spyTarget then
         local tr = B.spyTarget.Character and B.spyTarget.Character:FindFirstChild("HumanoidRootPart")
-        if tr then watch = tr.Position end
+        if tr then
+            watch = tr.Position
+            spyRot = tr.CFrame - tr.CFrame.Position
+        end
     end
     local px, pz = watch.X, watch.Z
     if os.clock() - (B.invisScan or 0) > 0.25 then
@@ -1455,7 +1460,7 @@ local function invisStep(dt)
     local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
     makePad(px, floorY, pz)
 
-    local rot = root.CFrame - root.CFrame.Position
+    local rot = spyRot or (root.CFrame - root.CFrame.Position)
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
@@ -1484,9 +1489,11 @@ local function invisStep(dt)
         end
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
             B.ghostCleared = os.clock()
+            local hideSelf = B.spyTarget ~= nil
+            local ltm = hideSelf and 1 or 0
             for _, d in ipairs(ghost:GetDescendants()) do
                 if d:IsA("BasePart") then
-                    if d.LocalTransparencyModifier ~= 0 then d.LocalTransparencyModifier = 0 end
+                    if d.LocalTransparencyModifier ~= ltm then d.LocalTransparencyModifier = ltm end
                     if d.Transparency ~= 0 and d.Name ~= "HumanoidRootPart" and d.Transparency > 0.05 then
                         d.Transparency = 0
                     end
@@ -1501,6 +1508,11 @@ local function invisStep(dt)
 end
 
 local function sinkEnd()
+    if B.spyCam then
+        B.spyCam = nil
+        pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
+    end
+    Camera.CameraType = Enum.CameraType.Custom
     if B.physConn then
         pcall(function() B.physConn:Disconnect() end)
         B.physConn = nil
@@ -1599,9 +1611,45 @@ end
 
 
 -- spy --------------------------------------------------------------
+-- the camera rides THEIR head, a little in front of the face, looking where
+-- they look, so the view is the one they have
+local function spyCamStep()
+    local t = B.spyTarget
+    if not t then return end
+    local c = t.Character
+    if not c then return end
+    local head = c:FindFirstChild("Head")
+    if not (head and head:IsA("BasePart")) then
+        head = c:FindFirstChild("HumanoidRootPart")
+    end
+    if not head then return end
+    local back = 0.6
+    pcall(function() back = (head.Size.Z * 0.5) + 0.35 end)
+    Camera.CameraType = Enum.CameraType.Scriptable
+    Camera.CFrame = head.CFrame * CFrame.new(0, 0.15, -back)
+end
+
+local function spyCamOn()
+    if B.spyCam then return end
+    B.spyCam = true
+    pcall(function()
+        RunService:BindToRenderStep("dnxSpyCam", Enum.RenderPriority.Camera.Value + 1, spyCamStep)
+    end)
+end
+
+local function spyCamOff()
+    if not B.spyCam then return end
+    B.spyCam = nil
+    pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
+    Camera.CameraType = Enum.CameraType.Custom
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if hum then Camera.CameraSubject = hum end
+end
+
 local function stopSpy(reveal)
     local had = B.spyTarget ~= nil
     B.spyTarget = nil
+    spyCamOff()
     if had then
         local spBack = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
         if spBack and B.spySpeed then pcall(function() spBack.WalkSpeed = B.spySpeed end) end
@@ -1624,7 +1672,8 @@ local function startSpy(p)
     B.spyTarget = p
     if not B.invisActive then setInvisible(true) end
     if invisRow then mark(invisRow, "ON", true) end
-    say("spy: following " .. p.Name .. " unseen", true)
+    spyCamOn()
+    say("spy: locked under " .. p.Name .. ", camera on theirs", true)
 end
 
 local function humanoid()
