@@ -743,6 +743,8 @@ end)
 -- settings persistence ---------------------------------------------
 S.setFile = "dragon0nx_settings.txt"
 S.setBak = "dragon0nx_settings_mirror.txt"
+S.memKey = "dragon0nx_settings_mem"
+S.haveWrite = (type(writefile) == "function") and (type(readfile) == "function")
 S.profPos = nil
 S.themeIdx = 1
 S.scaleIdx = 2
@@ -785,25 +787,32 @@ S.saveSettings = function()
     if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
     local text = table.concat(lines, string.char(10))
-    local ok = pcall(function() writefile(S.setFile, text) end)
-    pcall(function() writefile(S.setBak, text) end)
-    if not ok and not S.warnedSave then
+    _G[S.memKey] = text
+    if S.haveWrite then
+        local ok = pcall(writefile, S.setFile, text)
+        pcall(writefile, S.setBak, text)
+        if not ok and not S.warnedSave then
+            S.warnedSave = true
+            print("dragon0nx: the settings file could not be written")
+        end
+    elseif not S.warnedSave then
         S.warnedSave = true
-        print("dragon0nx: the settings file could not be written")
+        print("dragon0nx: this executor has no writefile - settings last for this session only")
     end
 end
 
 S.saved = {}
 S.readSet = function(path)
     local t = {}
-    pcall(function()
-        local raw = readfile(path)
+    local function eat(raw)
         if not raw or raw == "" then return end
         for line in string.gmatch(raw, "[^%c]+") do
             local k, v = string.match(line, "^(.-)=(.*)$")
             if k and v and v ~= "" then t[k] = v end
         end
-    end)
+    end
+    pcall(function() eat(readfile(path)) end)
+    eat(_G[S.memKey])
     return t
 end
 pcall(function()
@@ -2994,7 +3003,7 @@ S.buildEmotes = function()
         row.BorderSizePixel = 0
         row.Parent = S.bodies.visuals
         corner(row, 7)
-        stroke(row, CLR.line, 1)
+        table.insert(S.themedLines, stroke(row, CLR.line, 1))
         local play = Instance.new("TextButton")
         play.Size = UDim2.new(1, -70, 1, 0)
         play.BackgroundTransparency = 1
@@ -4113,6 +4122,15 @@ B.hexLine.TextColor3 = Color3.fromRGB(24, 18, 30)
 B.hexLine.Text = "to lines"
 B.hexLine.Parent = B.hexRow
 corner(B.hexLine, 8)
+S.tints[B.hexBg] = function()
+    B.hexBg.BackgroundColor3 = CLR.card
+    B.hexBg.TextColor3 = CLR.txt
+end
+S.tints[B.hexLine] = function()
+    B.hexLine.BackgroundColor3 = CLR.pink
+    local r, g, b = CLR.pink.R, CLR.pink.G, CLR.pink.B
+    B.hexLine.TextColor3 = ((r + g + b) / 3 > 0.55) and Color3.fromRGB(24, 18, 30) or Color3.fromRGB(255, 255, 255)
+end
 
 local function applyHex(toLines)
     local raw = string.gsub(B.hexBox.Text, "#", "")
@@ -4172,7 +4190,15 @@ U.hexHint.Parent = B.settingsBox
 applyTheme = function(idx)
     local a = B.ACCENTS[idx]
     if not a then return end
-    if B.lastAccent and B.lastAccent ~= a[2] then retintAll(B.lastAccent, a[2]) end
+    -- A single previous-accent sweep leaves anything that was painted two
+    -- switches ago still sitting on that old colour. Keep a short history and
+    -- convert every accent ever applied, not just the last one.
+    S.accentSeen = S.accentSeen or {}
+    table.insert(S.accentSeen, a[2])
+    if #S.accentSeen > 14 then table.remove(S.accentSeen, 1) end
+    for _, oldA in ipairs(S.accentSeen) do
+        if oldA ~= a[2] then retintAll(oldA, a[2]) end
+    end
     B.lastAccent = a[2]
     CLR.pink = a[2]
     CLR.pinkDim = a[3]
@@ -4769,8 +4795,12 @@ B.closeBtn.MouseButton1Click:Connect(function()
     clearAirPad()
     U.win.Visible = false
 end)
-game:BindToClose(function()
-    pcall(S.saveSettings)
+-- BindToClose only exists on the server; calling it from a LocalScript throws and
+-- used to kill the whole rest of the file, which is why nothing ever got saved.
+pcall(function()
+    game:BindToClose(function()
+        pcall(S.saveSettings)
+    end)
 end)
 task.spawn(function()
     while true do
