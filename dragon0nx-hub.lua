@@ -1545,6 +1545,8 @@ local function setInvisible(on)
         if invisRow then mark(invisRow, "OFF", false) end
         return
     end
+    -- invisibility owns the body's height; a me-mover would fight it
+    if B.mvClear then B.mvClear() end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -1612,6 +1614,7 @@ end
 
 local function startSpy(p)
     if B.shadowTarget then stopShadow(true) end
+    if B.mvClear then B.mvClear() end
     stopSpy()
     B.spyTarget = p
     if not B.invisActive then setInvisible(true) end
@@ -1903,6 +1906,8 @@ local function startShadow(p, quiet)
         return false
     end
     stopShadow(true)
+    -- one body, one owner: anything throwing ME around has to let go
+    if B.mvClear then B.mvClear() end
     -- invisibility pins the body to its own recorded floor; one at a time
     if B.spyTarget then stopSpy(true) end
     if B.invisActive then setInvisible(false) end
@@ -1919,17 +1924,18 @@ local function startShadow(p, quiet)
     return true
 end
 
--- orbit / freeze / drag ----------------------------------------------
--- Three ways to move somebody else's body. All of them rewrite the CFrame
--- every single frame, after their client has already had its turn, because
--- their client owns that body and anything written once gets clobbered.
+-- orbit / sit / scare ------------------------------------------------
+-- Three ways to throw MY OWN body at somebody else. That matters: my
+-- client owns my character, so a CFrame written here sticks, with no
+-- fight from anybody else's client and nothing for the server to check.
+-- Only one can run at a time - there is one of me.
 B.mv = {}
 B.mvConn = nil
 B.cardMv = {}
 B.profMv = {}
 -- B.profWho is set by openProfile; profTarget is declared long after this
 -- block, so the paint has to read a field instead of the local.
-local mvKindList = { "orbit", "freeze", "drag" }
+local mvKindList = { "orbit", "sit", "scare" }
 
 local function mvPaint()
     for kind, btn in pairs(B.profMv) do
@@ -1953,11 +1959,11 @@ local function mvDrop(p, quiet)
     local st = B.mv[p]
     if not st then return false end
     B.mv[p] = nil
-    local c = p.Character
+    local c = LP.Character
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if h then
         pcall(function()
-            h.WalkSpeed = st.speed
+            h.WalkSpeed = st.myspeed
             h.AutoRotate = true
         end)
     end
@@ -1966,46 +1972,53 @@ local function mvDrop(p, quiet)
         B.mvConn = nil
     end
     mvPaint()
-    if not quiet then say(st.kind .. " off - " .. p.Name .. " released") end
+    if not quiet then say(st.kind .. " off", true) end
     return true
 end
+
+local function mvClear()
+    for p in pairs(B.mv) do mvDrop(p, true) end
+end
+-- startShadow / startSpy / setInvisible all sit above this block, so they
+-- reach the clearer through B instead of as a forward local.
+B.mvClear = mvClear
 
 local function mvStep()
     local mc = LP.Character
     local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
-    if not mroot then return end
+    local mhum = mc and mc:FindFirstChildOfClass("Humanoid")
+    if not mroot or not mhum then return end
     local now = os.clock()
     for p, st in pairs(B.mv) do
         local tc = p.Character
         local troot = tc and tc:FindFirstChild("HumanoidRootPart")
         local thum = tc and tc:FindFirstChildOfClass("Humanoid")
-        if not troot or not thum or thum.Health <= 0 then
+        if not troot or not thum or thum.Health <= 0 or p.Parent == nil then
             mvDrop(p, true)
-        elseif st.kind == "orbit" then
+        else
             local gap = now - st.last
             if gap > 0.2 then gap = 0.2 end
             st.last = now
-            st.angle = st.angle + st.spin * gap
-            local base = mroot.Position
-            local pos = base + Vector3.new(math.cos(st.angle) * st.radius, st.high, math.sin(st.angle) * st.radius)
+            local base = troot.Position
+            local look = troot.CFrame.LookVector
+            local pos, face
+            if st.kind == "orbit" then
+                st.angle = st.angle + st.spin * gap
+                pos = base + Vector3.new(math.cos(st.angle) * st.radius, st.high, math.sin(st.angle) * st.radius)
+                face = Vector3.new(base.X, pos.Y, base.Z)
+            elseif st.kind == "sit" then
+                pos = base + Vector3.new(0, st.high, 0)
+                face = base + look * 5
+                face = Vector3.new(face.X, pos.Y, face.Z)
+            else
+                pos = base + look * st.radius + Vector3.new(0, st.high + math.sin(now * 7) * 0.12, 0)
+                face = Vector3.new(base.X, pos.Y, base.Z)
+            end
             pcall(function()
-                troot.CFrame = CFrame.lookAt(pos, Vector3.new(base.X, pos.Y, base.Z))
-                troot.AssemblyLinearVelocity = Vector3.zero
-                troot.AssemblyAngularVelocity = Vector3.zero
-            end)
-        elseif st.kind == "freeze" then
-            pcall(function()
-                troot.CFrame = st.spot
-                troot.AssemblyLinearVelocity = Vector3.zero
-                troot.AssemblyAngularVelocity = Vector3.zero
-                if thum.WalkSpeed ~= 0 then thum.WalkSpeed = 0 end
-            end)
-        elseif st.kind == "drag" then
-            local pos = mroot.Position - mroot.CFrame.LookVector * 5
-            pcall(function()
-                troot.CFrame = CFrame.lookAt(pos, pos + mroot.CFrame.LookVector)
-                troot.AssemblyLinearVelocity = Vector3.zero
-                troot.AssemblyAngularVelocity = Vector3.zero
+                mroot.CFrame = CFrame.lookAt(pos, face)
+                mroot.AssemblyLinearVelocity = Vector3.zero
+                mroot.AssemblyAngularVelocity = Vector3.zero
+                if mhum.WalkSpeed ~= 0 then mhum.WalkSpeed = 0 end
             end)
         end
     end
@@ -2013,6 +2026,13 @@ end
 
 local function mvStart(p, kind, quiet)
     if not p then return false end
+    local mc = LP.Character
+    local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
+    local mhum = mc and mc:FindFirstChildOfClass("Humanoid")
+    if not mroot or not mhum then
+        say("no character")
+        return false
+    end
     local tc = p.Character
     local troot = tc and tc:FindFirstChild("HumanoidRootPart")
     local thum = tc and tc:FindFirstChildOfClass("Humanoid")
@@ -2020,18 +2040,26 @@ local function mvStart(p, kind, quiet)
         say("they are not in this server")
         return false
     end
-    local old = B.mv[p]
-    if old then mvDrop(p, true) end
-    local st = { kind = kind, player = p, speed = thum.WalkSpeed, last = os.clock(), angle = 0 }
+    mvClear()
+    -- shadow, spy and invisibility all pin my body too; last one wins
+    if B.shadowTarget then stopShadow(true) end
+    if B.spyTarget then stopSpy(true) end
+    if B.invisActive then setInvisible(false) end
+    if invisRow then mark(invisRow, "OFF", false) end
+    local st = { kind = kind, myspeed = mhum.WalkSpeed, last = os.clock(), angle = 0 }
     if kind == "orbit" then
-        st.spin = 1.5
-        st.radius = 6
-        st.high = 2.4
+        st.spin = 1.7
+        st.radius = 5.5
+        st.high = 1.6
         st.angle = math.random() * 6.283
-    elseif kind == "freeze" then
-        st.spot = troot.CFrame
+    elseif kind == "sit" then
+        st.high = 3.3
+    else
+        st.radius = 3.4
+        st.high = 1.9
     end
     B.mv[p] = st
+    pcall(function() mhum.AutoRotate = false end)
     if not B.mvConn then B.mvConn = RunService.RenderStepped:Connect(mvStep) end
     mvPaint()
     if not quiet then say(kind .. " - " .. p.Name, true) end
@@ -2069,7 +2097,6 @@ local function mvCardClick(kind, row)
         mvDrop(p)
     else
         mvStart(p, kind)
-        row = row
     end
 end
 
@@ -2659,16 +2686,16 @@ shadowRow = card("Shadow", "locks you at their right side", function()
     startShadow(best)
 end)
 
-local orbitRow, freezeRow, dragRow
+local orbitRow, sitRow, scareRow
 
-orbitRow = card("Orbit", "circles them round you", function() mvCardClick("orbit", orbitRow) end)
+orbitRow = card("Orbit", "orbits you around them", function() mvCardClick("orbit", orbitRow) end)
 B.cardMv.orbit = orbitRow
 
-freezeRow = card("Freeze", "pins them where they stand", function() mvCardClick("freeze", freezeRow) end)
-B.cardMv.freeze = freezeRow
+sitRow = card("Sit", "perches you on their head", function() mvCardClick("sit", sitRow) end)
+B.cardMv.sit = sitRow
 
-dragRow = card("Drag", "hauls them along behind you", function() mvCardClick("drag", dragRow) end)
-B.cardMv.drag = dragRow
+scareRow = card("Jump Scare", "pops you in their face", function() mvCardClick("scare", scareRow) end)
+B.cardMv.scare = scareRow
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
     local on = ragRow:GetAttribute("on")
@@ -3856,14 +3883,14 @@ B.profMv.orbit = profButton("orbit", 86, 56, function()
     if B.mv[profTarget] and B.mv[profTarget].kind == "orbit" then mvDrop(profTarget) else mvStart(profTarget, "orbit") end
 end, -47)
 
-B.profMv.freeze = profButton("freeze", 147, 56, function()
+B.profMv.sit = profButton("sit", 147, 56, function()
     if not profTarget then return end
-    if B.mv[profTarget] and B.mv[profTarget].kind == "freeze" then mvDrop(profTarget) else mvStart(profTarget, "freeze") end
+    if B.mv[profTarget] and B.mv[profTarget].kind == "sit" then mvDrop(profTarget) else mvStart(profTarget, "sit") end
 end, -47)
 
-B.profMv.drag = profButton("drag", 208, 56, function()
+B.profMv.scare = profButton("scare", 208, 56, function()
     if not profTarget then return end
-    if B.mv[profTarget] and B.mv[profTarget].kind == "drag" then mvDrop(profTarget) else mvStart(profTarget, "drag") end
+    if B.mv[profTarget] and B.mv[profTarget].kind == "scare" then mvDrop(profTarget) else mvStart(profTarget, "scare") end
 end, -47)
 
 profButton("close", 211, 56, function()
