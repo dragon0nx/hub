@@ -3999,10 +3999,28 @@ end)
 -- (Potassium's request reports the status code and can send the login
 -- cookie), falling back to game:HttpGet. Returns the decoded body and
 -- the HTTP status, or nil when nothing answered.
-local function profGet(url)
+-- names come back blank without a login cookie, and the site's own
+-- list-json routes only answer a signed-in browser - so the login cookie
+-- from the executor folder is attached when it can be read.
+local profCk
+local function profHeaders()
+    if profCk == nil then
+        profCk = false
+        local ok, raw = pcall(function() return readfile(".ROBLOSECURITY") end)
+        if ok and type(raw) == "string" and #raw > 20 then
+            profCk = (string.gsub(raw, "%s+$", ""))
+        end
+    end
+    if profCk then return { ["Cookie"] = ".ROBLOSECURITY=" .. profCk } end
+    return nil
+end
+
+local function profGet(url, auth)
     local fn = (syn and syn.request) or (http and http.request) or http_request or request
+    local hdr = nil
+    if auth then hdr = profHeaders() end
     if fn then
-        local ok, r = pcall(fn, { Url = url, Method = "GET" })
+        local ok, r = pcall(fn, { Url = url, Method = "GET", Headers = hdr })
         if ok and type(r) == "table" and type(r.Body) == "string" then
             local ok2, body = pcall(function() return B.HS:JSONDecode(r.Body) end)
             if ok2 then return body, r.StatusCode end
@@ -4195,91 +4213,133 @@ fillProfFriends = function(p, mode)
     local path = (mode == "following") and "followings"
         or ((mode == "followers") and "followers" or "friends")
 
-    for _, c in ipairs(profFriendsScroll:GetChildren()) do
-        if c:IsA("Frame") then c:Destroy() end
+    local function clearRows()
+        for _, c in ipairs(profFriendsScroll:GetChildren()) do
+            if c:IsA("Frame") then c:Destroy() end
+        end
     end
+
+    clearRows()
     profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
     profFriendsHint.Text = "loading..."
     profFriendsHint.Visible = true
 
     task.spawn(function()
-        task.wait(0.2)
-        if profTarget ~= mine or profFriendMode ~= mode then return end
         local uid = mine.UserId
-        local ids, seen = {}, {}
-        local answered, throttled = false, false
+        local ids, names, seen = {}, {}, {}
+        local answered = false
+
+        local function alive()
+            return profTarget == mine and profFriendMode == mode
+        end
 
         local function take(body)
             if type(body) ~= "table" then return false end
-            local arr = body.data or body.PageItems or body.friends or body.Users
+            local arr = body.Data or body.data or body.PageItems or body.friends or body.Users
             if type(arr) ~= "table" then
                 if body.errors then return false end
                 if #body > 0 then arr = body else return false end
             end
             for _, f in ipairs(arr) do
                 if type(f) == "table" then
-                    local id = f.id or f.userId or f.Id
+                    local id = f.id or f.Id or f.userId
                     if type(id) == "number" and id > 0 and not seen[id] then
                         seen[id] = true
-                        ids[#ids + 1] = id
+                        table.insert(ids, id)
+                        local un = f.name or f.Username
+                        if type(un) == "string" and #un > 0 then
+                            names[id] = { name = un, disp = f.displayName or f.DisplayName }
+                        end
                     end
                 end
             end
             return true
         end
 
-        local base = "https://friends.roblox.com/v1/users/" .. uid .. "/" .. path
-        local routes = { base }
+        -- 1. the engine's own friend pager: no throttle, names included
         if path == "friends" then
-            table.insert(routes, "https://friends.roblox.com/v1/users/" .. uid .. "/friends/find?limit=50&findFriendsType=0")
-            table.insert(routes, "https://friends.roblox.com/v2/users/" .. uid .. "/friends/find?limit=50")
-            table.insert(routes, "https://friends.roblox.com/v1/users/" .. uid .. "/friends/online")
-        end
-        table.insert(routes, "https://friends.roproxy.com/v1/users/" .. uid .. "/" .. path)
-
-        for _, url in ipairs(routes) do
-            if profTarget ~= mine or profFriendMode ~= mode then return end
-            if #ids > 0 then break end
-            local body, code = profGet(url)
-            if code == 429 then throttled = true end
-            if body and take(body) then
-                answered = true
-            end
-            if #ids == 0 then task.wait(0.35) end
-        end
-        if #ids == 0 and throttled and profTarget == mine and profFriendMode == mode then
-            task.wait(1.2)
-            local body = profGet(base)
-            if body and take(body) then answered = true end
-        end
-        if profTarget ~= mine or profFriendMode ~= mode then return end
-        for _, c in ipairs(profFriendsScroll:GetChildren()) do
-            if c:IsA("Frame") then c:Destroy() end
-        end
-        if #ids == 0 then
-            local total = profCount(uid, path)
-            if answered then
-                if type(total) == "number" and total > 0 then
-                    profFriendsHint.Text = "list hidden by roblox - count shows " .. total
-                        .. " " .. path .. ". tap this tab to retry"
-                else
-                    profFriendsHint.Text = "no one on their " .. path .. " list"
+            pcall(function()
+                local pages = Players:GetFriendsAsync(uid)
+                local guard = 0
+                while true do
+                    guard = guard + 1
+                    for _, f in ipairs(pages:GetCurrentPage()) do
+                        local id = f.Id
+                        if type(id) == "number" and id > 0 and not seen[id] then
+                            seen[id] = true
+                            table.insert(ids, id)
+                            names[id] = { name = f.Username, disp = f.DisplayName }
+                        end
+                    end
+                    if pages.IsFinished or guard > 4 or #ids >= 100 then break end
+                    pages:AdvanceToNextPageAsync()
                 end
-            elseif type(total) == "number" and total > 0 then
-                profFriendsHint.Text = "roblox did not answer - tap this tab to retry"
+                if #ids > 0 then answered = true end
+            end)
+        end
+
+        -- 2. the web routes, signed in and signed out, twice over
+        if #ids == 0 then
+            local site = "https://www.roblox.com/users/" .. path .. "/list-json?userId="
+                .. uid .. "&pageSize=100&currentPage=1"
+            local api = "https://friends.roblox.com/v1/users/" .. uid .. "/" .. path
+            local routes = {
+                { site, true },
+                { api, true },
+                { api, false },
+                { "https://friends.roproxy.com/v1/users/" .. uid .. "/" .. path, false },
+            }
+            for round = 1, 2 do
+                if not alive() then return end
+                if #ids >= 100 then break end
+                for _, r in ipairs(routes) do
+                    if not alive() then return end
+                    if #ids >= 100 then break end
+                    local body, code = profGet(r[1], r[2])
+                    if body and take(body) then answered = true end
+                    if #ids == 0 then
+                        if code == 429 then task.wait(1.1) else task.wait(0.3) end
+                    end
+                end
+                if #ids > 0 or answered then break end
+                if round < 2 then task.wait(0.8) end
+            end
+        end
+
+        if not alive() then return end
+        clearRows()
+        if #ids == 0 then
+            if answered then
+                profFriendsHint.Text = "no one on their " .. path .. " list"
             else
-                profFriendsHint.Text = "could not read their " .. path .. " - tap this tab to retry"
+                local total = profCount(uid, path)
+                if type(total) == "number" and total > 0 then
+                    profFriendsHint.Text = "could not read their " .. path
+                        .. " (" .. total .. " on the count) - tap the tab to retry"
+                else
+                    profFriendsHint.Text = "roblox did not answer - tap the tab to retry"
+                end
             end
             profFriendsHint.Visible = true
             profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
             return
         end
-        profFriendsHint.Text = "loading names..."
-        local names = profNames(ids)
-        if profTarget ~= mine or profFriendMode ~= mode then return end
+        local missing = false
+        for _, id in ipairs(ids) do
+            if not names[id] then missing = true break end
+        end
+        if missing then
+            profFriendsHint.Text = "loading names..."
+            profFriendsHint.Visible = true
+            local got = profNames(ids)
+            for id, n in pairs(got) do
+                if not names[id] then names[id] = n end
+            end
+        end
+        if not alive() then return end
         profFriendsHint.Visible = false
         for _, id in ipairs(ids) do
-            if profTarget ~= mine or profFriendMode ~= mode then return end
+            if not alive() then return end
             local n = names[id]
             if n then
                 profFriendRow(id, n.name, n.disp)
@@ -4290,6 +4350,7 @@ fillProfFriends = function(p, mode)
         profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, #ids * 44)
     end)
 end
+
 
 local buildPlayers
 
