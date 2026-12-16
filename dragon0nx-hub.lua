@@ -742,6 +742,7 @@ end)
 
 -- settings persistence ---------------------------------------------
 S.setFile = "dragon0nx_settings.txt"
+S.setBak = "dragon0nx_settings_mirror.txt"
 S.profPos = nil
 S.themeIdx = 1
 S.scaleIdx = 2
@@ -783,17 +784,35 @@ S.saveSettings = function()
     if ln then table.insert(lines, "line=" .. ln) end
     if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
-    pcall(function() writefile(S.setFile, table.concat(lines, string.char(10))) end)
+    local text = table.concat(lines, string.char(10))
+    local ok = pcall(function() writefile(S.setFile, text) end)
+    pcall(function() writefile(S.setBak, text) end)
+    if not ok and not S.warnedSave then
+        S.warnedSave = true
+        print("dragon0nx: the settings file could not be written")
+    end
 end
 
 S.saved = {}
+S.readSet = function(path)
+    local t = {}
+    pcall(function()
+        local raw = readfile(path)
+        if not raw or raw == "" then return end
+        for line in string.gmatch(raw, "[^%c]+") do
+            local k, v = string.match(line, "^(.-)=(.*)$")
+            if k and v and v ~= "" then t[k] = v end
+        end
+    end)
+    return t
+end
 pcall(function()
-    local raw = readfile(S.setFile)
-    if not raw or raw == "" then return end
-    for line in string.gmatch(raw, "[^%c]+") do
-        local k, v = string.match(line, "^(.-)=(.*)$")
-        if k and v and v ~= "" then S.saved[k] = v end
-    end
+    local a = S.readSet(S.setFile)
+    local b = S.readSet(S.setBak)
+    local na, nb = 0, 0
+    for _ in pairs(a) do na = na + 1 end
+    for _ in pairs(b) do nb = nb + 1 end
+    S.saved = (nb > na) and b or a
 end)
 
 S.splitPos = function(str)
@@ -3091,6 +3110,12 @@ U.emoteAdd.Text = "add"
 U.emoteAdd.Parent = U.emoteRow
 corner(U.emoteAdd, 6)
 
+S.tints[U.emoteAdd] = function()
+    U.emoteAdd.BackgroundColor3 = CLR.pink
+    U.emoteAdd.TextColor3 = ((CLR.pink.R + CLR.pink.G + CLR.pink.B) > 1.35) and CLR.bg or CLR.txt
+end
+S.tints[U.emoteAdd]()
+
 U.emoteAdd.MouseButton1Click:Connect(function() S.addEmote(U.emoteBox.Text) end)
 U.emoteBox.FocusLost:Connect(function(enter)
     if enter then S.addEmote(U.emoteBox.Text) end
@@ -4141,7 +4166,7 @@ U.hexHint.TextSize = 9
 U.hexHint.TextXAlignment = Enum.TextXAlignment.Left
 U.hexHint.TextWrapped = true
 U.hexHint.TextColor3 = CLR.muted
-U.hexHint.Text = "type a hex, then pick which group it joins. it stays as a swatch for this session."
+U.hexHint.Text = "type a hex, then pick which group it joins. it is kept as a swatch, even after rejoining."
 U.hexHint.Parent = B.settingsBox
 
 applyTheme = function(idx)
@@ -4188,6 +4213,15 @@ applyTheme = function(idx)
     for ob, fn in pairs(S.tints) do
         if ob.Parent then fn() else S.tints[ob] = nil end
     end
+    for id, list in pairs(S.emotePaints or {}) do
+        local keep = {}
+        for _, fn in ipairs(list) do
+            local ok, alive = pcall(fn)
+            if ok and alive then table.insert(keep, fn) end
+        end
+        S.emotePaints[id] = keep
+    end
+    if repaintHotkeys then pcall(repaintHotkeys) end
     if styleRow then mark(styleRow, a[1], true) end
     S.themeIdx = idx
     if S.saveSettings then S.saveSettings() end
@@ -4596,6 +4630,26 @@ for si, entry in ipairs(S.scaleVals) do
     end)
 end
 
+U.saveBtn = Instance.new("TextButton")
+U.saveBtn.Size = UDim2.new(1, 0, 0, 26)
+U.saveBtn.BackgroundColor3 = CLR.pinkDim
+U.saveBtn.BorderSizePixel = 0
+U.saveBtn.AutoButtonColor = false
+U.saveBtn.Font = Enum.Font.GothamBold
+U.saveBtn.TextSize = 10
+U.saveBtn.TextColor3 = CLR.pink
+U.saveBtn.Text = "save everything now"
+U.saveBtn.Parent = B.settingsBox
+corner(U.saveBtn, 7)
+S.tints[U.saveBtn] = function()
+    U.saveBtn.BackgroundColor3 = CLR.pinkDim
+    U.saveBtn.TextColor3 = CLR.pink
+end
+U.saveBtn.MouseButton1Click:Connect(function()
+    S.saveSettings()
+    say("saved", true)
+end)
+
 -- search ------------------------------------------------------------
 U.searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     local q = string.lower(U.searchBox.Text)
@@ -4720,8 +4774,8 @@ game:BindToClose(function()
 end)
 task.spawn(function()
     while true do
-        task.wait(25)
-        if U.win and S.saveSettings then pcall(S.saveSettings) end
+        task.wait(4)
+        if S.booted and U.win and S.saveSettings then pcall(S.saveSettings) end
     end
 end)
 
@@ -4900,12 +4954,21 @@ rebuildFavorites()
 S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
 applyTheme(S.themeIdx)
 S.restoreLook()
+S.booted = true
+if next(S.saved) then print("dragon0nx: settings restored from disk") end
 buildPlayers()
 applyAll()
 LP.CharacterAdded:Connect(function()
     task.wait(1.2)
     applyAll()
     if NOFLY then stopFly() end
+    if S.booted and S.saveSettings then pcall(S.saveSettings) end
+end)
+LP.CharacterRemoving:Connect(function()
+    if S.booted and S.saveSettings then pcall(S.saveSettings) end
+end)
+Players.PlayerRemoving:Connect(function()
+    if S.booted and S.saveSettings then pcall(S.saveSettings) end
 end)
 
 warn300()
