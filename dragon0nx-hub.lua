@@ -4180,18 +4180,25 @@ local function retintAll(oldC, newC)
 end
 
 -- a strip that runs black -> every hue -> white; drag it to pick any colour
+-- Deliberately pure RGB and never derived from the theme: nothing about the
+-- current accent may bleed into a strip, or all three sliders show a different
+-- ramp and the theme slider looks like it edits the other two.
 S.rampCol = function(f)
     f = math.clamp(f, 0, 1)
-    if f <= 0.55 then
-        return Color3.fromHSV(math.min(f / 0.55, 1), 1, math.clamp(f / 0.32, 0, 1))
+    if f <= 0.08 then
+        local k = f / 0.08
+        return Color3.fromRGB(255 * k, 0, 0)
     end
-    return Color3.fromHSV(1, math.clamp(1 - (f - 0.55) / 0.45, 0, 1), 1)
+    if f >= 0.78 then
+        return Color3.fromHSV(1, math.clamp(1 - (f - 0.78) / 0.22, 0, 1), 1)
+    end
+    return Color3.fromHSV(math.clamp((f - 0.08) / 0.70, 0, 1), 1, 1)
 end
 
 S.rampSeq = function()
     local keys = {}
-    for i = 0, 19 do
-        local t = i / 19
+    for i = 0, 18 do
+        local t = i / 18
         table.insert(keys, ColorSequenceKeypoint.new(t, S.rampCol(t)))
     end
     return ColorSequence.new(keys)
@@ -4221,15 +4228,22 @@ S.mkSlider = function(host, apply)
     local grad = Instance.new("UIGradient")
     grad.Color = S.rampSeq()
     grad.Parent = bar
+    S.rampFix = S.rampFix or {}
+    table.insert(S.rampFix, grad)
 
     local knob = Instance.new("Frame")
     knob.Size = UDim2.fromOffset(10, 26)
     knob.Position = UDim2.new(0, -5, 0, -2)
-    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BackgroundColor3 = CLR.pink
     knob.BorderSizePixel = 0
     knob.Parent = host
     corner(knob, 4)
-    stroke(knob, Color3.fromRGB(18, 16, 22), 2)
+    local knobStroke = stroke(knob, CLR.pink, 2)
+    table.insert(S.themedLines, knobStroke)
+    S.tints[knob] = function()
+        knob.BackgroundColor3 = CLR.pink
+        knobStroke.Color = CLR.pink
+    end
 
     local self = { f = 0.6 }
     local dragging = false
@@ -4646,6 +4660,19 @@ applyTheme = function(idx, col)
 
     for _, st in ipairs(S.themedLines) do
         if st.Parent then st.Color = CLR.line end
+    end
+
+    -- the strips stay black-to-white RGB no matter what the accent is; only the
+    -- border and the knob of each slider are allowed to follow the theme
+    if S.rampFix then
+        local keepRamp = {}
+        for _, g in ipairs(S.rampFix) do
+            if g.Parent then
+                g.Color = S.rampSeq()
+                table.insert(keepRamp, g)
+            end
+        end
+        S.rampFix = keepRamp
     end
 
     U.win.BackgroundColor3 = CLR.bg
