@@ -2038,6 +2038,16 @@ local function mvDrop(p, quiet)
     if st.crouch then
         for _, e in ipairs(st.crouch) do pcall(function() e[1].C0 = e[2] end) end
     end
+    if st.packEngine then
+        st.packEngine = nil
+        local h2 = c and c:FindFirstChildOfClass("Humanoid")
+        if h2 then
+            pcall(function()
+                if h2.PlayEmoteAsync then h2:PlayEmoteAsync(st.packName) else h2:PlayEmote(st.packName) end
+            end)
+            pcall(function() h2:ChangeState(Enum.HumanoidStateType.None) end)
+        end
+    end
     if B.mvConn and not next(B.mv) then
         pcall(function() B.mvConn:Disconnect() end)
         B.mvConn = nil
@@ -2135,6 +2145,95 @@ local function packCrouch(model)
     bend("RightAnkle", 0.45)
     bend("Waist", -0.2)
     return out
+end
+
+-- The Backpack pose is an emote number from the Roblox catalogue, so it goes
+-- through the engine's own emote system first: that is the one route that
+-- hands back the version of the animation made for my rig. Whatever it hands
+-- back is measured on the body before it is trusted, because a wrong-rig track
+-- loads, plays and reports its length while barely moving a joint.
+local function packAnimate(p, st)
+    local mc = LP.Character
+    local hum = mc and mc:FindFirstChildOfClass("Humanoid")
+    if not hum or B.mv[p] ~= st then return end
+    local num = st.packId
+    local name = st.packName
+
+    -- 1. engine emote: the number goes into the description's emote table
+    --    under a private name, then Roblox is asked to play that name
+    local okDesc = pcall(function()
+        local d = S.emoteDesc and S.emoteDesc(hum)
+        if not d then return end
+        local got = d:GetEmotes()
+        local merged = {}
+        if type(got) == "table" then
+            for k, v in pairs(got) do merged[k] = v end
+        end
+        merged[name] = { num }
+        d:SetEmotes(merged)
+    end)
+    if okDesc then
+        local motors, base = S.emotePose(mc)
+        local played = false
+        pcall(function()
+            if hum.PlayEmoteAsync then
+                played = hum:PlayEmoteAsync(name) and true or false
+            elseif hum.PlayEmote then
+                played = hum:PlayEmote(name) and true or false
+            end
+        end)
+        if played then
+            local best, hits = S.emoteMoved(motors, base)
+            if B.mv[p] ~= st then return end
+            if S.emotePassed(best, hits) then
+                st.packEngine = true
+                return
+            end
+            pcall(function()
+                if hum.PlayEmoteAsync then hum:PlayEmoteAsync(name) else hum:PlayEmote(name) end
+            end)
+        end
+    end
+
+    -- 2. load the animation by hand, one candidate at a time, and keep only
+    --    the one that actually moves the body
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if animator and S.emoteCandidates then
+        for _, cand in ipairs(S.emoteCandidates(num)) do
+            if B.mv[p] ~= st then return end
+            local a = Instance.new("Animation")
+            a.AnimationId = cand
+            local ok, track = pcall(function() return animator:LoadAnimation(a) end)
+            if ok and track and (track.Length or 0) > 0 then
+                local motors, base = S.emotePose(mc)
+                pcall(function()
+                    track.Priority = Enum.AnimationPriority.Action4
+                    track.Looped = true
+                    track:Play(0.1)
+                end)
+                local best, hits = S.emoteMoved(motors, base)
+                if B.mv[p] ~= st then
+                    pcall(function() track:Stop(0.1) end)
+                    return
+                end
+                if S.emotePassed(best, hits) then
+                    st.tracks = { track }
+                    return
+                end
+                pcall(function() track:Stop(0.1) end)
+            end
+            a:Destroy()
+        end
+    end
+
+    -- 3. nothing moved: fold the leg joints by hand (R15), or the stock sit
+    --    pose on R6 which has no knees
+    if B.mv[p] ~= st then return end
+    st.crouch = packCrouch(mc)
+    if not st.crouch or #st.crouch == 0 then
+        st.crouch = nil
+        st.tracks = sitTracks(mc)
+    end
 end
 
 local function mvStep()
@@ -2240,15 +2339,8 @@ local function mvStart(p, kind, quiet)
     elseif kind == "pack" then
         st.off = 1.15
         st.high = 0.35
-        st.tracks = oneTrack(mc, "rbxassetid://100017736252186")
-        if not st.tracks or #st.tracks == 0 then
-            st.tracks = nil
-            st.crouch = packCrouch(mc)
-            if not st.crouch or #st.crouch == 0 then
-                st.crouch = nil
-                st.tracks = sitTracks(mc)
-            end
-        end
+        st.packId = 100017736252186
+        st.packName = "dragon0nx_pack"
     else
         -- jump scare: remember where I stood so letting go puts me right back
         st.home = mroot.CFrame
@@ -2270,6 +2362,11 @@ local function mvStart(p, kind, quiet)
         st.rot = CFrame.lookAt(Vector3.zero, Vector3.new(dx, 0, dz))
     end
     B.mv[p] = st
+    if kind == "pack" then
+        task.spawn(function()
+            if B.mv[p] == st then packAnimate(p, st) end
+        end)
+    end
     pcall(function() mhum.AutoRotate = false end)
     if not B.mvConn then B.mvConn = RunService.RenderStepped:Connect(mvStep) end
     mvPaint()
