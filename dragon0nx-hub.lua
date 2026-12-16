@@ -2079,6 +2079,40 @@ local function sitTracks(model)
     return out
 end
 
+-- one animation by id, played on my own Animator, looped at high priority.
+-- The Backpack cheat uses this so the hang-off-their-back pose is the exact
+-- animation the owner picked instead of folded leg joints.
+local function oneTrack(model, id)
+    local hum = model and model:FindFirstChildOfClass("Humanoid")
+    local anim = hum and hum:FindFirstChildOfClass("Animator")
+    if not anim then return {} end
+    local out = {}
+    local function spin(aid)
+        local a = Instance.new("Animation")
+        a.AnimationId = aid
+        local ok, track = pcall(function() return anim:LoadAnimation(a) end)
+        if ok and track and (track.Length or 0) > 0 then
+            pcall(function()
+                track.Priority = Enum.AnimationPriority.Action4
+                track.Looped = true
+                track:Play(0.1)
+            end)
+            table.insert(out, track)
+            return true
+        end
+        a:Destroy()
+        return false
+    end
+    local num = tostring(id):match("(%d+)") or tostring(id)
+    local first = "rbxassetid://" .. num
+    if not spin(first) and S.emoteCandidates then
+        for _, cand in ipairs(S.emoteCandidates(num)) do
+            if cand ~= first and spin(cand) then break end
+        end
+    end
+    return out
+end
+
 -- Crouch made from the R15 leg joints: thighs up, knees folded, a little lean
 -- forward. Every joint's old C0 is kept so letting go puts the rig exactly
 -- back. R6 has no knees, so nothing is found and the caller falls back to the
@@ -2206,10 +2240,14 @@ local function mvStart(p, kind, quiet)
     elseif kind == "pack" then
         st.off = 1.15
         st.high = 0.35
-        st.crouch = packCrouch(mc)
-        if not st.crouch or #st.crouch == 0 then
-            st.crouch = nil
-            st.tracks = sitTracks(mc)
+        st.tracks = oneTrack(mc, "rbxassetid://100017736252186")
+        if not st.tracks or #st.tracks == 0 then
+            st.tracks = nil
+            st.crouch = packCrouch(mc)
+            if not st.crouch or #st.crouch == 0 then
+                st.crouch = nil
+                st.tracks = sitTracks(mc)
+            end
         end
     else
         -- jump scare: remember where I stood so letting go puts me right back
