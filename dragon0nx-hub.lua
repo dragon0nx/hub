@@ -1617,6 +1617,7 @@ local function stopSpy(reveal)
 end
 
 local function startSpy(p)
+    if B.shadowTarget then stopShadow(true) end
     stopSpy()
     B.spyTarget = p
     if not B.invisActive then setInvisible(true) end
@@ -1831,6 +1832,98 @@ _G.dragon0nxFlyLoop = RunService.Heartbeat:Connect(function(dt)
     if B.flyOn then flyScan(dt) end
     spinRunner(dt)
 end)
+
+-- shadow ------------------------------------------------------------
+-- Locks your body to the right-hand side of one person and rewrites the spot
+-- every frame, so running, jumping or flying away cannot shake you off. Their
+-- client owns their body, so writing the CFrame after their step is the only
+-- version that holds; nothing on their side has to change.
+local shadowRow
+B.shadowTarget = nil
+B.shadowConn = nil
+B.shadowGap = 3.4
+
+local function shadowPaint()
+    if not B.profShadow then return end
+    pcall(function()
+        if B.shadowTarget then
+            B.profShadow.Text = "stop"
+            B.profShadow.BackgroundColor3 = CLR.pink
+            B.profShadow.TextColor3 = CLR.pinkDim
+        else
+            B.profShadow.Text = "shadow"
+            B.profShadow.BackgroundColor3 = CLR.panel
+            B.profShadow.TextColor3 = CLR.txt
+        end
+    end)
+end
+
+local function stopShadow(quiet)
+    if B.shadowConn then
+        pcall(function() B.shadowConn:Disconnect() end)
+        B.shadowConn = nil
+    end
+    local had = B.shadowTarget ~= nil
+    B.shadowTarget = nil
+    local mc = LP.Character
+    local h = mc and mc:FindFirstChildOfClass("Humanoid")
+    if h then pcall(function() h.AutoRotate = true end) end
+    shadowPaint()
+    if shadowRow then mark(shadowRow, "OFF", false) end
+    if had and not quiet then say("shadow off - you are free") end
+    return had
+end
+
+local function shadowStep()
+    local p = B.shadowTarget
+    if not p then return end
+    local myC = LP.Character
+    if not myC then return end
+    local tc = p.Character
+    local troot = tc and tc:FindFirstChild("HumanoidRootPart")
+    local thum = tc and tc:FindFirstChildOfClass("Humanoid")
+    local myRoot = myC:FindFirstChild("HumanoidRootPart")
+    if not troot or not thum or thum.Health <= 0 or not myRoot then
+        stopShadow()
+        return
+    end
+    local cf = troot.CFrame
+    local pos = cf.Position + cf.RightVector * B.shadowGap
+    local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+    if look.Magnitude < 0.05 then look = Vector3.new(0, 0, -1) end
+    pcall(function()
+        myRoot.CFrame = CFrame.lookAt(pos, pos + look)
+        myRoot.AssemblyLinearVelocity = Vector3.zero
+        myRoot.AssemblyAngularVelocity = Vector3.zero
+    end)
+end
+
+local function startShadow(p, quiet)
+    if not p then return false end
+    if B.shadowTarget == p and B.shadowConn then return true end
+    local tc = p.Character
+    local troot = tc and tc:FindFirstChild("HumanoidRootPart")
+    local thum = tc and tc:FindFirstChildOfClass("Humanoid")
+    if not troot or not thum or thum.Health <= 0 then
+        say("they are not in this server")
+        return false
+    end
+    stopShadow(true)
+    -- invisibility pins the body to its own recorded floor; one at a time
+    if B.spyTarget then stopSpy(true) end
+    if B.invisActive then setInvisible(false) end
+    if invisRow then mark(invisRow, "OFF", false) end
+    B.shadowTarget = p
+    local mc = LP.Character
+    local h = mc and mc:FindFirstChildOfClass("Humanoid")
+    if h then pcall(function() h.AutoRotate = false end) end
+    shadowPaint()
+    if shadowRow then mark(shadowRow, "ON", true) end
+    B.shadowConn = RunService.RenderStepped:Connect(shadowStep)
+    shadowStep()
+    if not quiet then say("shadow - locked to " .. p.Name .. "'s right", true) end
+    return true
+end
 
 -- teleport ----------------------------------------------------------
 local function teleportTo(target)
@@ -2382,6 +2475,7 @@ invisRow = card("Invisible", "OFF", function()
     local on = invisRow:GetAttribute("on")
     on = not on
     invisRow:SetAttribute("on", on)
+    if on and B.shadowTarget then stopShadow(true) end
     if not on and B.spyTarget then stopSpy(false) end
     setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
@@ -2395,6 +2489,26 @@ flyRow = card("Fly", "spins whoever you touch", function()
     setFly(on)
     mark(flyRow, on and "ON" or "OFF", on)
     say(on and "fly on - touch someone and they spin" or "fly off", on)
+end)
+
+shadowRow = card("Shadow", "locks you at their right side", function()
+    if B.shadowTarget then
+        stopShadow()
+        return
+    end
+    local mc = LP.Character
+    local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
+    if not mroot then return end
+    local best, bestD = nil, 400
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local orp = plr ~= LP and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+        if orp then
+            local d = (orp.Position - mroot.Position).Magnitude
+            if d < bestD then best, bestD = plr, d end
+        end
+    end
+    if not best then say("nobody nearby") return end
+    startShadow(best)
 end)
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
@@ -3460,10 +3574,10 @@ profCounts.Text = ""
 profCounts.ZIndex = 42
 profCounts.Parent = profPanel
 
-local function profButton(text, x, wide, click)
+local function profButton(text, x, wide, click, row)
     local b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(wide, 30)
-    b.Position = UDim2.new(0, x, 1, -47)
+    b.Position = UDim2.new(0, x, 1, row or -47)
     b.BackgroundColor3 = CLR.panel
     b.BackgroundTransparency = 0.1
     b.BorderSizePixel = 0
@@ -3480,14 +3594,14 @@ local function profButton(text, x, wide, click)
     return b
 end
 
-B.profTp = profButton("teleport", 15, 96, function()
+B.profTp = profButton("teleport", 15, 74, function()
     if not profTarget then return end
     local c = profTarget.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root then teleportTo(root.CFrame) else say("no character") end
-end)
+end, -82)
 
-B.profSpy = profButton("spy", 121, 64, function()
+B.profSpy = profButton("spy", 95, 56, function()
     if not profTarget then return end
     if not profTarget.Character then say("they are not in this server") return end
     if B.spyTarget == profTarget then
@@ -3497,9 +3611,9 @@ B.profSpy = profButton("spy", 121, 64, function()
         startSpy(profTarget)
         B.profSpy.Text = "stop spy"
     end
-end)
+end, -82)
 
-B.profFly = profButton("fly", 191, 56, function()
+B.profFly = profButton("fly", 157, 48, function()
     if not profTarget then return end
     if not profTarget.Character then say("they are not in this server") return end
     local c = profTarget.Character
@@ -3512,11 +3626,20 @@ B.profFly = profButton("fly", 191, 56, function()
     else
         say("they have no character")
     end
+end, -82)
+
+B.profShadow = profButton("shadow", 15, 150, function()
+    if not profTarget then return end
+    if B.shadowTarget == profTarget then
+        stopShadow()
+    else
+        startShadow(profTarget)
+    end
 end)
 
-profButton("close", 253, 62, function()
+profButton("close", 211, 56, function()
     profPanel.Visible = false
-end)
+end, -82)
 
 B.profDrag = false
 local profFrom
@@ -3576,6 +3699,7 @@ local function openProfile(p)
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
     B.profFly.Text = B.spins[p.Character] and "stop fly" or "fly"
+    shadowPaint()
 
     task.spawn(function()
         local ok, info = pcall(function()
@@ -3820,6 +3944,7 @@ end
 Players.PlayerAdded:Connect(function() task.wait(0.5) buildPlayers() end)
 Players.PlayerRemoving:Connect(function(p)
     if B.spyTarget == p then stopSpy() end
+    if B.shadowTarget == p then stopShadow() end
     task.wait(0.2)
     buildPlayers()
 end)
