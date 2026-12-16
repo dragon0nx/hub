@@ -108,16 +108,6 @@ local function list(parent, gap, horizontal)
     return l
 end
 
-local function list(parent, gap, horizontal)
-    local l = Instance.new("UIListLayout")
-    l.Padding = UDim.new(0, gap or 6)
-    if horizontal then
-        l.FillDirection = Enum.FillDirection.Horizontal
-    end
-    l.Parent = parent
-    return l
-end
-
 local function pad(obj, l, t, r, b)
     local p = Instance.new("UIPadding")
     p.PaddingLeft = UDim.new(0, l or 0)
@@ -5378,24 +5368,33 @@ task.spawn(function()
 end)
 
 -- boot --------------------------------------------------------------
-showPage("favorites")
-rebuildFavorites()
-S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
-applyTheme(S.themeIdx)
-local savedTheme = S.parseHex(S.saved.themehex)
-if savedTheme then applyTheme(nil, savedTheme) end
-S.themeSlider.set(S.nearestF(CLR.pink))
-S.bgSlider.set(S.nearestF(CLR.bg))
-S.lineSlider.set(S.nearestF(CLR.hexline))
-S.restoreLook()
+local function boot()
+    showPage("favorites")
+    rebuildFavorites()
+    S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
+    applyTheme(S.themeIdx)
+    local savedTheme = S.parseHex(S.saved.themehex)
+    if savedTheme then applyTheme(nil, savedTheme) end
+    S.themeSlider.set(S.nearestF(CLR.pink))
+    S.bgSlider.set(S.nearestF(CLR.bg))
+    S.lineSlider.set(S.nearestF(CLR.hexline))
+    S.restoreLook()
+    S.booted = true
+    if next(S.saved) then print("dragon0nx: settings restored from disk") end
+    buildPlayers()
+    applyAll()
+end
+
+local booted, bootErr = pcall(boot)
+if not booted then
+    warn("dragon0nx: startup problem - " .. tostring(bootErr))
+end
 S.booted = true
-if next(S.saved) then print("dragon0nx: settings restored from disk") end
-buildPlayers()
-applyAll()
+
 LP.CharacterAdded:Connect(function()
     task.wait(1.2)
-    applyAll()
-    if NOFLY then stopFly() end
+    pcall(applyAll)
+    if NOFLY then pcall(stopFly) end
     if S.booted and S.saveSettings then pcall(S.saveSettings) end
 end)
 LP.CharacterRemoving:Connect(function()
@@ -5405,5 +5404,5 @@ Players.PlayerRemoving:Connect(function()
     if S.booted and S.saveSettings then pcall(S.saveSettings) end
 end)
 
-warn300()
+pcall(warn300)
 print("dragon0nx hub loaded  -  press J")
