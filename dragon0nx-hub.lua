@@ -740,6 +740,79 @@ pcall(function()
     end
 end)
 
+-- settings persistence ---------------------------------------------
+S.setFile = "dragon0nx_settings.txt"
+S.profPos = nil
+S.themeIdx = 1
+S.scaleIdx = 2
+S.extraBg = {}
+S.extraLn = {}
+
+S.fmtHex = function(col)
+    if typeof(col) ~= "Color3" then return nil end
+    local r = math.floor(col.R * 255)
+    local g = math.floor(col.G * 255)
+    local b = math.floor(col.B * 255)
+    return string.format("#%02x%02x%02x", r, g, b)
+end
+
+S.parseHex = function(raw)
+    local s = string.gsub(tostring(raw or ""), "#", "")
+    if #s ~= 6 then return nil end
+    local r = tonumber(string.sub(s, 1, 2), 16)
+    local g = tonumber(string.sub(s, 3, 4), 16)
+    local b = tonumber(string.sub(s, 5, 6), 16)
+    if not r or not g or not b then return nil end
+    return Color3.fromRGB(r, g, b)
+end
+
+S.saveSettings = function()
+    local lines = {}
+    if U.win then
+        local wp = U.win.Position
+        table.insert(lines, "win=" .. math.floor(wp.X.Offset) .. "," .. math.floor(wp.Y.Offset))
+    end
+    if S.profPos then
+        table.insert(lines, "prof=" .. math.floor(S.profPos.X) .. "," .. math.floor(S.profPos.Y))
+    end
+    table.insert(lines, "theme=" .. tostring(S.themeIdx))
+    table.insert(lines, "scale=" .. tostring(S.scaleIdx))
+    local bg = S.fmtHex(CLR.bg)
+    local ln = S.fmtHex(CLR.hexline)
+    if bg then table.insert(lines, "bg=" .. bg) end
+    if ln then table.insert(lines, "line=" .. ln) end
+    if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
+    if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
+    pcall(function() writefile(S.setFile, table.concat(lines, string.char(10))) end)
+end
+
+S.saved = {}
+pcall(function()
+    local raw = readfile(S.setFile)
+    if not raw or raw == "" then return end
+    for line in string.gmatch(raw, "[^%c]+") do
+        local k, v = string.match(line, "^(.-)=(.*)$")
+        if k and v and v ~= "" then S.saved[k] = v end
+    end
+end)
+
+S.splitPos = function(str)
+    local x, y = string.match(tostring(str or ""), "^(%-?%d+),(%-?%d+)$")
+    if not x then return nil end
+    return tonumber(x), tonumber(y)
+end
+
+if S.saved.bgs then
+    for hex in string.gmatch(S.saved.bgs, "#%x%x%x%x%x%x") do
+        if #S.extraBg < 24 then table.insert(S.extraBg, hex) end
+    end
+end
+if S.saved.lns then
+    for hex in string.gmatch(S.saved.lns, "#%x%x%x%x%x%x") do
+        if #S.extraLn < 24 then table.insert(S.extraLn, hex) end
+    end
+end
+
 S.cardRows = {}
 local rebuildFavorites
 S.cardActions = {}
@@ -3444,12 +3517,16 @@ UIS.InputChanged:Connect(function(input)
         local nx = math.clamp(pos.X.Offset + d.X, -150, vp.X - 150)
         local ny = math.clamp(pos.Y.Offset + d.Y, -10, vp.Y - 40)
         profPanel.Position = UDim2.fromOffset(nx, ny)
+        S.profPos = Vector2.new(nx, ny)
         profFrom = now
     end
 end)
 
 UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then B.profDrag = false end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and B.profDrag then
+        B.profDrag = false
+        S.saveSettings()
+    end
 end)
 
 local function openProfile(p)
@@ -3457,6 +3534,7 @@ local function openProfile(p)
         p = { UserId = p.UserId, Name = p.Name, DisplayName = p.DisplayName }
     end
     profTarget = p
+    if S.profPos then profPanel.Position = UDim2.fromOffset(S.profPos.X, S.profPos.Y) end
     profPanel.Visible = true
     profName.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
     profStats.Text = "loading..."
@@ -3872,12 +3950,14 @@ local function applyBackground(col)
     B.grad.BackgroundColor3 = col
     U.header.BackgroundColor3 = col
     B.bgNow.Text = "now " .. hexOf(col)
+    if S.saveSettings then S.saveSettings() end
 end
 
 local function applyLines(col)
     S.linePicked = true
     recolourHex(col)
     B.lineNow.Text = "now " .. hexOf(col)
+    if S.saveSettings then S.saveSettings() end
 end
 
 S.bgSwatches = {}
@@ -3925,6 +4005,37 @@ end
 
 for _, c in ipairs(S.lineCols) do
     swatch(B.lineGrid, lineLayout, S.lineSwatches, Color3.fromRGB(c[1], c[2], c[3]), applyLines)
+end
+
+local function addBgHex(hex)
+    local col = S.parseHex(hex)
+    if col then swatch(B.bgGrid, bgLayout, S.bgSwatches, col, applyBackground) end
+end
+
+local function addLnHex(hex)
+    local col = S.parseHex(hex)
+    if col then swatch(B.lineGrid, lineLayout, S.lineSwatches, col, applyLines) end
+end
+
+S.restoreLook = function()
+    local wx, wy = S.splitPos(S.saved.win)
+    if wx and wy then
+        U.win.Position = UDim2.fromOffset(math.clamp(wx, -200, 2200), math.clamp(wy, 0, 1400))
+    end
+    local px, py = S.splitPos(S.saved.prof)
+    if px and py then S.profPos = Vector2.new(px, py) end
+    for _, hex in ipairs(S.extraBg) do addBgHex(hex) end
+    for _, hex in ipairs(S.extraLn) do addLnHex(hex) end
+    local bg = S.parseHex(S.saved.bg)
+    if bg then applyBackground(bg) end
+    local ln = S.parseHex(S.saved.line)
+    if ln then applyLines(ln) end
+    S.applyScale(math.clamp(tonumber(S.saved.scale) or 2, 1, 3))
+    for _, arr in ipairs({ S.bgSwatches, S.lineSwatches }) do
+        for _, o in ipairs(arr) do
+            if o.st.Parent then o.st.Color = CLR.line end
+        end
+    end
 end
 
 heading("add your own colour")
@@ -4005,6 +4116,16 @@ local function applyHex(toLines)
     for _, o in ipairs(toLines and S.lineSwatches or S.bgSwatches) do
         if o.st.Parent then o.st.Color = CLR.line end
     end
+    local kept = S.fmtHex(col)
+    if kept then
+        local store = toLines and S.extraLn or S.extraBg
+        local seen = false
+        for _, h in ipairs(store) do
+            if h == kept then seen = true end
+        end
+        if not seen and #store < 24 then table.insert(store, kept) end
+    end
+    if S.saveSettings then S.saveSettings() end
     B.hexBox.Text = ""
 end
 
@@ -4068,6 +4189,8 @@ applyTheme = function(idx)
         if ob.Parent then fn() else S.tints[ob] = nil end
     end
     if styleRow then mark(styleRow, a[1], true) end
+    S.themeIdx = idx
+    if S.saveSettings then S.saveSettings() end
 end
 
 heading("shortcut")
@@ -4445,7 +4568,15 @@ U.scaleRow.BackgroundTransparency = 1
 U.scaleRow.Parent = B.settingsBox
 U.scaleList = list(U.scaleRow, 6, true)
 
-for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
+S.scaleVals = { { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }
+
+S.applyScale = function(idx)
+    local entry = S.scaleVals[idx] or S.scaleVals[2]
+    S.scaleIdx = idx
+    U.win.Size = UDim2.fromOffset(math.floor(560 * entry[2]), math.floor(560 * entry[2]))
+end
+
+for si, entry in ipairs(S.scaleVals) do
     local b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(44, 28)
     b.BackgroundColor3 = CLR.card
@@ -4460,7 +4591,8 @@ for _, entry in ipairs({ { "s", 0.85 }, { "m", 1 }, { "l", 1.15 } }) do
     corner(b, 7)
     stroke(b, CLR.line, 1)
     b.MouseButton1Click:Connect(function()
-        U.win.Size = UDim2.fromOffset(math.floor(560 * entry[2]), math.floor(560 * entry[2]))
+        S.applyScale(si)
+        S.saveSettings()
     end)
 end
 
@@ -4528,7 +4660,10 @@ UIS.InputChanged:Connect(function(input)
     end
 end)
 UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then U.dragging = false end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        if U.dragging then S.saveSettings() end
+        U.dragging = false
+    end
 end)
 
 -- keybind -----------------------------------------------------------
@@ -4570,11 +4705,24 @@ _G.dragon0nxHotkeyConn = UIS.InputBegan:Connect(function(input, processed)
     end
 end)
 
-B.minBtn.MouseButton1Click:Connect(function() U.win.Visible = false end)
+B.minBtn.MouseButton1Click:Connect(function()
+    S.saveSettings()
+    U.win.Visible = false
+end)
 B.closeBtn.MouseButton1Click:Connect(function()
+    S.saveSettings()
     stopFly()
     clearAirPad()
     U.win.Visible = false
+end)
+game:BindToClose(function()
+    pcall(S.saveSettings)
+end)
+task.spawn(function()
+    while true do
+        task.wait(25)
+        if U.win and S.saveSettings then pcall(S.saveSettings) end
+    end
 end)
 
 -- DEV page (owner only) ---------------------------------------------
@@ -4749,7 +4897,9 @@ end)
 -- boot --------------------------------------------------------------
 showPage("favorites")
 rebuildFavorites()
-applyTheme(1)
+S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
+applyTheme(S.themeIdx)
+S.restoreLook()
 buildPlayers()
 applyAll()
 LP.CharacterAdded:Connect(function()
