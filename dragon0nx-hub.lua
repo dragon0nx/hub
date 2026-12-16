@@ -1946,7 +1946,7 @@ local function mvPaint()
     for kind, btn in pairs(B.profMv) do
         local on = B.profWho ~= nil and B.mv[B.profWho] ~= nil and B.mv[B.profWho].kind == kind
         pcall(function()
-            btn.Text = on and "stop" or kind
+            btn.Text = on and (kind == "scare" and "back" or "stop") or kind
             btn.BackgroundColor3 = on and CLR.pink or CLR.panel
             btn.TextColor3 = on and CLR.pinkDim or CLR.txt
         end)
@@ -1965,6 +1965,17 @@ local function mvDrop(p, quiet)
     if not st then return false end
     B.mv[p] = nil
     local c = LP.Character
+    -- jump scare is a one-shot: letting go puts me back where I started
+    if st.kind == "scare" and st.home then
+        local hr = c and c:FindFirstChild("HumanoidRootPart")
+        if hr then
+            pcall(function()
+                hr.CFrame = st.home
+                hr.AssemblyLinearVelocity = Vector3.zero
+                hr.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+    end
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if h then
         pcall(function()
@@ -2052,23 +2063,15 @@ local function mvStep()
                 end
                 cf = CFrame.new(st.pos) * rot
             else
-                -- scare: sink under their feet, burst up, stand a beat, drop again
-                if st.wait > 0 then
-                    st.wait = st.wait - gap
-                    if st.wait <= 0 then st.dir = 1 end
-                elseif st.hold > 0 then
-                    st.hold = st.hold - gap
-                    if st.hold <= 0 then st.dir = -1 end
-                else
-                    st.rise = math.clamp(st.rise + gap * st.speed * st.dir, st.floor, st.top)
-                    if st.dir > 0 and st.rise >= st.top then
-                        st.hold = 1
-                    elseif st.dir < 0 and st.rise <= st.floor then
-                        st.wait = 1.2
-                    end
+                -- scare: I start fully under the ground, shoot straight up to
+                -- standing in front of them, and stay there until clicked again
+                st.t = st.t + gap
+                local up = math.clamp(st.t / st.dur, 0, 1)
+                local e = 1 - (1 - up) * (1 - up) * (1 - up)
+                cf = CFrame.new(st.spot.X, st.fromY + (st.standY - st.fromY) * e, st.spot.Z) * st.rot
+                if up >= 1 then
+                    pcall(function() mhum:ChangeState(Enum.HumanoidStateType.Running) end)
                 end
-                local pos = base + look * st.radius + Vector3.new(0, st.rise, 0)
-                cf = CFrame.lookAt(pos, base + Vector3.new(0, 2.5, 0))
             end
             pcall(function()
                 mroot.CFrame = cf
@@ -2112,14 +2115,24 @@ local function mvStart(p, kind, quiet)
         st.high = 3.55
         st.tracks = sitTracks(mc)
     else
-        st.radius = 3.4
-        st.speed = 26
-        st.top = 1.9
-        st.floor = -3.8
-        st.rise = st.floor
-        st.dir = 1
-        st.hold = 0
-        st.wait = 0
+        -- jump scare: remember where I stood so letting go puts me right back
+        st.home = mroot.CFrame
+        local look = troot.CFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, 1) end
+        local spot = troot.Position + flat.Unit * 3.4
+        local floorY = groundUnder(spot) or (troot.Position.Y - 3)
+        local myFloor = groundUnder(mroot.Position)
+        local off = myFloor and (mroot.Position.Y - myFloor) or 3
+        off = math.clamp(off, 2, 3.5)
+        st.spot = Vector3.new(spot.X, 0, spot.Z)
+        st.standY = floorY + off
+        st.fromY = st.standY - 6.2
+        st.t = 0
+        st.dur = 0.3
+        local dx, dz = troot.Position.X - spot.X, troot.Position.Z - spot.Z
+        if dx * dx + dz * dz < 0.01 then dx, dz = 0, 1 end
+        st.rot = CFrame.lookAt(Vector3.zero, Vector3.new(dx, 0, dz))
     end
     B.mv[p] = st
     pcall(function() mhum.AutoRotate = false end)
@@ -2154,13 +2167,12 @@ local function mvNearest()
 end
 
 local function mvCardClick(kind, row)
+    for p, st in pairs(B.mv) do
+        if st.kind == kind then mvDrop(p) return end
+    end
     local p = mvNearest()
     if not p then say("nobody nearby") return end
-    if B.mv[p] and B.mv[p].kind == kind then
-        mvDrop(p)
-    else
-        mvStart(p, kind)
-    end
+    mvStart(p, kind)
 end
 
 -- teleport ----------------------------------------------------------
@@ -2748,7 +2760,7 @@ B.cardMv.orbit = orbitRow
 sitRow = card("Sit", "perches you on their head", function() mvCardClick("sit", sitRow) end)
 B.cardMv.sit = sitRow
 
-scareRow = card("Jump Scare", "pops you in their face", function() mvCardClick("scare", scareRow) end)
+scareRow = card("Jump Scare", "rises up in their face", function() mvCardClick("scare", scareRow) end)
 B.cardMv.scare = scareRow
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
