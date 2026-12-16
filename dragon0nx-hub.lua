@@ -2936,11 +2936,34 @@ local function infJumpAnim(char)
     end
 end
 
+-- the game's own jump is switched off while the card is on: a held space bar
+-- makes the engine jump again the moment you land, and that is the endless
+-- bouncing. The card does every jump itself, one per fresh press.
+local function infJumpBlock(char, block)
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, not block)
+    end)
+end
+
+-- a respawn builds a brand new humanoid with its own jump switched back on,
+-- so the block has to follow the character
+if _G.dragon0nxInfJumpChar then
+    pcall(function() _G.dragon0nxInfJumpChar:Disconnect() end)
+end
+_G.dragon0nxInfJumpChar = LP.CharacterAdded:Connect(function(c)
+    if not B.infJump then return end
+    local hum = c:WaitForChild("Humanoid", 10)
+    if hum then infJumpBlock(c, true) end
+end)
+
 local function infJumpNow()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if not root or not hum or hum.Health <= 0 then return end
+    infJumpBlock(c, true)
     local sp = 50
     if hum.UseJumpPower then
         sp = hum.JumpPower or 50
@@ -2954,7 +2977,6 @@ local function infJumpNow()
             root.AssemblyLinearVelocity = Vector3.new(v.X, sp, v.Z)
         end)
     end
-    pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
     infJumpAnim(c)
 end
 
@@ -2963,13 +2985,16 @@ local function setInfJump(on)
     local list = infJumpConns
     infJumpConns = {}
     for _, c in ipairs(list) do pcall(function() c:Disconnect() end) end
-    if not on then
-        B.infJumpHeld = false
-        return
-    end
+    B.infJumpHeld = false
+    B.infJumpTouch = false
+    B.infJumpReq = 0
+    -- card off: hand the game its own jump back, so normal space bar jumping
+    -- works again
+    infJumpBlock(LP.Character, on)
+    if not on then return end
     -- space and pad A: InputBegan is one event per press, so holding the key
-    -- gives one jump. The engine's JumpRequest repeats while held, which is
-    -- what made holding climb before.
+    -- gives exactly one jump. With the engine's own jump switched off there
+    -- is nothing left to re-jump you when you land.
     table.insert(infJumpConns, UIS.InputBegan:Connect(function(input)
         if not B.infJump then return end
         if UIS:GetFocusedTextBox() then return end
@@ -2985,16 +3010,24 @@ local function setInfJump(on)
             B.infJumpHeld = false
         end
     end))
-    -- the touch jump button has no key code: JumpRequest covers a tap, and is
-    -- ignored while space is down so the key path stays one press, one jump
+    -- the touch jump button has no key code. Roblox repeats JumpRequest every
+    -- frame while it is held, so one tap counts once: the latch clears on the
+    -- first heartbeat where those requests have stopped coming.
     table.insert(infJumpConns, UIS.JumpRequest:Connect(function()
+        B.infJumpReq = os.clock()
         if not B.infJump then return end
         if UIS:GetFocusedTextBox() then return end
-        if UIS:IsKeyDown(Enum.KeyCode.Space) or UIS:IsKeyDown(Enum.KeyCode.ButtonA) then return end
+        if B.infJumpHeld then return end
+        if B.infJumpTouch then return end
+        B.infJumpTouch = true
         infJumpNow()
     end))
+    table.insert(infJumpConns, RunService.Heartbeat:Connect(function()
+        if B.infJumpTouch and os.clock() - (B.infJumpReq or 0) > 0.12 then
+            B.infJumpTouch = false
+        end
+    end))
 end
-
 infRow = card("Infinite Jump", "OFF", function()
     local on = infRow:GetAttribute("on")
     on = not on
