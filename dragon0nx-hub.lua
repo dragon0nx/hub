@@ -4195,27 +4195,46 @@ S.rampCol = function(f)
     return Color3.fromHSV(math.clamp((f - 0.08) / 0.70, 0, 1), 1, 1)
 end
 
-S.rampSeq = function()
+-- The same hue travel, pulled right down so the strip only offers shades that
+-- make sense as a panel background. Still pure RGB, still theme-independent:
+-- black at the left, dim hues through the middle, a soft grey at the right.
+S.rampColDark = function(f)
+    f = math.clamp(f, 0, 1)
+    if f <= 0.08 then
+        local k = f / 0.08
+        return Color3.fromRGB(128 * k, 23 * k, 23 * k)
+    end
+    if f >= 0.78 then
+        local k = math.clamp((f - 0.78) / 0.22, 0, 1)
+        return Color3.fromHSV(1, 0.82 * (1 - k), 0.50 + 0.24 * k)
+    end
+    return Color3.fromHSV(math.clamp((f - 0.08) / 0.70, 0, 1), 0.82, 0.50)
+end
+
+S.rampSeq = function(ramp)
+    local fn = ramp or S.rampCol
     local keys = {}
     for i = 0, 18 do
         local t = i / 18
-        table.insert(keys, ColorSequenceKeypoint.new(t, S.rampCol(t)))
+        table.insert(keys, ColorSequenceKeypoint.new(t, fn(t)))
     end
     return ColorSequence.new(keys)
 end
 
-S.nearestF = function(col)
+S.nearestF = function(col, ramp)
+    local fn = ramp or S.rampCol
     local best, bd = 0.86, math.huge
     for i = 0, 100 do
         local f = i / 100
-        local c = S.rampCol(f)
+        local c = fn(f)
         local d = (c.R - col.R) ^ 2 + (c.G - col.G) ^ 2 + (c.B - col.B) ^ 2
         if d < bd then bd = d; best = f end
     end
     return best
 end
 
-S.mkSlider = function(host, apply)
+S.mkSlider = function(host, apply, ramp)
+    local rf = ramp or S.rampCol
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(1, -10, 0, 22)
     bar.Position = UDim2.new(0, 5, 0, 0)
@@ -4226,10 +4245,10 @@ S.mkSlider = function(host, apply)
     table.insert(S.themedLines, stroke(bar, CLR.line, 1))
 
     local grad = Instance.new("UIGradient")
-    grad.Color = S.rampSeq()
+    grad.Color = S.rampSeq(rf)
     grad.Parent = bar
     S.rampFix = S.rampFix or {}
-    table.insert(S.rampFix, grad)
+    table.insert(S.rampFix, { g = grad, r = rf })
 
     local knob = Instance.new("Frame")
     knob.Size = UDim2.fromOffset(10, 26)
@@ -4254,7 +4273,7 @@ S.mkSlider = function(host, apply)
     end
     local function fromX(x)
         place((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1))
-        apply(S.rampCol(self.f))
+        apply(rf(self.f))
     end
     bar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -4412,7 +4431,7 @@ local function applyBackground(col)
     B.grad.BackgroundColor3 = col
     U.header.BackgroundColor3 = col
     B.bgNow.Text = "now " .. hexOf(col)
-    if S.bgSlider then S.bgSlider.set(S.nearestF(col)) end
+    if S.bgSlider then S.bgSlider.set(S.nearestF(col, S.rampColDark)) end
     if S.saveSettings then S.saveSettings() end
 end
 
@@ -4425,7 +4444,7 @@ local function applyLines(col)
 end
 
 S.themeSlider = S.mkSlider(B.themeSliderBox, function(col) applyTheme(nil, col) end)
-S.bgSlider = S.mkSlider(B.bgSliderBox, applyBackground)
+S.bgSlider = S.mkSlider(B.bgSliderBox, applyBackground, S.rampColDark)
 S.lineSlider = S.mkSlider(B.lineSliderBox, applyLines)
 
 S.bgSwatches = {}
@@ -4662,14 +4681,15 @@ applyTheme = function(idx, col)
         if st.Parent then st.Color = CLR.line end
     end
 
-    -- the strips stay black-to-white RGB no matter what the accent is; only the
+    -- every strip is rebuilt from its own fixed RGB ramp no matter what the
+    -- accent is (bright for theme and lines, dark for the background); only the
     -- border and the knob of each slider are allowed to follow the theme
     if S.rampFix then
         local keepRamp = {}
-        for _, g in ipairs(S.rampFix) do
-            if g.Parent then
-                g.Color = S.rampSeq()
-                table.insert(keepRamp, g)
+        for _, e in ipairs(S.rampFix) do
+            if e.g.Parent then
+                e.g.Color = S.rampSeq(e.r)
+                table.insert(keepRamp, e)
             end
         end
         S.rampFix = keepRamp
@@ -5438,7 +5458,7 @@ local function boot()
     local savedTheme = S.parseHex(S.saved.themehex)
     if savedTheme then applyTheme(nil, savedTheme) end
     S.themeSlider.set(S.nearestF(CLR.pink))
-    S.bgSlider.set(S.nearestF(CLR.bg))
+    S.bgSlider.set(S.nearestF(CLR.bg, S.rampColDark))
     S.lineSlider.set(S.nearestF(CLR.hexline))
     S.restoreLook()
     S.paintCards()
