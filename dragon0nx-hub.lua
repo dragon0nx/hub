@@ -2873,7 +2873,68 @@ end)
 
 -- infinite jump ------------------------------------------------------
 B.infJump = false
-local infJumpConn
+local infJumpConns = {}
+local infJumpTrack, infJumpChar
+
+-- the jump animation the character already owns: whatever the game's own
+-- Animate script keeps for "jump", else the stock one for this rig
+local function infJumpAnimId(char)
+    local function scan(root)
+        for _, d in ipairs(root:GetDescendants()) do
+            if d:IsA("Animation") and d.AnimationId ~= ""
+                and string.find(string.lower(d.Name), "jump", 1, true) then
+                return d.AnimationId
+            end
+        end
+        return nil
+    end
+    local an = char:FindFirstChild("Animate")
+    local found = an and scan(an) or nil
+    if not found then found = scan(char) end
+    if found then return found end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+        return "rbxassetid://125750702"
+    end
+    return "rbxassetid://507765000"
+end
+
+-- the jump pose, restarted from frame one on every single press, above the
+-- Animate script so idle and fall cannot cover it while it runs
+local function infJumpAnim(char)
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        local okA, newA = pcall(function()
+            local a0 = Instance.new("Animator")
+            a0.Parent = hum
+            return a0
+        end)
+        animator = okA and newA or nil
+    end
+    if not animator then return end
+    if infJumpChar ~= char or not infJumpTrack then
+        infJumpChar, infJumpTrack = char, nil
+        local a = Instance.new("Animation")
+        a.AnimationId = infJumpAnimId(char)
+        local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
+        if ok and tr then
+            pcall(function()
+                tr.Priority = Enum.AnimationPriority.Action2
+                tr.Looped = false
+            end)
+            infJumpTrack = tr
+        end
+    end
+    if infJumpTrack then
+        pcall(function()
+            infJumpTrack:Stop(0)
+            infJumpTrack.TimePosition = 0
+            infJumpTrack:Play(0.05)
+        end)
+    end
+end
 
 local function infJumpNow()
     local c = LP.Character
@@ -2894,17 +2955,44 @@ local function infJumpNow()
         end)
     end
     pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    infJumpAnim(c)
 end
 
 local function setInfJump(on)
     B.infJump = on
-    if infJumpConn then infJumpConn:Disconnect() infJumpConn = nil end
-    if not on then return end
-    infJumpConn = UIS.JumpRequest:Connect(function()
+    local list = infJumpConns
+    infJumpConns = {}
+    for _, c in ipairs(list) do pcall(function() c:Disconnect() end) end
+    if not on then
+        B.infJumpHeld = false
+        return
+    end
+    -- space and pad A: InputBegan is one event per press, so holding the key
+    -- gives one jump. The engine's JumpRequest repeats while held, which is
+    -- what made holding climb before.
+    table.insert(infJumpConns, UIS.InputBegan:Connect(function(input)
         if not B.infJump then return end
         if UIS:GetFocusedTextBox() then return end
+        local k = input.KeyCode
+        if k ~= Enum.KeyCode.Space and k ~= Enum.KeyCode.ButtonA then return end
+        if B.infJumpHeld then return end
+        B.infJumpHeld = true
         infJumpNow()
-    end)
+    end))
+    table.insert(infJumpConns, UIS.InputEnded:Connect(function(input)
+        local k = input.KeyCode
+        if k == Enum.KeyCode.Space or k == Enum.KeyCode.ButtonA then
+            B.infJumpHeld = false
+        end
+    end))
+    -- the touch jump button has no key code: JumpRequest covers a tap, and is
+    -- ignored while space is down so the key path stays one press, one jump
+    table.insert(infJumpConns, UIS.JumpRequest:Connect(function()
+        if not B.infJump then return end
+        if UIS:GetFocusedTextBox() then return end
+        if UIS:IsKeyDown(Enum.KeyCode.Space) or UIS:IsKeyDown(Enum.KeyCode.ButtonA) then return end
+        infJumpNow()
+    end))
 end
 
 infRow = card("Infinite Jump", "OFF", function()
@@ -2913,7 +3001,7 @@ infRow = card("Infinite Jump", "OFF", function()
     infRow:SetAttribute("on", on)
     setInfJump(on)
     mark(infRow, on and "ON" or "OFF", on)
-    say(on and "infinite jump on - tap space in the air" or "infinite jump off", on)
+    say(on and "infinite jump on - press space each time" or "infinite jump off", on)
 end)
 
 B.dashing = false
