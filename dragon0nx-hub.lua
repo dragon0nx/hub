@@ -1919,6 +1919,160 @@ local function startShadow(p, quiet)
     return true
 end
 
+-- orbit / freeze / drag ----------------------------------------------
+-- Three ways to move somebody else's body. All of them rewrite the CFrame
+-- every single frame, after their client has already had its turn, because
+-- their client owns that body and anything written once gets clobbered.
+B.mv = {}
+B.mvConn = nil
+B.cardMv = {}
+B.profMv = {}
+-- B.profWho is set by openProfile; profTarget is declared long after this
+-- block, so the paint has to read a field instead of the local.
+local mvKindList = { "orbit", "freeze", "drag" }
+
+local function mvPaint()
+    for kind, btn in pairs(B.profMv) do
+        local on = B.profWho ~= nil and B.mv[B.profWho] ~= nil and B.mv[B.profWho].kind == kind
+        pcall(function()
+            btn.Text = on and "stop" or kind
+            btn.BackgroundColor3 = on and CLR.pink or CLR.panel
+            btn.TextColor3 = on and CLR.pinkDim or CLR.txt
+        end)
+    end
+    for kind, row in pairs(B.cardMv) do
+        local any = false
+        for _, st in pairs(B.mv) do
+            if st.kind == kind then any = true end
+        end
+        mark(row, any and "ON" or "OFF", any)
+    end
+end
+
+local function mvDrop(p, quiet)
+    local st = B.mv[p]
+    if not st then return false end
+    B.mv[p] = nil
+    local c = p.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if h then
+        pcall(function()
+            h.WalkSpeed = st.speed
+            h.AutoRotate = true
+        end)
+    end
+    if B.mvConn and not next(B.mv) then
+        pcall(function() B.mvConn:Disconnect() end)
+        B.mvConn = nil
+    end
+    mvPaint()
+    if not quiet then say(st.kind .. " off - " .. p.Name .. " released") end
+    return true
+end
+
+local function mvStep()
+    local mc = LP.Character
+    local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
+    if not mroot then return end
+    local now = os.clock()
+    for p, st in pairs(B.mv) do
+        local tc = p.Character
+        local troot = tc and tc:FindFirstChild("HumanoidRootPart")
+        local thum = tc and tc:FindFirstChildOfClass("Humanoid")
+        if not troot or not thum or thum.Health <= 0 then
+            mvDrop(p, true)
+        elseif st.kind == "orbit" then
+            local gap = now - st.last
+            if gap > 0.2 then gap = 0.2 end
+            st.last = now
+            st.angle = st.angle + st.spin * gap
+            local base = mroot.Position
+            local pos = base + Vector3.new(math.cos(st.angle) * st.radius, st.high, math.sin(st.angle) * st.radius)
+            pcall(function()
+                troot.CFrame = CFrame.lookAt(pos, Vector3.new(base.X, pos.Y, base.Z))
+                troot.AssemblyLinearVelocity = Vector3.zero
+                troot.AssemblyAngularVelocity = Vector3.zero
+            end)
+        elseif st.kind == "freeze" then
+            pcall(function()
+                troot.CFrame = st.spot
+                troot.AssemblyLinearVelocity = Vector3.zero
+                troot.AssemblyAngularVelocity = Vector3.zero
+                if thum.WalkSpeed ~= 0 then thum.WalkSpeed = 0 end
+            end)
+        elseif st.kind == "drag" then
+            local pos = mroot.Position - mroot.CFrame.LookVector * 5
+            pcall(function()
+                troot.CFrame = CFrame.lookAt(pos, pos + mroot.CFrame.LookVector)
+                troot.AssemblyLinearVelocity = Vector3.zero
+                troot.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+    end
+end
+
+local function mvStart(p, kind, quiet)
+    if not p then return false end
+    local tc = p.Character
+    local troot = tc and tc:FindFirstChild("HumanoidRootPart")
+    local thum = tc and tc:FindFirstChildOfClass("Humanoid")
+    if not troot or not thum or thum.Health <= 0 then
+        say("they are not in this server")
+        return false
+    end
+    local old = B.mv[p]
+    if old then mvDrop(p, true) end
+    local st = { kind = kind, player = p, speed = thum.WalkSpeed, last = os.clock(), angle = 0 }
+    if kind == "orbit" then
+        st.spin = 1.5
+        st.radius = 6
+        st.high = 2.4
+        st.angle = math.random() * 6.283
+    elseif kind == "freeze" then
+        st.spot = troot.CFrame
+    end
+    B.mv[p] = st
+    if not B.mvConn then B.mvConn = RunService.RenderStepped:Connect(mvStep) end
+    mvPaint()
+    if not quiet then say(kind .. " - " .. p.Name, true) end
+    return true
+end
+
+local function mvToggle(p, row)
+    for _, kind in ipairs(mvKindList) do
+        if row == B.cardMv[kind] then
+            if B.mv[p] and B.mv[p].kind == kind then mvDrop(p) else mvStart(p, kind) end
+            return
+        end
+    end
+end
+
+local function mvNearest()
+    local mc = LP.Character
+    local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
+    if not mroot then return nil end
+    local best, bestD = nil, 400
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local orp = plr ~= LP and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+        if orp then
+            local d = (orp.Position - mroot.Position).Magnitude
+            if d < bestD then best, bestD = plr, d end
+        end
+    end
+    return best
+end
+
+local function mvCardClick(kind, row)
+    local p = mvNearest()
+    if not p then say("nobody nearby") return end
+    if B.mv[p] and B.mv[p].kind == kind then
+        mvDrop(p)
+    else
+        mvStart(p, kind)
+        row = row
+    end
+end
+
 -- teleport ----------------------------------------------------------
 local function teleportTo(target)
     local c = LP.Character
@@ -2504,6 +2658,17 @@ shadowRow = card("Shadow", "locks you at their right side", function()
     if not best then say("nobody nearby") return end
     startShadow(best)
 end)
+
+local orbitRow, freezeRow, dragRow
+
+orbitRow = card("Orbit", "circles them round you", function() mvCardClick("orbit", orbitRow) end)
+B.cardMv.orbit = orbitRow
+
+freezeRow = card("Freeze", "pins them where they stand", function() mvCardClick("freeze", freezeRow) end)
+B.cardMv.freeze = freezeRow
+
+dragRow = card("Drag", "hauls them along behind you", function() mvCardClick("drag", dragRow) end)
+B.cardMv.drag = dragRow
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
     local on = ragRow:GetAttribute("on")
@@ -3677,14 +3842,29 @@ B.profFly = profButton("fly", 157, 48, function()
     end
 end, -82)
 
-B.profShadow = profButton("shadow", 15, 150, function()
+B.profShadow = profButton("shadow", 15, 66, function()
     if not profTarget then return end
     if B.shadowTarget == profTarget then
         stopShadow()
     else
         startShadow(profTarget)
     end
-end)
+end, -47)
+
+B.profMv.orbit = profButton("orbit", 86, 56, function()
+    if not profTarget then return end
+    if B.mv[profTarget] and B.mv[profTarget].kind == "orbit" then mvDrop(profTarget) else mvStart(profTarget, "orbit") end
+end, -47)
+
+B.profMv.freeze = profButton("freeze", 147, 56, function()
+    if not profTarget then return end
+    if B.mv[profTarget] and B.mv[profTarget].kind == "freeze" then mvDrop(profTarget) else mvStart(profTarget, "freeze") end
+end, -47)
+
+B.profMv.drag = profButton("drag", 208, 56, function()
+    if not profTarget then return end
+    if B.mv[profTarget] and B.mv[profTarget].kind == "drag" then mvDrop(profTarget) else mvStart(profTarget, "drag") end
+end, -47)
 
 profButton("close", 211, 56, function()
     profPanel.Visible = false
@@ -3751,6 +3931,8 @@ openProfile = function(p)
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
     B.profFly.Text = B.spins[p.Character] and "stop fly" or "fly"
+    B.profWho = p
+    mvPaint()
     shadowPaint()
 
     task.spawn(function()
@@ -4104,6 +4286,7 @@ Players.PlayerAdded:Connect(function() task.wait(0.5) buildPlayers() end)
 Players.PlayerRemoving:Connect(function(p)
     if B.spyTarget == p then stopSpy() end
     if B.shadowTarget == p then stopShadow() end
+    if B.mv[p] then mvDrop(p, true) end
     task.wait(0.2)
     buildPlayers()
 end)
