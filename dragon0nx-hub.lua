@@ -3833,14 +3833,14 @@ profCounts.Parent = profPanel
 profFriendMode = "friends"
 B.profSw = {}
 profFriendTabs = Instance.new("Frame")
-profFriendTabs.Size = UDim2.fromOffset(160, 20)
+profFriendTabs.Size = UDim2.fromOffset(240, 20)
 profFriendTabs.Position = UDim2.fromOffset(15, 130)
 profFriendTabs.BackgroundTransparency = 1
 profFriendTabs.ZIndex = 42
 profFriendTabs.Parent = profPanel
 list(profFriendTabs, 6, true)
 
-for _, def in ipairs({ { "friends", "friends" }, { "following", "following" } }) do
+for _, def in ipairs({ { "friends", "friends" }, { "followers", "followers" }, { "following", "following" } }) do
     local b = tabBtn(profFriendTabs, def[2])
     b.ZIndex = 43
     B.profSw[def[1]] = b
@@ -3853,11 +3853,12 @@ end
 paintTabs(B.profSw, profFriendMode)
 
 profFriendsHint = Instance.new("TextLabel")
-profFriendsHint.Size = UDim2.new(1, -30, 0, 16)
-profFriendsHint.Position = UDim2.fromOffset(15, 150)
+profFriendsHint.Size = UDim2.new(1, -30, 0, 26)
+profFriendsHint.Position = UDim2.fromOffset(15, 146)
 profFriendsHint.BackgroundTransparency = 1
 profFriendsHint.Font = Enum.Font.Gotham
 profFriendsHint.TextSize = 10
+profFriendsHint.TextWrapped = true
 profFriendsHint.TextXAlignment = Enum.TextXAlignment.Left
 profFriendsHint.TextColor3 = CLR.muted
 profFriendsHint.Text = "loading..."
@@ -3867,8 +3868,8 @@ profFriendsHint.Parent = profPanel
 
 profFriendsScroll = Instance.new("ScrollingFrame")
 profFriendsScroll.Name = "ProfList"
-profFriendsScroll.Size = UDim2.new(1, -30, 1, -270)
-profFriendsScroll.Position = UDim2.fromOffset(15, 172)
+profFriendsScroll.Size = UDim2.new(1, -30, 1, -278)
+profFriendsScroll.Position = UDim2.fromOffset(15, 180)
 profFriendsScroll.BackgroundTransparency = 1
 profFriendsScroll.BorderSizePixel = 0
 profFriendsScroll.ScrollBarThickness = 3
@@ -3993,6 +3994,78 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
+-- profile list helpers ---------------------------------------------
+-- One cached count request per user+list, shared by the counts line and
+-- the list loader so opening a profile doesn't fire duplicates into the
+-- friends host's 20-per-minute limit.
+local profCntCache = {}
+local function profCount(uid, path)
+    local key = tostring(uid) .. ":" .. path
+    local hit = profCntCache[key]
+    if hit and (os.time() - hit.t) < 120 then return hit.n end
+    local ok, n = pcall(function()
+        return B.HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/" .. uid .. "/" .. path .. "/count")).count
+    end)
+    if ok and type(n) == "number" then
+        profCntCache[key] = { n = n, t = os.time() }
+        return n
+    end
+    return nil
+end
+
+-- The friends list comes back with ids only for a game client (names are
+-- blank without a login cookie), so names are resolved in one batch call.
+local function profNames(ids)
+    local out = {}
+    if #ids == 0 then return out end
+    local fn = (syn and syn.request) or (http and http.request) or http_request or request
+    if fn then
+        for i = 1, #ids, 50 do
+            local chunk = {}
+            local last = math.min(i + 49, #ids)
+            for j = i, last do table.insert(chunk, ids[j]) end
+            local function ask(tok)
+                local hdr = { ["Content-Type"] = "application/json" }
+                if tok then hdr["X-CSRF-TOKEN"] = tok end
+                return fn({ Url = "https://users.roblox.com/v1/users", Method = "POST",
+                    Body = B.HS:JSONEncode({ userIds = chunk }), Headers = hdr })
+            end
+            local ok, r = pcall(ask, nil)
+            if ok and r and type(r) == "table" and type(r.Headers) == "table" and r.StatusCode ~= 200 then
+                for k, v in pairs(r.Headers) do
+                    if string.lower(k) == "x-csrf-token" then
+                        local ok2, r2 = pcall(ask, v)
+                        if ok2 and r2 then r = r2 end
+                        break
+                    end
+                end
+            end
+            if ok and r and type(r.Body) == "string" then
+                local ok2, arr = pcall(function() return B.HS:JSONDecode(r.Body) end)
+                if ok2 and type(arr) == "table" then
+                    for _, u in ipairs(arr) do
+                        if u.id and u.name then out[u.id] = { name = u.name, disp = u.displayName } end
+                    end
+                end
+            end
+            if last < #ids then task.wait(0.2) end
+        end
+    end
+    local triedPer = 0
+    for _, id in ipairs(ids) do
+        if not out[id] and triedPer < 16 then
+            triedPer = triedPer + 1
+            local ok, info = pcall(function()
+                return B.HS:JSONDecode(game:HttpGet("https://users.roblox.com/v1/users/" .. id))
+            end)
+            if ok and type(info) == "table" and info.name then
+                out[id] = { name = info.name, disp = info.displayName }
+            end
+        end
+    end
+    return out
+end
+
 openProfile = function(p)
     if type(p) == "table" then
         p = { UserId = p.UserId, Name = p.Name, DisplayName = p.DisplayName }
@@ -4017,6 +4090,9 @@ openProfile = function(p)
             return B.HS:JSONDecode(game:HttpGet("https://users.roblox.com/v1/users/" .. p.UserId))
         end)
         if profTarget ~= p then return end
+        if ok and info and info.name then
+            profName.Text = (info.displayName or info.name) .. "  (@" .. info.name .. ")"
+        end
         if ok and info and info.created then
             local y, m, d = string.match(info.created, "(%d+)-(%d+)-(%d+)")
             local joined = y and os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })
@@ -4026,18 +4102,16 @@ openProfile = function(p)
             profStats.Text = "could not read account info"
         end
 
-        task.wait(0.9)
-        local function cnt(path)
-            local okc, n = pcall(function()
-                return B.HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/" .. p.UserId .. "/" .. path)).count
-            end)
-            if okc and type(n) == "number" then return tostring(n) end
+        task.wait(0.5)
+        local function cnt(name)
+            local n = profCount(p.UserId, name)
+            if type(n) == "number" then return tostring(n) end
             return "-"
         end
         if profTarget ~= p then return end
-        profCounts.Text = cnt("friends/count") .. " friends    "
-            .. cnt("followers/count") .. " followers    "
-            .. cnt("followings/count") .. " following"
+        profCounts.Text = cnt("friends") .. " friends    "
+            .. cnt("followers") .. " followers    "
+            .. cnt("followings") .. " following"
     end)
 end
 
@@ -4072,7 +4146,11 @@ local function profFriendRow(id, name, disp)
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
     lbl.TextColor3 = CLR.txt
-    lbl.Text = (disp or name) .. "  (@" .. name .. ")"
+    if name and name ~= "" and name ~= tostring(id) then
+        lbl.Text = (disp or name) .. "  (@" .. name .. ")"
+    else
+        lbl.Text = "user " .. id
+    end
     lbl.ZIndex = 42
     lbl.Parent = row
 
@@ -4090,14 +4168,15 @@ local function profFriendRow(id, name, disp)
     view.Parent = row
     corner(view, 6)
     view.MouseButton1Click:Connect(function()
-        openProfile({ UserId = id, Name = name, DisplayName = disp or name })
+        openProfile({ UserId = id, Name = name or tostring(id), DisplayName = disp or name })
     end)
 end
 
 fillProfFriends = function(p, mode)
     if not p or not p.UserId then return end
     local mine = p
-    local path = (mode == "following") and "followings" or "friends"
+    local path = (mode == "following") and "followings"
+        or ((mode == "followers") and "followers" or "friends")
 
     for _, c in ipairs(profFriendsScroll:GetChildren()) do
         if c:IsA("Frame") then c:Destroy() end
@@ -4107,43 +4186,80 @@ fillProfFriends = function(p, mode)
     profFriendsHint.Visible = true
 
     task.spawn(function()
+        task.wait(0.35)
+        if profTarget ~= mine or profFriendMode ~= mode then return end
         local base = "https://friends.roblox.com/v1/users/" .. mine.UserId .. "/" .. path
-        -- The friends endpoints rate limit hard, and opening a profile fires
-        -- four count requests at the same instant. Try a few URL shapes with a
-        -- gap between them rather than one shot into a throttle.
-        local tries = { base, base .. "?limit=50", base .. "?limit=100&sortOrder=Asc" }
-        local data, answered
+        local tries = { base, base .. "?limit=100", base .. "?limit=100&sortOrder=Asc" }
+        local ids, answered = {}, false
+        local function take(body)
+            local arr = body.data or body.PageItems or body
+            if type(arr) ~= "table" then return end
+            for _, f in ipairs(arr) do
+                if type(f) == "table" then
+                    local id = f.id or f.userId
+                    if type(id) == "number" and id > 0 then
+                        local seen = false
+                        for _, x in ipairs(ids) do
+                            if x == id then seen = true break end
+                        end
+                        if not seen then table.insert(ids, id) end
+                    end
+                end
+            end
+        end
         for i, url in ipairs(tries) do
-            if i > 1 then task.wait(0.45) end
+            if i > 1 then task.wait(0.5) end
             if profTarget ~= mine or profFriendMode ~= mode then return end
             local ok, body = pcall(function()
                 return B.HS:JSONDecode(game:HttpGet(url))
             end)
             if ok and type(body) == "table" then
                 answered = true
-                if type(body.data) == "table" and #body.data > 0 then
-                    data = body.data
-                    break
-                end
+                take(body)
+                if #ids > 0 then break end
+            end
+        end
+        if #ids == 0 and path == "friends" then
+            local ok, body = pcall(function()
+                return B.HS:JSONDecode(game:HttpGet(base .. "/find?limit=100"))
+            end)
+            if ok and type(body) == "table" then
+                answered = true
+                take(body)
             end
         end
         if profTarget ~= mine or profFriendMode ~= mode then return end
         for _, c in ipairs(profFriendsScroll:GetChildren()) do
             if c:IsA("Frame") then c:Destroy() end
         end
-        if not data then
-            profFriendsHint.Text = answered and ("no one on their " .. path .. " list")
-                or ("could not read their " .. path .. " - tap the tab again")
+        if #ids == 0 then
+            local total = profCount(mine.UserId, path)
+            if type(total) == "number" and total > 0 then
+                profFriendsHint.Text = "privacy on - their profile shows " .. total .. " " .. path
+                    .. ", but their setting hides the list"
+            elseif answered then
+                profFriendsHint.Text = "no one on their " .. path .. " list"
+            else
+                profFriendsHint.Text = "Roblox did not answer - tap the tab again"
+            end
             profFriendsHint.Visible = true
             profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
             return
         end
+        profFriendsHint.Text = "loading names..."
+        local names = profNames(ids)
+        if profTarget ~= mine or profFriendMode ~= mode then return end
         profFriendsHint.Visible = false
-        for _, f in ipairs(data) do
+        for _, id in ipairs(ids) do
             if profTarget ~= mine or profFriendMode ~= mode then return end
-            if f.id and f.name then profFriendRow(f.id, f.name, f.displayName) end
+            local n = names[id]
+            if n then
+                profFriendRow(id, n.name, n.disp)
+            else
+                profFriendRow(id, tostring(id), nil)
+            end
         end
-        profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, (#data) * 44)
+        profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, #ids * 44)
     end)
 end
 
