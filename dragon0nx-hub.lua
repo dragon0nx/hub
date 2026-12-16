@@ -1,4 +1,5 @@
 -- dragon0nx hub v1.2  |  press J to open / close
+local LOADOK, LOADERR = xpcall(function()
 local UIS = game:GetService("UserInputService")
 local B = {}
 local Players = game:GetService("Players")
@@ -55,6 +56,7 @@ local CLR = {
 local S = {}
 local U = {}
 local heading
+local stopShadow, buildPad, shadowPaint, openProfile
 
 B.HEX = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABMNDhEODBMRDxEVFBMXHTAfHRoaHToqLCMwRT1JR0Q9Q0FMVm1dTFFoUkFDX4JgaHF1e3x7SlyGkIV3j214e3b/2wBDARQVFR0ZHTgfHzh2T0NPdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnb/wAARCAC+AL4DASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAECAwb/xAAnEAEBAAEEAgICAgIDAAAAAAAAARECITFRQWEScSKBMqEDkRNisf/EABYBAQEBAAAAAAAAAAAAAAAAAAABAv/EAB0RAQEBAAMAAwEAAAAAAAAAAAABEQIhMRJBUWH/2gAMAwEAAhEDEQA/APGgAAQFTyoAB6AhcigkDgzAKE7UDONOPN5QvoyLokUEQVACqgH6MgARf0AIpzQD0Ya06cy45gsmoinAgEhgEkUgCeVLMmIDWizTfleZx9spxVF3rEoqYEAwTeAIqAC4TgFQqwDHsip5BTg/ROQN+z7UwAJKt44BPOy79mFA1Yztx4Qu1P0Lbt1Lwb9xrb4+6gWYz9qtiSiCedi0A3IqUAE5BTjYIBknakAL2qXfYFzO052itaJLqxdpfIsm3EFsstl5gIzNtqq2GPQtS6bLvyNarm583lCHL3pEalxqmOUwH0unTmW+IyXjYC3pE9NJzuIIuE9AJVKBgip3gFJdzcnAGPtZAzgFOIfR5mQaurOMzNkw1oumap8pt3nhkTGpzu6urTdOqy+Ea135aNPc2+4x+XUIcpJei73E8GPZp49qrLPF+1NXCb9f2Bdkk2LzMqDNmwqeQEvLTMA/acXdpLAMqhAU4qpOwXJN7npUu1yDRZmBep5AlzFm5NlFmAXsC+9s38bnxT5RZvc/6URnm+orUmZe5uyLZiWZjOdlvrkxgRLSTZbwkBEu1aZ5oByqX0ASNXVLpx8NP3ugt6WW6eLZ9JL3yHkNrSXfY37Jtb2IuJ0WY3iluICiSXHJc4BrRqs3lxlbqt5uUExr5XzTGJOhqbf478t5eIxc9/0ReU8rWm/H8uuPtf8X/l1+v9RzlucVTN9Jz5cZnGmq3VvWVZmcKzbvdVnndbnAImEnSpeQVLcG55BTTjfNx+k54AW+tycBxQUvZmE3v0C5vRzZLsFmZ7BoSbwt29i4S4tmMxc+ibQEa138seJtGWrc6c+YzmdpGufupq4z0s352+0szd+BUNWnjeWekLxsZC/wZzjZbUEMpO1TigqWZVKBSBAUnaYWApxfsM7zyClqY+zi5BoRQJcqzje3gx7oLzfRskuyg6fz/AMf/AG0f+OZNV03OnlMe0jXK7n6W4+0xs1+Px3/l2yqWYWIrPIipzT9kAwl2aS0E+2kJQVPJkgLv6J5C9gqyZ27ZyZ3CN658dVmm5k800avjqzZPTIi73sUTPg+UVC/y2M3r+yKCTm5VLtuZgFSW4LvsAXIICpeTJOwM+k8ql9AoigE6DkFPKYJtsCl7C0FM7Jgs6BZsIATpU5piAc1Um2wBQtTAKkMAAJzQVKqALjBpuLnAKm/aicCKVMrOwDyqUFGfkZzsCw3UAnAmcJ8gWm/onagnkKZAFktlx4mUAScKbfsEMhyD/9k="
 
@@ -1755,7 +1757,7 @@ local function killPad()
     _G.dragon0nxFlyPad = nil
 end
 
-local function buildPad()
+buildPad = function()
     killPad()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -1835,7 +1837,7 @@ B.shadowTarget = nil
 B.shadowConn = nil
 B.shadowGap = 3.4
 
-local function shadowPaint()
+shadowPaint = function()
     if not B.profShadow then return end
     pcall(function()
         if B.shadowTarget then
@@ -1850,7 +1852,7 @@ local function shadowPaint()
     end)
 end
 
-local function stopShadow(quiet)
+stopShadow = function(quiet)
     if B.shadowConn then
         pcall(function() B.shadowConn:Disconnect() end)
         B.shadowConn = nil
@@ -3530,6 +3532,9 @@ profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
 profAvatar.Parent = profPanel
 corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
+B.profStroke = stroke(profPanel, CLR.line, 1)
+B.profStroke.Thickness = 1
+table.insert(S.themedLines, B.profStroke)
 
 profName = Instance.new("TextLabel")
 profName.Size = UDim2.new(1, -124, 0, 20)
@@ -3730,7 +3735,7 @@ UIS.InputEnded:Connect(function(input)
     end
 end)
 
-local function openProfile(p)
+openProfile = function(p)
     if type(p) == "table" then
         p = { UserId = p.UserId, Name = p.Name, DisplayName = p.DisplayName }
     end
@@ -3762,6 +3767,7 @@ local function openProfile(p)
             profStats.Text = "could not read account info"
         end
 
+        task.wait(0.9)
         local function cnt(path)
             local okc, n = pcall(function()
                 return B.HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/" .. p.UserId .. "/" .. path)).count
@@ -3842,18 +3848,33 @@ fillProfFriends = function(p, mode)
     profFriendsHint.Visible = true
 
     task.spawn(function()
-        local ok, body = pcall(function()
-            return B.HS:JSONDecode(game:HttpGet("https://friends.roblox.com/v1/users/"
-                .. mine.UserId .. "/" .. path .. "?limit=100&sortOrder=Asc"))
-        end)
+        local base = "https://friends.roblox.com/v1/users/" .. mine.UserId .. "/" .. path
+        -- The friends endpoints rate limit hard, and opening a profile fires
+        -- four count requests at the same instant. Try a few URL shapes with a
+        -- gap between them rather than one shot into a throttle.
+        local tries = { base, base .. "?limit=50", base .. "?limit=100&sortOrder=Asc" }
+        local data, answered
+        for i, url in ipairs(tries) do
+            if i > 1 then task.wait(0.45) end
+            if profTarget ~= mine or profFriendMode ~= mode then return end
+            local ok, body = pcall(function()
+                return B.HS:JSONDecode(game:HttpGet(url))
+            end)
+            if ok and type(body) == "table" then
+                answered = true
+                if type(body.data) == "table" and #body.data > 0 then
+                    data = body.data
+                    break
+                end
+            end
+        end
         if profTarget ~= mine or profFriendMode ~= mode then return end
         for _, c in ipairs(profFriendsScroll:GetChildren()) do
             if c:IsA("Frame") then c:Destroy() end
         end
-        local data = (ok and type(body) == "table") and body.data or nil
-        if type(data) ~= "table" or #data == 0 then
-            profFriendsHint.Text = ok and ("no one on their " .. path .. " list")
-                or ("could not read their " .. path)
+        if not data then
+            profFriendsHint.Text = answered and ("no one on their " .. path .. " list")
+                or ("could not read their " .. path .. " - tap the tab again")
             profFriendsHint.Visible = true
             profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
             return
@@ -4340,8 +4361,38 @@ local function fitGrid(host, layout, n)
     host.Size = UDim2.new(1, 0, 0, rows * 40)
 end
 
+-- Cards must not follow the accent: the theme colour is for icons and window
+-- borders only, so every panel tone is derived from the background instead.
+local function cardFor(col)
+    return col:Lerp(Color3.fromRGB(255, 255, 255), 0.085)
+end
+
+S.paintCards = function()
+    local c = cardFor(CLR.bg)
+    CLR.card = c
+    for _, ob in ipairs(S.themed) do
+        if ob.Parent then
+            ob.BackgroundColor3 = c
+            ob.BackgroundTransparency = 0.15
+        end
+    end
+    for _, hc in ipairs(S.hoverCards) do
+        if hc.Parent then
+            hc.BackgroundColor3 = c
+            hc.BackgroundTransparency = 0.02
+        end
+    end
+    if B.hexBg then B.hexBg.BackgroundColor3 = c end
+    if B.keyPill then B.keyPill.BackgroundColor3 = c end
+    if profPanel then
+        profPanel.BackgroundColor3 = c
+        profPanel.BackgroundTransparency = 0.02
+    end
+end
+
 local function applyBackground(col)
     CLR.bg = col
+    S.paintCards()
     U.win.BackgroundColor3 = col
     B.shadow.BackgroundColor3 = col
     B.grad.BackgroundColor3 = col
@@ -4592,24 +4643,10 @@ applyTheme = function(idx, col)
     CLR.pink = a[2]
     CLR.pinkDim = a[3]
     CLR.line = a[4]
-    CLR.card = a[5]
 
-    for _, ob in ipairs(S.themed) do
-        if ob.Parent then
-            ob.BackgroundColor3 = CLR.card
-            ob.BackgroundTransparency = 0.15
-        end
-    end
-    for _, hc in ipairs(S.hoverCards) do
-        if hc.Parent then
-            hc.BackgroundColor3 = CLR.card
-            hc.BackgroundTransparency = 0.02
-        end
-    end
     for _, st in ipairs(S.themedLines) do
         if st.Parent then st.Color = CLR.line end
     end
-    if not S.linePicked then recolourHex(CLR.pink) end
 
     U.win.BackgroundColor3 = CLR.bg
     B.shadow.BackgroundColor3 = CLR.bg
@@ -4620,9 +4657,7 @@ applyTheme = function(idx, col)
     B.logo.BackgroundColor3 = CLR.pink
     B.logoText.TextColor3 = CLR.pink
     B.hexLine.BackgroundColor3 = CLR.pink
-    B.hexBg.BackgroundColor3 = CLR.card
     B.winStroke.Color = CLR.line
-    B.keyPill.BackgroundColor3 = CLR.card
     B.dot.BackgroundColor3 = CLR.green
     if B.logoStroke then B.logoStroke.Color = CLR.pink end
     for ob, fn in pairs(S.tints) do
@@ -5379,6 +5414,7 @@ local function boot()
     S.bgSlider.set(S.nearestF(CLR.bg))
     S.lineSlider.set(S.nearestF(CLR.hexline))
     S.restoreLook()
+    S.paintCards()
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
     buildPlayers()
@@ -5406,3 +5442,5 @@ end)
 
 pcall(warn300)
 print("dragon0nx hub loaded  -  press J")
+end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
+if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
