@@ -770,6 +770,7 @@ S.parseHex = function(raw)
 end
 
 S.saveSettings = function()
+    if S.dragging then return end
     local lines = {}
     if U.win then
         local wp = U.win.Position
@@ -779,6 +780,7 @@ S.saveSettings = function()
         table.insert(lines, "prof=" .. math.floor(S.profPos.X) .. "," .. math.floor(S.profPos.Y))
     end
     table.insert(lines, "theme=" .. tostring(S.themeIdx))
+    if S.themeHex then table.insert(lines, "themehex=" .. S.themeHex) end
     table.insert(lines, "scale=" .. tostring(S.scaleIdx))
     local bg = S.fmtHex(CLR.bg)
     local ln = S.fmtHex(CLR.hexline)
@@ -4020,6 +4022,93 @@ local function retintAll(oldC, newC)
     end
 end
 
+-- a strip that runs black -> every hue -> white; drag it to pick any colour
+S.rampCol = function(f)
+    f = math.clamp(f, 0, 1)
+    if f <= 0.55 then
+        return Color3.fromHSV(math.min(f / 0.55, 1), 1, math.clamp(f / 0.32, 0, 1))
+    end
+    return Color3.fromHSV(1, math.clamp(1 - (f - 0.55) / 0.45, 0, 1), 1)
+end
+
+S.rampSeq = function()
+    local keys = {}
+    for i = 0, 19 do
+        local t = i / 19
+        table.insert(keys, ColorSequenceKeypoint.new(t, S.rampCol(t)))
+    end
+    return ColorSequence.new(keys)
+end
+
+S.nearestF = function(col)
+    local best, bd = 0.86, math.huge
+    for i = 0, 100 do
+        local f = i / 100
+        local c = S.rampCol(f)
+        local d = (c.R - col.R) ^ 2 + (c.G - col.G) ^ 2 + (c.B - col.B) ^ 2
+        if d < bd then bd = d; best = f end
+    end
+    return best
+end
+
+S.mkSlider = function(host, apply)
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, -10, 0, 22)
+    bar.Position = UDim2.new(0, 5, 0, 0)
+    bar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    bar.BorderSizePixel = 0
+    bar.Parent = host
+    corner(bar, 7)
+    table.insert(S.themedLines, stroke(bar, CLR.line, 1))
+
+    local grad = Instance.new("UIGradient")
+    grad.Color = S.rampSeq()
+    grad.Parent = bar
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(10, 26)
+    knob.Position = UDim2.new(0, -5, 0, -2)
+    knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    knob.BorderSizePixel = 0
+    knob.Parent = host
+    corner(knob, 4)
+    stroke(knob, Color3.fromRGB(18, 16, 22), 2)
+
+    local self = { f = 0.6 }
+    local dragging = false
+    local function place(f)
+        f = math.clamp(f, 0, 1)
+        self.f = f
+        knob.Position = UDim2.new(f, 5 - f * 10, 0, -2)
+    end
+    local function fromX(x)
+        place((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1))
+        apply(S.rampCol(self.f))
+    end
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            S.dragging = true
+            fromX(input.Position.X)
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            fromX(input.Position.X)
+        end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+            S.dragging = false
+            if S.saveSettings then S.saveSettings() end
+        end
+    end)
+    self.set = place
+    place(0.6)
+    return self
+end
+
 heading("appearance")
 
 styleRow = card("Theme colour", "pink", function()
@@ -4028,6 +4117,11 @@ styleRow = card("Theme colour", "pink", function()
     styleRow:SetAttribute("i", idx)
     applyTheme(idx)
 end, nil, nil, nil, B.settingsBox)
+
+B.themeSliderBox = Instance.new("Frame")
+B.themeSliderBox.Size = UDim2.new(1, 0, 0, 32)
+B.themeSliderBox.BackgroundTransparency = 1
+B.themeSliderBox.Parent = B.settingsBox
 
 roundRow = card("Corners", "rounded", function()
     local on = not roundRow:GetAttribute("on")
@@ -4046,7 +4140,11 @@ heading("window background")
 B.bgGrid = Instance.new("Frame")
 B.bgGrid.Size = UDim2.new(1, 0, 0, 80)
 B.bgGrid.BackgroundTransparency = 1
-B.bgGrid.Parent = B.settingsBox
+
+B.bgSliderBox = Instance.new("Frame")
+B.bgSliderBox.Size = UDim2.new(1, 0, 0, 32)
+B.bgSliderBox.BackgroundTransparency = 1
+B.bgSliderBox.Parent = B.settingsBox
 
 bgLayout = Instance.new("UIGridLayout")
 bgLayout.CellSize = UDim2.fromOffset(34, 34)
@@ -4072,7 +4170,11 @@ heading("glow lines")
 B.lineGrid = Instance.new("Frame")
 B.lineGrid.Size = UDim2.new(1, 0, 0, 80)
 B.lineGrid.BackgroundTransparency = 1
-B.lineGrid.Parent = B.settingsBox
+
+B.lineSliderBox = Instance.new("Frame")
+B.lineSliderBox.Size = UDim2.new(1, 0, 0, 32)
+B.lineSliderBox.BackgroundTransparency = 1
+B.lineSliderBox.Parent = B.settingsBox
 
 lineLayout = Instance.new("UIGridLayout")
 lineLayout.CellSize = UDim2.fromOffset(34, 34)
@@ -4109,6 +4211,7 @@ local function applyBackground(col)
     B.grad.BackgroundColor3 = col
     U.header.BackgroundColor3 = col
     B.bgNow.Text = "now " .. hexOf(col)
+    if S.bgSlider then S.bgSlider.set(S.nearestF(col)) end
     if S.saveSettings then S.saveSettings() end
 end
 
@@ -4116,8 +4219,13 @@ local function applyLines(col)
     S.linePicked = true
     recolourHex(col)
     B.lineNow.Text = "now " .. hexOf(col)
+    if S.lineSlider then S.lineSlider.set(S.nearestF(col)) end
     if S.saveSettings then S.saveSettings() end
 end
+
+S.themeSlider = S.mkSlider(B.themeSliderBox, function(col) applyTheme(nil, col) end)
+S.bgSlider = S.mkSlider(B.bgSliderBox, applyBackground)
+S.lineSlider = S.mkSlider(B.lineSliderBox, applyLines)
 
 S.bgSwatches = {}
 S.lineSwatches = {}
@@ -4158,6 +4266,9 @@ S.lineCols = {
     { 255, 92, 206 }, { 240, 240, 245 },
 }
 
+S.usedBg = {}
+S.usedLn = {}
+
 for _, c in ipairs(S.bgCols) do
     swatch(B.bgGrid, bgLayout, S.bgSwatches, Color3.fromRGB(c[1], c[2], c[3]), applyBackground)
 end
@@ -4165,6 +4276,9 @@ end
 for _, c in ipairs(S.lineCols) do
     swatch(B.lineGrid, lineLayout, S.lineSwatches, Color3.fromRGB(c[1], c[2], c[3]), applyLines)
 end
+
+B.bgGrid.Visible = false
+B.lineGrid.Visible = false
 
 local function addBgHex(hex)
     local col = S.parseHex(hex)
@@ -4312,9 +4426,23 @@ U.hexHint.TextColor3 = CLR.muted
 U.hexHint.Text = "type a hex, then pick which group it joins. it is kept as a swatch, even after rejoining."
 U.hexHint.Parent = B.settingsBox
 
-applyTheme = function(idx)
-    local a = B.ACCENTS[idx]
+applyTheme = function(idx, col)
+    local a
+    if typeof(col) == "Color3" then
+        idx = 0
+        a = {
+            (S.fmtHex(col) or "custom"),
+            col,
+            col:Lerp(Color3.fromRGB(10, 8, 14), 0.68),
+            col:Lerp(Color3.fromRGB(58, 50, 66), 0.45),
+            col:Lerp(Color3.fromRGB(14, 11, 18), 0.86),
+        }
+    else
+        a = B.ACCENTS[idx]
+    end
     if not a then return end
+    S.themeHex = S.fmtHex(a[2])
+    if S.themeSlider then S.themeSlider.set(S.nearestF(a[2])) end
     -- A single previous-accent sweep leaves anything that was painted two
     -- switches ago still sitting on that old colour. Keep a short history and
     -- convert every accent ever applied, not just the last one.
@@ -4374,7 +4502,7 @@ applyTheme = function(idx)
     end
     if repaintHotkeys then pcall(repaintHotkeys) end
     if styleRow then mark(styleRow, a[1], true) end
-    S.themeIdx = idx
+    if idx ~= 0 then S.themeIdx = idx end
     if S.saveSettings then S.saveSettings() end
 end
 
@@ -5108,6 +5236,11 @@ showPage("favorites")
 rebuildFavorites()
 S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
 applyTheme(S.themeIdx)
+local savedTheme = S.parseHex(S.saved.themehex)
+if savedTheme then applyTheme(nil, savedTheme) end
+S.themeSlider.set(S.nearestF(CLR.pink))
+S.bgSlider.set(S.nearestF(CLR.bg))
+S.lineSlider.set(S.nearestF(CLR.hexline))
 S.restoreLook()
 S.booted = true
 if next(S.saved) then print("dragon0nx: settings restored from disk") end
