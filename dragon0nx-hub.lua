@@ -1411,10 +1411,17 @@ local function invisStep(dt)
 
     if B.invisBaseY == nil or B.invisHoldY == nil then return end
 
-    local px, pz = root.Position.X, root.Position.Z
-    if (not B.spyTarget) and os.clock() - (B.invisScan or 0) > 0.25 then
+    -- while spying, the floor scanner watches THEIR feet, not mine, so the
+    -- pinned depth is the same one invisibility uses and it travels with them
+    local watch = root.Position
+    if B.spyTarget then
+        local tr = B.spyTarget.Character and B.spyTarget.Character:FindFirstChild("HumanoidRootPart")
+        if tr then watch = tr.Position end
+    end
+    local px, pz = watch.X, watch.Z
+    if os.clock() - (B.invisScan or 0) > 0.25 then
         B.invisScan = os.clock()
-        local gy = groundUnder(root.Position)
+        local gy = groundUnder(watch)
         if gy and math.abs(gy - (B.invisGroundY or gy)) < 40 then
             B.invisGroundY = gy
             B.invisBaseY = gy + (B.invisOffset or 3)
@@ -1424,16 +1431,6 @@ local function invisStep(dt)
     local base = B.invisBaseY
     local holdY = B.invisHoldY
     if base == nil or holdY == nil then return end
-
-    if B.spyTarget then
-        local tc = B.spyTarget.Character
-        local tr = tc and tc:FindFirstChild("HumanoidRootPart")
-        if tr then
-            px, pz = tr.Position.X, tr.Position.Z
-            holdY = tr.Position.Y - B.INV_DEPTH
-            B.invisHoldY = holdY
-        end
-    end
 
     -- the virtual head is the only thing that ever rises; the body stays pinned
     if S.flying then
@@ -1471,7 +1468,7 @@ local function invisStep(dt)
 
     if not ghost or not ghost.Parent then makeGhost() end
     if ghost and ghostRoot then
-        local showY = (B.spyTarget and holdY or base) + B.lift
+        local showY = base + B.lift
         local gRootCF = CFrame.new(px, showY, pz) * (root.CFrame - root.CFrame.Position)
         ghostRoot.CFrame = gRootCF
         for i = 1, #ghostPairs do
@@ -1603,19 +1600,27 @@ end
 
 -- spy --------------------------------------------------------------
 local function stopSpy(reveal)
-    if B.spyTarget and reveal ~= false then
-        B.spyTarget = nil
+    local had = B.spyTarget ~= nil
+    B.spyTarget = nil
+    if had then
+        local spBack = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if spBack and B.spySpeed then pcall(function() spBack.WalkSpeed = B.spySpeed end) end
+    end
+    if had and reveal ~= false then
         setInvisible(false)
         if invisRow then mark(invisRow, "OFF", false) end
-        return
     end
-    B.spyTarget = nil
 end
 
 local function startSpy(p)
     if B.shadowTarget then stopShadow(true) end
     if B.mvClear then B.mvClear() end
     stopSpy()
+    local spStood = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if spStood then
+        B.spySpeed = spStood.WalkSpeed
+        pcall(function() spStood.WalkSpeed = 0 end)
+    end
     B.spyTarget = p
     if not B.invisActive then setInvisible(true) end
     if invisRow then mark(invisRow, "ON", true) end
@@ -1967,6 +1972,9 @@ local function mvDrop(p, quiet)
             h.AutoRotate = true
         end)
     end
+    if st.tracks then
+        for _, t in ipairs(st.tracks) do pcall(function() t:Stop(0.15) end) end
+    end
     if B.mvConn and not next(B.mv) then
         pcall(function() B.mvConn:Disconnect() end)
         B.mvConn = nil
@@ -1982,6 +1990,31 @@ end
 -- startShadow / startSpy / setInvisible all sit above this block, so they
 -- reach the clearer through B instead of as a forward local.
 B.mvClear = mvClear
+
+-- the stock sit animation, played by hand on my own Animator. The default id
+-- differs between rigs, so both are tried; whichever rig I am is the one that
+-- shows. Priority sits above the Animate script so idle cannot argue with it.
+local function sitTracks(model)
+    local hum = model and model:FindFirstChildOfClass("Humanoid")
+    local anim = hum and hum:FindFirstChildOfClass("Animator")
+    if not anim then return {} end
+    local out = {}
+    for _, id in ipairs({ "rbxassetid://2506281703", "rbxassetid://178130996" }) do
+        local a = Instance.new("Animation")
+        a.AnimationId = id
+        local ok, track = pcall(function() return anim:LoadAnimation(a) end)
+        if ok and track then
+            pcall(function()
+                track.Priority = Enum.AnimationPriority.Action4
+                track.Looped = true
+                track:Play(0.1)
+            end)
+            table.insert(out, track)
+        end
+        a:Destroy()
+    end
+    return out
+end
 
 local function mvStep()
     local mc = LP.Character
@@ -2001,21 +2034,44 @@ local function mvStep()
             st.last = now
             local base = troot.Position
             local look = troot.CFrame.LookVector
-            local pos, face
+            local rot = troot.CFrame - troot.CFrame.Position
+            local cf
             if st.kind == "orbit" then
                 st.angle = st.angle + st.spin * gap
-                pos = base + Vector3.new(math.cos(st.angle) * st.radius, st.high, math.sin(st.angle) * st.radius)
-                face = Vector3.new(base.X, pos.Y, base.Z)
+                local pos = base + Vector3.new(math.cos(st.angle) * st.radius, st.high, math.sin(st.angle) * st.radius)
+                cf = CFrame.lookAt(pos, Vector3.new(base.X, pos.Y, base.Z))
             elseif st.kind == "sit" then
-                pos = base + Vector3.new(0, st.high, 0)
-                face = base + look * 5
-                face = Vector3.new(face.X, pos.Y, face.Z)
+                -- pinned above their head. Their own rotation supplies the yaw so
+                -- we turn together, and the position is eased, so nothing snaps
+                -- between frames - that chatter was what shook the camera.
+                local slot = base + Vector3.new(0, st.high, 0)
+                if st.pos then
+                    st.pos = st.pos:Lerp(slot, math.min(1, gap * 16))
+                else
+                    st.pos = slot
+                end
+                cf = CFrame.new(st.pos) * rot
             else
-                pos = base + look * st.radius + Vector3.new(0, st.high + math.sin(now * 7) * 0.12, 0)
-                face = Vector3.new(base.X, pos.Y, base.Z)
+                -- scare: sink under their feet, burst up, stand a beat, drop again
+                if st.wait > 0 then
+                    st.wait = st.wait - gap
+                    if st.wait <= 0 then st.dir = 1 end
+                elseif st.hold > 0 then
+                    st.hold = st.hold - gap
+                    if st.hold <= 0 then st.dir = -1 end
+                else
+                    st.rise = math.clamp(st.rise + gap * st.speed * st.dir, st.floor, st.top)
+                    if st.dir > 0 and st.rise >= st.top then
+                        st.hold = 1
+                    elseif st.dir < 0 and st.rise <= st.floor then
+                        st.wait = 1.2
+                    end
+                end
+                local pos = base + look * st.radius + Vector3.new(0, st.rise, 0)
+                cf = CFrame.lookAt(pos, base + Vector3.new(0, 2.5, 0))
             end
             pcall(function()
-                mroot.CFrame = CFrame.lookAt(pos, face)
+                mroot.CFrame = cf
                 mroot.AssemblyLinearVelocity = Vector3.zero
                 mroot.AssemblyAngularVelocity = Vector3.zero
                 if mhum.WalkSpeed ~= 0 then mhum.WalkSpeed = 0 end
@@ -2048,15 +2104,22 @@ local function mvStart(p, kind, quiet)
     if invisRow then mark(invisRow, "OFF", false) end
     local st = { kind = kind, myspeed = mhum.WalkSpeed, last = os.clock(), angle = 0 }
     if kind == "orbit" then
-        st.spin = 1.7
+        st.spin = 1.785
         st.radius = 5.5
         st.high = 1.6
         st.angle = math.random() * 6.283
     elseif kind == "sit" then
-        st.high = 3.3
+        st.high = 3.55
+        st.tracks = sitTracks(mc)
     else
         st.radius = 3.4
-        st.high = 1.9
+        st.speed = 26
+        st.top = 1.9
+        st.floor = -3.8
+        st.rise = st.floor
+        st.dir = 1
+        st.hold = 0
+        st.wait = 0
     end
     B.mv[p] = st
     pcall(function() mhum.AutoRotate = false end)
@@ -2655,15 +2718,6 @@ invisRow = card("Invisible", "OFF", function()
     setInvisible(on)
     mark(invisRow, on and "ON" or "OFF", on)
     say(on and "invisible - your copy stays above the ground" or "invisible off", on)
-end)
-
-flyRow = card("Fly", "spins whoever you touch", function()
-    local on = flyRow:GetAttribute("on")
-    on = not on
-    flyRow:SetAttribute("on", on)
-    setFly(on)
-    mark(flyRow, on and "ON" or "OFF", on)
-    say(on and "fly on - touch someone and they spin" or "fly off", on)
 end)
 
 shadowRow = card("Shadow", "locks you at their right side", function()
@@ -3854,21 +3908,6 @@ B.profSpy = profButton("spy", 95, 56, function()
     end
 end, -82)
 
-B.profFly = profButton("fly", 157, 48, function()
-    if not profTarget then return end
-    if not profTarget.Character then say("they are not in this server") return end
-    local c = profTarget.Character
-    if B.spins[c] then
-        endSpin(c)
-        B.profFly.Text = "fly"
-        say("released " .. profTarget.Name)
-    elseif startSpin(c) then
-        B.profFly.Text = "stop fly"
-    else
-        say("they have no character")
-    end
-end, -82)
-
 B.profShadow = profButton("shadow", 15, 66, function()
     if not profTarget then return end
     if B.shadowTarget == profTarget then
@@ -3893,7 +3932,7 @@ B.profMv.scare = profButton("scare", 208, 56, function()
     if B.mv[profTarget] and B.mv[profTarget].kind == "scare" then mvDrop(profTarget) else mvStart(profTarget, "scare") end
 end, -47)
 
-profButton("close", 211, 56, function()
+profButton("close", 157, 56, function()
     profPanel.Visible = false
 end, -82)
 
@@ -3957,7 +3996,6 @@ openProfile = function(p)
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
-    B.profFly.Text = B.spins[p.Character] and "stop fly" or "fly"
     B.profWho = p
     mvPaint()
     shadowPaint()
