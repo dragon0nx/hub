@@ -1,4 +1,4 @@
--- dragon0nx hub v2.2  |  press J to open / close
+-- dragon0nx hub v2.3  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1492,9 +1492,11 @@ function invisStep(dt)
                 end
             end
         end
-        local subject = ghostHead or ghostRoot
-        if Camera.CameraSubject ~= subject then
-            Camera.CameraSubject = subject
+        if not B.spyTarget then
+            local subject = ghostHead or ghostRoot
+            if Camera.CameraSubject ~= subject then
+                Camera.CameraSubject = subject
+            end
         end
     end
 end
@@ -1628,22 +1630,21 @@ function spyCamStep()
     if not t then return end
     local c = t.Character
     if not c then return end
+    local hum = c:FindFirstChildOfClass("Humanoid")
     local head = c:FindFirstChild("Head")
     if not (head and head:IsA("BasePart")) then
         head = c:FindFirstChild("HumanoidRootPart")
     end
-    if not head then return end
-    local back = 0.6
-    pcall(function() back = (head.Size.Z * 0.5) + 0.35 end)
-    -- the game's own camera scripts keep putting the type back to Custom and
-    -- rewriting the camera, so both are re-asserted every frame, last thing
-    if Camera.CameraType ~= Enum.CameraType.Scriptable then
-        Camera.CameraType = Enum.CameraType.Scriptable
+    local subject = hum or head
+    if not subject then return end
+    -- hand the view to Roblox's own camera: with them as the subject it
+    -- orbits them and the mouse swivels around them like any normal camera
+    if Camera.CameraType ~= Enum.CameraType.Custom then
+        Camera.CameraType = Enum.CameraType.Custom
     end
-    if Camera.CameraSubject ~= head then
-        pcall(function() Camera.CameraSubject = head end)
+    if Camera.CameraSubject ~= subject then
+        pcall(function() Camera.CameraSubject = subject end)
     end
-    Camera.CFrame = head.CFrame * CFrame.new(0, 0.15, -back)
 end
 
 function spyCamOn()
@@ -1705,8 +1706,12 @@ function startSpy(p)
     task.delay(1, function()
         if B.spyTarget ~= p then return end
         local c2 = p.Character
-        local h2 = c2 and (c2:FindFirstChild("Head") or c2:FindFirstChild("HumanoidRootPart"))
-        if h2 and (Camera.CFrame.Position - h2.Position).Magnitude > 12 then
+        local subj = Camera.CameraSubject
+        local ok = false
+        if c2 and subj then
+            pcall(function() ok = subj:IsDescendantOf(c2) end)
+        end
+        if not ok then
             warn("dragon0nx: spy camera did not reach " .. p.Name .. " - tell me this line")
         end
     end)
@@ -6968,6 +6973,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v2.2 loaded  -  press J")
+print("dragon0nx hub v2.3 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
