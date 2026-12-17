@@ -1,4 +1,4 @@
--- dragon0nx hub v3.2  |  press J to open / close
+-- dragon0nx hub v3.3  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -780,6 +780,7 @@ S.saveSettings = function()
     if ln then table.insert(lines, "line=" .. ln) end
     if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
+    if B.bubbleOn then table.insert(lines, "bubble=1") end
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -1940,6 +1941,7 @@ LP.CharacterAdded:Connect(function(c)
     applyAll()
     if B.invisActive then setInvisible(true) end
     if B.flyOn then buildPad() end
+    if B.bubbleOn then pcall(buildBubble) end
     if S.flying then
         stopFly()
         startFly()
@@ -2966,7 +2968,7 @@ end
 
 local nocRow, ctRow, airRow, dashRow
 local flySpeedRow, speedRow
-local invisRow, ragRow, flyRow, brightRow, espRow, styleRow, roundRow
+local invisRow, ragRow, flyRow, brightRow, espRow, styleRow, roundRow, bubbleRow
 
 homeSection("favorites")
 
@@ -3439,6 +3441,85 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
     ragRow:SetAttribute("on", on)
     mark(ragRow, on and "Enabled" or "Disabled", on)
 end)
+
+-- name bubble -------------------------------------------------------
+-- a little pill above your own head with your display name on it,
+-- coloured from the same theme/background sliders as the rest of the hub
+B.bubbleOn = false
+B.bubbleGui = nil
+
+function bubblePaint()
+    local g = B.bubbleGui
+    if not g or not g.Parent then return false end
+    local box = g:FindFirstChild("box")
+    if box then
+        box.BackgroundColor3 = CLR.bg
+        local st = box:FindFirstChildOfClass("UIStroke")
+        if st then st.Color = CLR.pink end
+        local lbl = box:FindFirstChildOfClass("TextLabel")
+        if lbl then lbl.TextColor3 = CLR.pink end
+    end
+    return true
+end
+
+function bubbleDrop()
+    if B.bubbleGui then
+        pcall(function() B.bubbleGui:Destroy() end)
+        B.bubbleGui = nil
+    end
+end
+
+function buildBubble()
+    bubbleDrop()
+    local c = LP.Character
+    local head = c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart"))
+    if not head then return end
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "dragon0nxBubble"
+    bb.Size = UDim2.fromOffset(180, 42)
+    bb.StudsOffset = Vector3.new(0, 1.7, 0)
+    bb.AlwaysOnTop = true
+    bb.LightInfluence = 0
+    bb.MaxDistance = 160
+    bb.Adornee = head
+    bb.Parent = head
+
+    local box = Instance.new("Frame")
+    box.Name = "box"
+    box.Size = UDim2.fromScale(1, 1)
+    box.BackgroundColor3 = CLR.bg
+    box.BackgroundTransparency = 0.05
+    box.BorderSizePixel = 0
+    box.Parent = bb
+    corner(box, 18)
+    stroke(box, CLR.pink, 1.5)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "name"
+    lbl.Size = UDim2.new(1, -12, 1, 0)
+    lbl.Position = UDim2.fromOffset(6, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 16
+    lbl.TextColor3 = CLR.pink
+    lbl.TextScaled = false
+    lbl.Text = (LP.DisplayName ~= "" and LP.DisplayName or LP.Name)
+    lbl.Parent = box
+
+    B.bubbleGui = bb
+    S.tints[bb] = bubblePaint
+    bubblePaint()
+end
+
+bubbleRow = card("Name Bubble", "OFF", function()
+    local on = not bubbleRow:GetAttribute("on")
+    bubbleRow:SetAttribute("on", on)
+    B.bubbleOn = on
+    if on then buildBubble() else bubbleDrop() end
+    mark(bubbleRow, on and "ON" or "OFF", on)
+    if S.saveSettings then S.saveSettings() end
+end)
+
 
 U.body = S.bodies.visuals
 brightRow = card("Fullbright", "OFF", function()
@@ -5648,6 +5729,7 @@ end
 function applyBackground(col)
     CLR.bg = col
     S.paintCards()
+    if B.bubbleGui then pcall(bubblePaint) end
     U.win.BackgroundColor3 = col
     B.shadow.BackgroundColor3 = col
     B.grad.BackgroundColor3 = col
@@ -7130,6 +7212,12 @@ function boot()
     S.lineSlider.set(S.nearestF(CLR.hexline))
     S.restoreLook()
     S.paintCards()
+    if S.saved.bubble == "1" and bubbleRow then
+        bubbleRow:SetAttribute("on", true)
+        mark(bubbleRow, "ON", true)
+        B.bubbleOn = true
+        pcall(buildBubble)
+    end
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
     buildPlayers()
@@ -7156,6 +7244,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.2 loaded  -  press J")
+print("dragon0nx hub v3.3 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
