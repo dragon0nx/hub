@@ -1,4 +1,4 @@
--- dragon0nx hub v2.8  |  press J to open / close
+-- dragon0nx hub v2.9  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1666,37 +1666,54 @@ function spyCamPaint(dt)
 end
 
 function spyCamLook(input)
-    -- turning only happens while the right button is held, exactly like the
-    -- normal camera. the cursor is locked to the middle while it is down, so a
-    -- sweep keeps going past the screen edge instead of stopping dead at it
+    -- every bit of mouse movement is collected here and turned into camera
+    -- movement once a frame in spyCamStep. it only counts while the right
+    -- button is held, which is the same gesture the normal camera uses
     if not B.spyCam or B.spyEngine then return end
     if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
     if not B.spyHeld then return end
-    if not UIS:IsMouseButtonPressed(Enum.MouseButton.Button2) then return end
-    local sens = 0.006 * (UIS.MouseDeltaSensitivity or 1)
     local d = input.Delta
-    B.spyYaw = (B.spyYaw or 0) - d.X * sens
-    B.spyPitch = math.clamp((B.spyPitch or 0) + d.Y * sens, -1.45, 1.45)
+    B.spyDx = (B.spyDx or 0) + d.X
+    B.spyDy = (B.spyDy or 0) + d.Y
 end
 
 function spyCamStep(dt)
     camNow()
     B.spyTicks = (B.spyTicks or 0) + 1
-    -- the cursor sits free and visible so the panel stays clickable while
-    -- looking. holding the right button locks it to the middle for as long as
-    -- it is down, which is what lets a sweep keep going past the screen edge
+    -- looking round is a right-drag, the same gesture the normal camera uses:
+    -- hold the right button, the cursor stays exactly where it is and the mouse
+    -- swings the view round their head; let go and it freezes on that spot
     if not B.spyEngine then
-        -- looking round is a right-drag, the same gesture the normal camera
-        -- uses: hold the right button and the cursor is pinned to the middle so
-        -- the view keeps turning past the edge of the screen, let go and the
-        -- cursor comes straight back and the panel is clickable again
-        local held = UIS:IsMouseButtonPressed(Enum.MouseButton.Button2)
+        -- the right button is a UserInputType (MouseButton2). the old line
+        -- asked for Enum.MouseButton, which does not exist, so this whole step
+        -- threw an error every frame and the view never turned
+        local held = false
+        pcall(function() held = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end)
         if held and not B.spyHeld then
             B.spyHeld = true
-            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+            B.spyDx, B.spyDy = 0, 0
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition end)
         elseif B.spyHeld and not held then
             B.spyHeld = nil
+            B.spyDx, B.spyDy = 0, 0
             pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+        end
+        if B.spyHeld then
+            local ax, ay = B.spyDx or 0, B.spyDy or 0
+            B.spyDx, B.spyDy = 0, 0
+            if ax == 0 and ay == 0 then
+                -- backup: the locked-cursor delta, in case the movement events
+                -- themselves carried nothing
+                pcall(function()
+                    local d2 = UIS:GetMouseDelta()
+                    if d2 then ax, ay = d2.X, d2.Y end
+                end)
+            end
+            if ax ~= 0 or ay ~= 0 then
+                local sens = 0.0045 * (UIS.MouseDeltaSensitivity or 1)
+                B.spyYaw = (B.spyYaw or 0) - ax * sens
+                B.spyPitch = math.clamp((B.spyPitch or 0) + ay * sens, -1.45, 1.45)
+            end
         end
     end
     -- their head stays the subject whatever happens: if the game rewrites the
@@ -1750,6 +1767,7 @@ end
 function spyCamOn()
     B.spyCam = true
     B.spyHeld = nil
+    B.spyDx, B.spyDy = 0, 0
     camNow()
     B.spyTicks = 0
     B.spyMiss = 0
@@ -1793,6 +1811,7 @@ end
 function spyCamOff()
     B.spyCam = nil
     B.spyHeld = nil
+    B.spyDx, B.spyDy = 0, 0
     pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
     if B.spyConn then
         pcall(function() B.spyConn:Disconnect() end)
@@ -7130,6 +7149,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v2.8 loaded  -  press J")
+print("dragon0nx hub v2.9 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
