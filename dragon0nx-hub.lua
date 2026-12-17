@@ -1,4 +1,4 @@
--- dragon0nx hub v1.8  |  press J to open / close
+-- dragon0nx hub v1.9  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1412,17 +1412,9 @@ function invisStep(dt)
 
     if B.invisBaseY == nil or B.invisHoldY == nil then return end
 
-    -- while spying, the floor scanner watches THEIR feet, not mine, so the
-    -- pinned depth is the same one invisibility uses and it travels with them
+    -- the body sinks where I stand, exactly like invisible; nothing about it
+    -- leaves my spot - only the camera travels to the person being spied on
     local watch = root.Position
-    local spyRot = nil
-    if B.spyTarget then
-        local tr = B.spyTarget.Character and B.spyTarget.Character:FindFirstChild("HumanoidRootPart")
-        if tr then
-            watch = tr.Position
-            spyRot = tr.CFrame - tr.CFrame.Position
-        end
-    end
     local px, pz = watch.X, watch.Z
     if os.clock() - (B.invisScan or 0) > 0.25 then
         B.invisScan = os.clock()
@@ -1460,7 +1452,7 @@ function invisStep(dt)
     local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
     makePad(px, floorY, pz)
 
-    local rot = spyRot or (root.CFrame - root.CFrame.Position)
+    local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
@@ -1611,8 +1603,9 @@ end
 
 
 -- spy --------------------------------------------------------------
--- the camera rides THEIR head, a little in front of the face, looking where
--- they look, so the view is the one they have
+-- body stays sunk where I stood (invisibility); the camera - and with it the
+-- ear that voice chat listens from - rides THEIR head and looks where they look,
+-- while my microphone stays down by my body so they never hear me
 function spyCamStep()
     local t = B.spyTarget
     if not t then return end
@@ -1673,7 +1666,7 @@ function startSpy(p)
     if not B.invisActive then setInvisible(true) end
     if invisRow then mark(invisRow, "ON", true) end
     spyCamOn()
-    say("spy: locked under " .. p.Name .. ", camera on theirs", true)
+    say("spy: body underground here, camera and ears on " .. p.Name, true)
 end
 
 function humanoid()
@@ -6485,6 +6478,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v1.8 loaded  -  press J")
+print("dragon0nx hub v1.9 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
