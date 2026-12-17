@@ -1,4 +1,4 @@
--- dragon0nx hub v1.2  |  press J to open / close
+-- dragon0nx hub v1.3  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -443,7 +443,7 @@ B.ver.Font = Enum.Font.Gotham
 B.ver.TextSize = 10
 B.ver.TextXAlignment = Enum.TextXAlignment.Left
 B.ver.TextColor3 = CLR.muted
-B.ver.Text = "mic up  ·  v1.2"
+B.ver.Text = "mic up  ·  v1.3"
 B.ver.Parent = U.header
 B.ver.ZIndex = 5
 
@@ -6359,6 +6359,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub loaded  -  press J")
+print("dragon0nx hub v1.3 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
