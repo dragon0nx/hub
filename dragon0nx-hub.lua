@@ -1,4 +1,4 @@
--- dragon0nx hub v1.5  |  press J to open / close
+-- dragon0nx hub v1.6  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -2521,16 +2521,60 @@ function clearESP()
     if espConn then espConn:Disconnect() espConn = nil end
 end
 
+function espPack(hl)
+    hl.FillColor = CLR.pink
+    hl.OutlineColor = CLR.pink
+end
+
+function espPaint()
+    for _, hl in ipairs(B.espParts or {}) do
+        if hl and hl.Parent then espPack(hl) end
+    end
+    for _, rec in pairs(B.espSolo or {}) do
+        if rec.hl and rec.hl.Parent then espPack(rec.hl) end
+    end
+end
+
 function highlight(player)
     local c = player.Character
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if not h or h.Health <= 0 then return end
     local hl = Instance.new("Highlight")
-    hl.FillColor = CLR.pink
-    hl.OutlineColor = Color3.new(1, 1, 1)
+    espPack(hl)
     hl.FillTransparency = 0.6
     hl.Parent = c
     table.insert(B.espParts, hl)
+end
+
+B.espSolo = {}
+
+function soloESP(p, on)
+    local rec = B.espSolo[p]
+    if rec then
+        if rec.conn then pcall(function() rec.conn:Disconnect() end) end
+        if rec.hl then pcall(function() rec.hl:Destroy() end) end
+        B.espSolo[p] = nil
+    end
+    if not on then return end
+    local r = {}
+    B.espSolo[p] = r
+    local function addIt()
+        if B.espSolo[p] ~= r then return end
+        local c = p.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if not h or h.Health <= 0 then return end
+        if r.hl and r.hl.Parent then pcall(function() r.hl:Destroy() end) end
+        local hl = Instance.new("Highlight")
+        espPack(hl)
+        hl.FillTransparency = 0.6
+        hl.Parent = c
+        r.hl = hl
+    end
+    addIt()
+    r.conn = p.CharacterAdded:Connect(function()
+        task.wait(0.8)
+        addIt()
+    end)
 end
 
 function setESP(on)
@@ -4351,6 +4395,18 @@ B.profMv.pack = profButton("pack", 269, 56, function()
     if B.mv[profTarget] and B.mv[profTarget].kind == "pack" then mvDrop(profTarget) else mvStart(profTarget, "pack") end
 end, -47)
 
+B.profEsp = profButton("esp", 219, 56, function()
+    if not profTarget then return end
+    if not profTarget.Character then say("they are not in this server") return end
+    if B.espSolo[profTarget] then
+        soloESP(profTarget, false)
+        B.profEsp.Text = "esp"
+    else
+        soloESP(profTarget, true)
+        B.profEsp.Text = "stop"
+    end
+end, -82)
+
 profButton("close", 157, 56, function()
     profPanel.Visible = false
 end, -82)
@@ -4522,6 +4578,7 @@ openProfile = function(p)
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
+    B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
     B.profWho = p
     mvPaint()
     shadowPaint()
@@ -4975,6 +5032,7 @@ Players.PlayerRemoving:Connect(function(p)
     if B.spyTarget == p then stopSpy() end
     if B.shadowTarget == p then stopShadow() end
     if B.mv[p] then mvDrop(p, true) end
+    if B.espSolo[p] then soloESP(p, false) end
     task.wait(0.2)
     buildPlayers()
 end)
@@ -5590,6 +5648,7 @@ applyTheme = function(idx, col)
         S.emotePaints[id] = keep
     end
     if repaintHotkeys then pcall(repaintHotkeys) end
+    if espPaint then pcall(espPaint) end
     if styleRow then mark(styleRow, a[1], true) end
     if idx ~= 0 then S.themeIdx = idx end
     if S.saveSettings then S.saveSettings() end
@@ -6359,6 +6418,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v1.5 loaded  -  press J")
+print("dragon0nx hub v1.6 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
