@@ -1,4 +1,4 @@
--- dragon0nx hub v2.6  |  press J to open / close
+-- dragon0nx hub v2.7  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1665,17 +1665,46 @@ function spyCamPaint(dt)
     B.spyWrote = pos
 end
 
+function spyMouseTurn()
+    -- how far the cursor itself moved since last frame. read from the cursor
+    -- rather than GetMouseDelta so it works with a FREE cursor, which is what
+    -- keeps the panel clickable while looking around
+    local p = UIS:GetMouseLocation()
+    local last = B.spyMouse
+    B.spyMouse = p
+    if not last then return 0, 0 end
+    return p.X - last.X, p.Y - last.Y
+end
+
 function spyCamStep(dt)
     camNow()
     B.spyTicks = (B.spyTicks or 0) + 1
-    -- the cursor is trapped in the centre of the screen so the mouse can keep
-    -- turning instead of running out of screen at an edge. games reset that,
-    -- so it is re-asserted every frame. a right-click lets go again: the
-    -- hidden cursor would also fire whatever button sits under it, so this
-    -- gesture is the one that cannot land on the panel by accident.
+    -- the cursor stays free and visible: it can roam the whole screen and the
+    -- panel stays clickable. the ring is turned from the cursor's own travel.
+    -- at an edge the cursor is hopped back to the middle for a frame so a long
+    -- sweep keeps going instead of stopping dead at the screen border
     if not B.spyEngine then
-        if UIS.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+        if UIS.MouseBehavior ~= Enum.MouseBehavior.Default then
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+        end
+        local dx, dy = spyMouseTurn()
+        if dx ~= 0 or dy ~= 0 then
+            local sens = 0.006 * (UIS.MouseDeltaSensitivity or 1)
+            B.spyYaw = (B.spyYaw or 0) - dx * sens
+            B.spyPitch = math.clamp((B.spyPitch or 0) + dy * sens, -1.45, 1.45)
+        end
+        local vp = Camera.ViewportSize
+        local mp = B.spyMouse
+        if mp
+            and not UIS:IsMouseButtonPressed(Enum.MouseButton.Button1)
+            and (mp.X < 36 or mp.Y < 36 or mp.X > (vp.X - 36) or mp.Y > (vp.Y - 36))
+            and (os.clock() - (B.spyRecentre or 0)) > 0.4 then
+            B.spyRecentre = os.clock()
             pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+            task.defer(function()
+                pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+                B.spyMouse = nil
+            end)
         end
         local held = UIS:IsMouseButtonPressed(Enum.MouseButton.Button2)
         if held and not B.spyHeld then
@@ -1685,13 +1714,7 @@ function spyCamStep(dt)
         end
         B.spyHeld = held
     end
-    local delta = UIS:GetMouseDelta()
-    if delta then
-        local sens = 0.0055 * (UIS.MouseDeltaSensitivity or 1)
-        B.spyYaw = (B.spyYaw or 0) - delta.X * sens
-        B.spyPitch = math.clamp((B.spyPitch or 0) + delta.Y * sens, -1.45, 1.45)
-    end
-    -- their head is the subject whatever happens: if the game rewrites the
+    -- their head stays the subject whatever happens: if the game rewrites the
     -- camera after this runs, Roblox still ends up orbiting THEM rather than
     -- the body I left underground
     local head = spyCamHead()
@@ -1699,8 +1722,7 @@ function spyCamStep(dt)
         pcall(function() Camera.CameraSubject = head end)
     end
     if B.spyEngine then
-        -- the engine drives the camera here, so give the cursor back or the
-        -- panel can never be clicked
+        -- the engine drives it here: give the cursor back and let it orbit
         if UIS.MouseBehavior ~= Enum.MouseBehavior.Default then
             pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
         end
@@ -1718,6 +1740,7 @@ function spyCamStep(dt)
             if B.spyMiss >= 8 then
                 B.spyEngine = true
                 pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+                say("engine look - right-drag to turn")
                 return
             end
         else
@@ -1751,6 +1774,8 @@ function spyCamOn()
     B.spyZoom = 12
     B.spyPitch = 0
     B.spyYaw = 0
+    B.spyMouse = nil
+    B.spyRecentre = 0
     B.spyFocus = head and (head.Position + Vector3.new(0, 0.7, 0)) or nil
     if head then
         -- start looking the way they are looking
@@ -1774,10 +1799,10 @@ function spyCamOn()
     end)
     pcall(function() Camera.CameraType = Enum.CameraType.Scriptable end)
     if head then pcall(function() Camera.CameraSubject = head end) end
-    pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+    pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
     pcall(spyCamPaint, 0.016)
-    say("spy on - mouse to look, wheel to zoom, X or right-click to stop")
-    print("dragon0nx: spy on - move the mouse to look around, wheel to zoom, X or a right-click to stop")
+    say("spy on - mouse to look, wheel to zoom, X to stop")
+    print("dragon0nx: spy on - move the mouse to swing the view, wheel to zoom, X or right-click to stop")
 end
 
 function spyCamOff()
@@ -1796,13 +1821,15 @@ function spyCamOff()
         pcall(function() B.spyKey:Disconnect() end)
         B.spyKey = nil
     end
-    -- the cursor was trapped in the centre of the screen for the spin; give it
-    -- back to the game and to the hub's own buttons
+    -- the cursor is free the whole time, so there is nothing to hand back
+    -- here; only the camera and the ring state need clearing
     pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
     B.spyFocus = nil
     B.spyYaw = nil
     B.spyPitch = nil
     B.spyZoom = nil
+    B.spyMouse = nil
+    B.spyRecentre = nil
     B.spyWrote = nil
     B.spyEngine = nil
     B.spyMiss = nil
