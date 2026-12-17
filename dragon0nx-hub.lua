@@ -1,4 +1,4 @@
--- dragon0nx hub v1.9  |  press J to open / close
+-- dragon0nx hub v2.0  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1504,6 +1504,10 @@ function sinkEnd()
         B.spyCam = nil
         pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
     end
+    if B.spyConn then
+        pcall(function() B.spyConn:Disconnect() end)
+        B.spyConn = nil
+    end
     Camera.CameraType = Enum.CameraType.Custom
     if B.physConn then
         pcall(function() B.physConn:Disconnect() end)
@@ -1606,8 +1610,21 @@ end
 -- body stays sunk where I stood (invisibility); the camera - and with it the
 -- ear that voice chat listens from - rides THEIR head and looks where they look,
 -- while my microphone stays down by my body so they never hear me
+function asPlayerRef(t)
+    if not t then return nil end
+    if typeof(t) == "Instance" then return t end
+    local byId = t.UserId and Players:GetPlayerByUserId(t.UserId)
+    if byId then return byId end
+    if t.Name then return Players:FindFirstChild(t.Name) end
+    return nil
+end
+
+function spyCamTarget()
+    return asPlayerRef(B.spyTarget)
+end
+
 function spyCamStep()
-    local t = B.spyTarget
+    local t = spyCamTarget()
     if not t then return end
     local c = t.Character
     if not c then return end
@@ -1618,25 +1635,44 @@ function spyCamStep()
     if not head then return end
     local back = 0.6
     pcall(function() back = (head.Size.Z * 0.5) + 0.35 end)
-    Camera.CameraType = Enum.CameraType.Scriptable
+    -- the game's own camera scripts keep putting the type back to Custom and
+    -- rewriting the camera, so both are re-asserted every frame, last thing
+    if Camera.CameraType ~= Enum.CameraType.Scriptable then
+        Camera.CameraType = Enum.CameraType.Scriptable
+    end
+    if Camera.CameraSubject ~= head then
+        pcall(function() Camera.CameraSubject = head end)
+    end
     Camera.CFrame = head.CFrame * CFrame.new(0, 0.15, -back)
 end
 
 function spyCamOn()
     if B.spyCam then return end
     B.spyCam = true
+    -- two drivers so whichever the game runs last, ours still runs after it:
+    -- a render-step binding almost at the end of the frame, and the plain
+    -- RenderStepped event
     pcall(function()
-        RunService:BindToRenderStep("dnxSpyCam", Enum.RenderPriority.Camera.Value + 1, spyCamStep)
+        RunService:BindToRenderStep("dnxSpyCam", Enum.RenderPriority.Last.Value - 10, spyCamStep)
     end)
+    if B.spyConn then pcall(function() B.spyConn:Disconnect() end) end
+    B.spyConn = RunService.RenderStepped:Connect(spyCamStep)
+    pcall(spyCamStep)
 end
 
 function spyCamOff()
-    if not B.spyCam then return end
+    local was = B.spyCam
     B.spyCam = nil
-    pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
-    Camera.CameraType = Enum.CameraType.Custom
-    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-    if hum then Camera.CameraSubject = hum end
+    if was then pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end) end
+    if B.spyConn then
+        pcall(function() B.spyConn:Disconnect() end)
+        B.spyConn = nil
+    end
+    if was then
+        Camera.CameraType = Enum.CameraType.Custom
+        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if hum then Camera.CameraSubject = hum end
+    end
 end
 
 function stopSpy(reveal)
@@ -1666,6 +1702,14 @@ function startSpy(p)
     if not B.invisActive then setInvisible(true) end
     if invisRow then mark(invisRow, "ON", true) end
     spyCamOn()
+    task.delay(1, function()
+        if B.spyTarget ~= p then return end
+        local c2 = p.Character
+        local h2 = c2 and (c2:FindFirstChild("Head") or c2:FindFirstChild("HumanoidRootPart"))
+        if h2 and (Camera.CFrame.Position - h2.Position).Magnitude > 12 then
+            warn("dragon0nx: spy camera did not reach " .. p.Name .. " - tell me this line")
+        end
+    end)
     say("spy: body underground here, camera and ears on " .. p.Name, true)
 end
 
@@ -4349,12 +4393,13 @@ end, -82)
 
 B.profSpy = profButton("spy", 95, 56, function()
     if not profTarget then return end
-    if not profTarget.Character then say("they are not in this server") return end
-    if B.spyTarget == profTarget then
+    local sp = asPlayerRef(profTarget)
+    if not (sp and sp.Character) then say("they are not in this server") return end
+    if B.spyTarget == profTarget or B.spyTarget == sp then
         stopSpy()
         B.profSpy.Text = "spy"
     else
-        startSpy(profTarget)
+        startSpy(sp)
         B.profSpy.Text = "stop spy"
     end
 end, -82)
@@ -4570,7 +4615,7 @@ openProfile = function(p)
     paintTabs(B.profSw, profFriendMode)
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
-    B.profSpy.Text = (B.spyTarget == p) and "stop spy" or "spy"
+    B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
     B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
     B.profWho = p
     mvPaint()
@@ -6478,6 +6523,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v1.9 loaded  -  press J")
+print("dragon0nx hub v2.0 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
