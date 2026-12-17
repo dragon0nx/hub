@@ -1,4 +1,4 @@
--- dragon0nx hub v1.7  |  press J to open / close
+-- dragon0nx hub v1.8  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -3959,8 +3959,8 @@ U.playersPage = newPage("players")
 
 B.pScroll = Instance.new("ScrollingFrame")
 B.pScroll.Name = "PList"
-B.pScroll.Size = UDim2.new(1, 0, 1, -38)
-B.pScroll.Position = UDim2.fromOffset(0, 32)
+B.pScroll.Size = UDim2.new(1, 0, 1, -66)
+B.pScroll.Position = UDim2.fromOffset(0, 60)
 B.pScroll.BackgroundTransparency = 1
 B.pScroll.BorderSizePixel = 0
 B.pScroll.ScrollBarThickness = 3
@@ -4900,6 +4900,13 @@ buildPlayers = function()
     end
     local n = 0
     local hintMsg
+    local q = string.lower(S.pQuery or "")
+    local function hit(p)
+        if q == "" then return true end
+        if string.find(string.lower(p.Name or ""), q, 1, true) then return true end
+        if string.find(string.lower(p.DisplayName or ""), q, 1, true) then return true end
+        return false
+    end
     if S.pTab == "friends" then
         local known = S.friends or {}
         local here = {}
@@ -4907,7 +4914,7 @@ buildPlayers = function()
             if pp ~= LP then here[pp.UserId] = pp end
         end
         for _, pp in ipairs(Players:GetPlayers()) do
-            if pp ~= LP and known[pp.UserId] then
+            if pp ~= LP and known[pp.UserId] and hit(pp) then
                 n = n + 1
                 local r = playerRow(pp, true)
                 r.LayoutOrder = n
@@ -4919,14 +4926,19 @@ buildPlayers = function()
         end
         table.sort(ids)
         for _, id in ipairs(ids) do
-            n = n + 1
             local nm = known[id]
-            local r = playerRow({ UserId = id, Name = nm, DisplayName = (S.friendDisp and S.friendDisp[id]) or nm }, true)
-            r.LayoutOrder = n
+            local who = { UserId = id, Name = nm, DisplayName = (S.friendDisp and S.friendDisp[id]) or nm }
+            if hit(who) then
+                n = n + 1
+                local r = playerRow(who, true)
+                r.LayoutOrder = n
+            end
         end
         if n == 0 then
-            loadFriends(buildPlayers)
-            if S.friendsFailed and not S.friendBusy then
+            if not S.friendsTried then loadFriends(buildPlayers) end
+            if q ~= "" then
+                hintMsg = "no one here matches " .. S.pQuery
+            elseif S.friendsFailed and not S.friendBusy then
                 for _, pp in ipairs(Players:GetPlayers()) do
                     n = n + 1
                     local r = playerRow(pp)
@@ -4941,9 +4953,14 @@ buildPlayers = function()
         end
     else
         for _, p in ipairs(Players:GetPlayers()) do
-            n = n + 1
-            local r = playerRow(p)
-            r.LayoutOrder = n
+            if hit(p) then
+                n = n + 1
+                local r = playerRow(p)
+                r.LayoutOrder = n
+            end
+        end
+        if n == 0 and q ~= "" then
+            hintMsg = "no one here matches " .. S.pQuery
         end
     end
     if hintMsg then
@@ -4959,6 +4976,56 @@ buildPlayers = function()
         hint.Parent = B.pScroll
     end
 end
+
+-- player name search ------------------------------------------------
+S.pQuery = S.pQuery or ""
+
+U.pSearch = Instance.new("TextBox")
+U.pSearch.Name = "PSearch"
+U.pSearch.Size = UDim2.new(1, -34, 0, 24)
+U.pSearch.Position = UDim2.fromOffset(0, 30)
+U.pSearch.BackgroundColor3 = CLR.card
+U.pSearch.BackgroundTransparency = 0.05
+U.pSearch.BorderSizePixel = 0
+U.pSearch.Font = Enum.Font.Gotham
+U.pSearch.TextSize = 11
+U.pSearch.TextColor3 = CLR.txt
+U.pSearch.PlaceholderColor3 = CLR.muted
+U.pSearch.PlaceholderText = "search players by name..."
+U.pSearch.Text = S.pQuery
+U.pSearch.ClearTextOnFocus = false
+U.pSearch.TextXAlignment = Enum.TextXAlignment.Left
+U.pSearch.Parent = U.playersPage
+corner(U.pSearch, 8)
+table.insert(S.themedLines, stroke(U.pSearch, CLR.line, 1))
+pad(U.pSearch, 10, 0, 8, 0)
+
+U.pClear = Instance.new("TextButton")
+U.pClear.Name = "PClear"
+U.pClear.Size = UDim2.fromOffset(28, 24)
+U.pClear.Position = UDim2.new(1, -28, 0, 30)
+U.pClear.BackgroundColor3 = CLR.card
+U.pClear.BackgroundTransparency = 0.05
+U.pClear.BorderSizePixel = 0
+U.pClear.AutoButtonColor = false
+U.pClear.Font = Enum.Font.GothamBold
+U.pClear.TextSize = 11
+U.pClear.TextColor3 = CLR.muted
+U.pClear.Text = "x"
+U.pClear.Parent = U.playersPage
+corner(U.pClear, 8)
+table.insert(S.themedLines, stroke(U.pClear, CLR.line, 1))
+
+U.pSearch:GetPropertyChangedSignal("Text"):Connect(function()
+    S.pQuery = U.pSearch.Text or ""
+    buildPlayers()
+end)
+
+U.pClear.MouseButton1Click:Connect(function()
+    U.pSearch.Text = ""
+    S.pQuery = ""
+    buildPlayers()
+end)
 
 B.reloadFriends = function()
     S.friends = {}
@@ -6418,6 +6485,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v1.7 loaded  -  press J")
+print("dragon0nx hub v1.8 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
