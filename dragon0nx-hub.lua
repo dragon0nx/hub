@@ -1,4 +1,4 @@
--- dragon0nx hub v2.1  |  press J to open / close
+-- dragon0nx hub v2.2  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -6804,9 +6804,11 @@ S.authDraw = function()
     S.authRows = {}
     local function keep(ob) table.insert(S.authRows, ob) return ob end
 
-    local waits, oks, nos = {}, {}, {}
+    local waits, onl, off, nos = {}, {}, {}, {}
     for _, u in ipairs(S.authUsers or {}) do
-        if u.s == "o" then table.insert(oks, u)
+        if u.s == "o" then
+            if S.authAgo(u.t) == "online now" then table.insert(onl, u)
+            else table.insert(off, u) end
         elseif u.s == "x" then table.insert(nos, u)
         else table.insert(waits, u) end
     end
@@ -6868,10 +6870,14 @@ S.authDraw = function()
             mkBtn("✗ no", 42, -46, CLR.red, function()
                 S.authPush(u.id, "x"); S.authMark(u.id, "x")
             end)
-        elseif kind == "ok" then
-            local seen = S.authAgo(u.t)
-            sub.Text = seen
-            if seen == "online now" then sub.TextColor3 = CLR.green end
+        elseif kind == "on" then
+            sub.Text = "online now - using the script"
+            sub.TextColor3 = CLR.green
+            mkBtn("take away", 66, -70, CLR.red, function()
+                S.authPush(u.id, "x"); S.authMark(u.id, "x")
+            end)
+        elseif kind == "off" then
+            sub.Text = S.authAgo(u.t) .. " - not running the script"
             mkBtn("take away", 66, -70, CLR.red, function()
                 S.authPush(u.id, "x"); S.authMark(u.id, "x")
             end)
@@ -6888,19 +6894,23 @@ S.authDraw = function()
         keep(heading("asking to join", wrap))
         for _, u in ipairs(waits) do rowFor(u, "wait") end
     end
-    if #oks > 0 then
-        keep(heading("using the script", wrap))
-        for _, u in ipairs(oks) do rowFor(u, "ok") end
+    if #onl > 0 then
+        keep(heading("online now", wrap))
+        for _, u in ipairs(onl) do rowFor(u, "on") end
+    end
+    if #off > 0 then
+        keep(heading("offline", wrap))
+        for _, u in ipairs(off) do rowFor(u, "off") end
     end
     if #nos > 0 then
         keep(heading("blocked by you", wrap))
         for _, u in ipairs(nos) do rowFor(u, "no") end
     end
     if S.authDevNote then
-        if #waits + #oks + #nos == 0 then
+        if #waits + #onl + #off + #nos == 0 then
             S.authDevNote.Text = "no one has opened the script yet"
         else
-            S.authDevNote.Text = #waits .. " waiting  -  " .. #oks .. " in  -  " .. #nos .. " blocked"
+            S.authDevNote.Text = #waits .. " waiting  -  " .. #onl .. " online  -  " .. #off .. " offline  -  " .. #nos .. " blocked"
         end
     end
 end
@@ -6958,6 +6968,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v2.1 loaded  -  press J")
+print("dragon0nx hub v2.2 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
