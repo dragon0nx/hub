@@ -1,4 +1,4 @@
--- dragon0nx hub v1.4  |  press J to open / close
+-- dragon0nx hub v1.5  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -6359,6 +6359,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v1.3 loaded  -  press J")
+print("dragon0nx hub v1.5 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
