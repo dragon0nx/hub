@@ -1,12 +1,12 @@
 -- dragon0nx hub v1.2  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
-local UIS = game:GetService("UserInputService")
-local B = {}
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local LP = Players.LocalPlayer
+UIS = game:GetService("UserInputService")
+B = {}
+Players = game:GetService("Players")
+RunService = game:GetService("RunService")
+LP = Players.LocalPlayer
 B.HS = game:GetService("HttpService")
-local Camera = workspace.CurrentCamera
+Camera = workspace.CurrentCamera
 B.Lighting = game:GetService("Lighting")
 
 if game.CoreGui:FindFirstChild("dragon0nxHub") then
@@ -39,7 +39,7 @@ if game.CoreGui:FindFirstChild("dragon0nxProfile") then
     game.CoreGui.dragon0nxProfile:Destroy()
 end
 
-local CLR = {
+CLR = {
     bg = Color3.fromRGB(9, 9, 12),
     sidebg = Color3.fromRGB(12, 12, 16),
     panel = Color3.fromRGB(15, 15, 20),
@@ -53,8 +53,8 @@ local CLR = {
     green = Color3.fromRGB(126, 220, 158),
     red = Color3.fromRGB(240, 118, 118),
 }
-local S = {}
-local U = {}
+S = {}
+U = {}
 local heading
 local stopShadow, buildPad, shadowPaint, openProfile
 
@@ -79,20 +79,20 @@ S.friendName = {}
 S.friendDisp = {}
 S.presenceById = {}
 
-local function warn300()
+function warn300()
     if B.WARNED then return end
     B.WARNED = true
     warn("dragon0nx hub: for the background image to work, Potassium settings > Editor > RichText/image must be ON")
 end
 
-local function corner(parent, radius)
+function corner(parent, radius)
     local c = Instance.new("UICorner")
     c.CornerRadius = UDim.new(0, radius)
     c.Parent = parent
     return c
 end
 
-local function stroke(parent, col, thick)
+function stroke(parent, col, thick)
     local s = Instance.new("UIStroke")
     s.Color = col or CLR.line
     s.Thickness = thick or 1
@@ -100,7 +100,7 @@ local function stroke(parent, col, thick)
     return s
 end
 
-local function list(parent, gap, horizontal)
+function list(parent, gap, horizontal)
     local l = Instance.new("UIListLayout")
     l.Padding = UDim.new(0, gap or 6)
     if horizontal then
@@ -110,7 +110,7 @@ local function list(parent, gap, horizontal)
     return l
 end
 
-local function pad(obj, l, t, r, b)
+function pad(obj, l, t, r, b)
     local p = Instance.new("UIPadding")
     p.PaddingLeft = UDim.new(0, l or 0)
     p.PaddingTop = UDim.new(0, t or 0)
@@ -122,7 +122,7 @@ end
 
 -- sha256 (only used to spot friends in the public server list: the
 -- servers endpoint hands back sha256 hashes of player ids) -------------
-local function sha256hex(msg)
+function sha256hex(msg)
     local M = 4294967295
     local K = {
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -202,7 +202,7 @@ local function sha256hex(msg)
 end
 
 S.hashCache = {}
-local function hashOf(id)
+function hashOf(id)
     local h = S.hashCache[id]
     if not h then
         h = sha256hex(tostring(id))
@@ -212,7 +212,7 @@ local function hashOf(id)
 end
 
 -- two-button switch row, used by the players tab and the server list ---
-local function tabBtn(parent, text)
+function tabBtn(parent, text)
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0, 0, 1, 0)
     b.AutomaticSize = Enum.AutomaticSize.X
@@ -229,7 +229,7 @@ local function tabBtn(parent, text)
     return b
 end
 
-local function paintTabs(tbl, current)
+function paintTabs(tbl, current)
     for k, btn in pairs(tbl) do
         if k == current then
             btn.BackgroundColor3 = CLR.pinkDim
@@ -307,7 +307,7 @@ S.hexProf = {}
 S.themed = {}
 S.themedLines = {}
 
-local function hexEdge(cx, cy, len, deg, host, z)
+function hexEdge(cx, cy, len, deg, host, z)
     local b = Instance.new("Frame")
     b.Size = UDim2.fromOffset(len, 1)
     b.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -323,7 +323,7 @@ local function hexEdge(cx, cy, len, deg, host, z)
     table.insert(band, { b = b, p = ((cx * 0.62) + (cy * 0.95)) / 340 })
 end
 
-local function hexCell(cx, cy, r, host, z)
+function hexCell(cx, cy, r, host, z)
     for i = 0, 5 do
         local a = math.rad(30 + 60 * i)
         local b = math.rad(30 + 60 * (i + 1))
@@ -333,7 +333,7 @@ local function hexCell(cx, cy, r, host, z)
     end
 end
 
-local function buildHexes(host, w, h, r, z)
+function buildHexes(host, w, h, r, z)
     local stepX, stepY = r * 1.75, r * 1.5
     local row = 0
     local y = -10
@@ -355,14 +355,14 @@ buildHexes(B.hexLayer, 620, 620, 38, 1)
 
 B.TAU = math.pi * 2
 
-local function recolourHex(col)
+function recolourHex(col)
     CLR.hexline = col
     for _, b in ipairs(S.hexBars) do
         if b.Parent then b.BackgroundColor3 = col end
     end
 end
 
-local function paintBand(band, phase)
+function paintBand(band, phase)
     local c = CLR.hexline
     local dr, dg, db = c.R * 0.20, c.G * 0.20, c.B * 0.20
     local hr = c.R + (1 - c.R) * 0.60
@@ -468,7 +468,7 @@ B.dotLabel.Text = "attached"
 B.dotLabel.Parent = U.header
 B.dotLabel.ZIndex = 5
 
-local function winBtn(x, label)
+function winBtn(x, label)
     local b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(26, 26)
     b.Position = UDim2.new(1, x, 0, 9)
@@ -576,7 +576,7 @@ B.chipList = list(B.chipsRow, 5, true)
 B.chipNames = { "favorites", "all", "movement", "character", "visuals" }
 B.chipButtons = {}
 
-local function selectChip(name)
+function selectChip(name)
     for k, c in pairs(B.chipButtons) do
         if k == name then
             c.BackgroundColor3 = CLR.pinkDim
@@ -589,8 +589,8 @@ local function selectChip(name)
 end
 
 for i = 1, #B.chipNames do
-    local cname = B.chipNames[i]
-    local c = Instance.new("TextButton")
+    cname = B.chipNames[i]
+    c = Instance.new("TextButton")
     c.Size = UDim2.new(0, 0, 1, 0)
     c.AutomaticSize = Enum.AutomaticSize.X
     c.BackgroundColor3 = CLR.card
@@ -631,7 +631,7 @@ B.bodyList.SortOrder = Enum.SortOrder.LayoutOrder
 S.order = 0
 S.commandCards = {}
 
-local function section(text, parent)
+function section(text, parent)
     S.order = S.order + 1
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, 0, 0, 16)
@@ -646,7 +646,7 @@ local function section(text, parent)
     return l
 end
 
-local function tile(name, parentFrame, clickFn)
+function tile(name, parentFrame, clickFn)
     S.order = S.order + 1
     local b = Instance.new("TextButton")
     b.Name = name
@@ -680,7 +680,7 @@ end
 B.firstRun = false
 B.favorites = {}
 S.favFile = "dragon0nx_favourites.txt"
-local function saveFavs()
+function saveFavs()
     local out = {}
     for k, v in pairs(B.favorites) do
         if v then table.insert(out, k) end
@@ -702,7 +702,7 @@ B.captureStop = nil
 S.hotkeyFile = "dragon0nx_hotkeys.txt"
 S.hotkeyPaint = {}
 
-local function saveHotkeys()
+function saveHotkeys()
     local out = {}
     for k, v in pairs(B.hotkeys) do
         if v then table.insert(out, k .. "=" .. v.Name) end
@@ -710,7 +710,7 @@ local function saveHotkeys()
     pcall(function() writefile(S.hotkeyFile, table.concat(out, string.char(10))) end)
 end
 
-local function repaintHotkeys()
+function repaintHotkeys()
     for k, list in pairs(S.hotkeyPaint) do
         local keep = {}
         for _, fn in ipairs(list) do
@@ -841,7 +841,7 @@ S.cardActions = {}
 S.cardMeta = {}
 S.mirrors = {}
 
-local function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
+function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     local key = string.lower(name)
     opts = opts or {}
     S.order = S.order + 1
@@ -1083,7 +1083,7 @@ local function card(name, state, onclick, isValue, label, def, parent, favMode, 
     return row
 end
 
-local function mark(row, text, on)
+function mark(row, text, on)
     local lbl = row:FindFirstChild("State")
     if lbl then
         lbl.Text = text
@@ -1105,14 +1105,14 @@ end
 
 -- status line helpers
 local statusLabel
-local function say(msg, good)
+function say(msg, good)
     if statusLabel then
         statusLabel.Text = msg
         statusLabel.TextColor3 = good and CLR.green or CLR.red
     end
 end
 
-local function valueOf(row)
+function valueOf(row)
     local box = row and row:FindFirstChild("Value", true)
     if box then
         local n = tonumber(box.Text)
@@ -1127,7 +1127,7 @@ B.flySpeed = 60
 B.flyKeys = {}
 local flyConn, flyBV, flyBG
 
-local function stopFly()
+function stopFly()
     S.flying = false
     if flyConn then flyConn:Disconnect() flyConn = nil end
     if flyBV then flyBV:Destroy() flyBV = nil end
@@ -1139,7 +1139,7 @@ local function stopFly()
     end
 end
 
-local function startFly()
+function startFly()
     local c = LP.Character
     if not c then return end
     local root = c:FindFirstChild("HumanoidRootPart")
@@ -1186,7 +1186,7 @@ end
 -- noclip ------------------------------------------------------------
 local noclipConn
 
-local function setNoclip(on)
+function setNoclip(on)
     if noclipConn then noclipConn:Disconnect() noclipConn = nil end
     if not on then
         local c = LP.Character
@@ -1210,7 +1210,7 @@ end
 B.INV_DEPTH = 12
 B.PhysicsService = game:GetService("PhysicsService")
 B.ContentProvider = game:GetService("ContentProvider")
-local BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
+BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
 B.groupsReady = false
 B.invisActive = false
 B.invisBound = false
@@ -1222,14 +1222,14 @@ B.spyTarget = nil
 B.spyCam = nil
 B.lift = 0
 B.liftVel = 0
-local ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
-local ghostPairs = {}
-local spinAngle, flipAngle = 0, 0
-local rayParams = RaycastParams.new()
+ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
+ghostPairs = {}
+spinAngle, flipAngle = 0, 0
+rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 -- the real floor under a point, ignoring the body, the ghost and the pad
-local function groundUnder(pos)
+function groundUnder(pos)
     local skip = {}
     if LP.Character then table.insert(skip, LP.Character) end
     if ghost then table.insert(skip, ghost) end
@@ -1240,7 +1240,7 @@ local function groundUnder(pos)
     return nil
 end
 
-local function ensureGroups()
+function ensureGroups()
     if B.groupsReady then return true end
     local ok = pcall(function()
         local have = {}
@@ -1256,7 +1256,7 @@ local function ensureGroups()
 end
 
 -- on = back to normal, off = sunk and solid only against the pad
-local function invisCollide(on)
+function invisCollide(on)
     local c = LP.Character
     if not c then return end
     local root = c:FindFirstChild("HumanoidRootPart")
@@ -1276,14 +1276,14 @@ local function invisCollide(on)
     end
 end
 
-local function killGhost()
+function killGhost()
     if ghost then pcall(function() ghost:Destroy() end) end
     if ghostPad then pcall(function() ghostPad:Destroy() end) end
     ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
     ghostPairs = {}
 end
 
-local function makePad(x, y, z)
+function makePad(x, y, z)
     if ghostPad and ghostPad.Parent then
         ghostPad.CFrame = CFrame.new(x, y, z)
         return ghostPad
@@ -1304,7 +1304,7 @@ local function makePad(x, y, z)
     return pad
 end
 
-local function makeGhost()
+function makeGhost()
     if ghost then ghost:Destroy() end
     ghost, ghostRoot = nil, nil
     B.ghostCleared = nil
@@ -1404,7 +1404,7 @@ local function makeGhost()
 end
 
 -- runs AFTER physics, so nothing gets a chance to push the body back up
-local function invisStep(dt)
+function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -1507,7 +1507,7 @@ local function invisStep(dt)
     end
 end
 
-local function sinkEnd()
+function sinkEnd()
     if B.spyCam then
         B.spyCam = nil
         pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
@@ -1547,7 +1547,7 @@ local function sinkEnd()
     B.invisOffset = nil
 end
 
-local function setInvisible(on)
+function setInvisible(on)
     B.invisActive = on
     sinkEnd()
     if not on then
@@ -1613,7 +1613,7 @@ end
 -- spy --------------------------------------------------------------
 -- the camera rides THEIR head, a little in front of the face, looking where
 -- they look, so the view is the one they have
-local function spyCamStep()
+function spyCamStep()
     local t = B.spyTarget
     if not t then return end
     local c = t.Character
@@ -1629,7 +1629,7 @@ local function spyCamStep()
     Camera.CFrame = head.CFrame * CFrame.new(0, 0.15, -back)
 end
 
-local function spyCamOn()
+function spyCamOn()
     if B.spyCam then return end
     B.spyCam = true
     pcall(function()
@@ -1637,7 +1637,7 @@ local function spyCamOn()
     end)
 end
 
-local function spyCamOff()
+function spyCamOff()
     if not B.spyCam then return end
     B.spyCam = nil
     pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
@@ -1646,7 +1646,7 @@ local function spyCamOff()
     if hum then Camera.CameraSubject = hum end
 end
 
-local function stopSpy(reveal)
+function stopSpy(reveal)
     local had = B.spyTarget ~= nil
     B.spyTarget = nil
     spyCamOff()
@@ -1660,7 +1660,7 @@ local function stopSpy(reveal)
     end
 end
 
-local function startSpy(p)
+function startSpy(p)
     if B.shadowTarget then stopShadow(true) end
     if B.mvClear then B.mvClear() end
     stopSpy()
@@ -1676,27 +1676,27 @@ local function startSpy(p)
     say("spy: locked under " .. p.Name .. ", camera on theirs", true)
 end
 
-local function humanoid()
+function humanoid()
     local c = LP.Character
     return c and c:FindFirstChildOfClass("Humanoid")
 end
 
-local function applySpeed(v)
+function applySpeed(v)
     local h = humanoid()
     if h then h.WalkSpeed = v end
 end
 
-local function applyJump(v)
+function applyJump(v)
     local h = humanoid()
     if h then h.JumpPower = v end
 end
 
-local function applyHeight(v)
+function applyHeight(v)
     local h = humanoid()
     if h then h.HipHeight = v end
 end
 
-local function applyGravity(v)
+function applyGravity(v)
     workspace.Gravity = v
 end
 
@@ -1705,7 +1705,7 @@ B.jumpValue = 50
 B.heightValue = 2
 B.gravityValue = 196.2
 
-local function applyAll()
+function applyAll()
     applySpeed(B.speedValue)
 end
 
@@ -1735,11 +1735,11 @@ B.flyPad = nil
 B.spins = {}
 B.flyTick = 0
 
-local FLY_PAD = Vector3.new(4.6, 4.8, 2.4)
-local FLY_MAX = 12
-local FLY_REACH = 6.5
+FLY_PAD = Vector3.new(4.6, 4.8, 2.4)
+FLY_MAX = 12
+FLY_REACH = 6.5
 
-local function endSpin(model)
+function endSpin(model)
     local st = model and B.spins[model]
     if not st then return false end
     B.spins[model] = nil
@@ -1750,7 +1750,7 @@ local function endSpin(model)
     return true
 end
 
-local function startSpin(model, quiet)
+function startSpin(model, quiet)
     if not model or model == LP.Character then return false end
     if B.spins[model] then return false end
     if not Players:GetPlayerFromCharacter(model) then return false end
@@ -1784,7 +1784,7 @@ local function startSpin(model, quiet)
 end
 
 -- one pass of every spin in flight
-local function spinRunner(dt)
+function spinRunner(dt)
     for model, st in pairs(B.spins) do
         local root, hum = st.root, st.hum
         if not root or not root.Parent or not hum or hum.Health <= 0 or not model.Parent then
@@ -1808,7 +1808,7 @@ local function spinRunner(dt)
 end
 
 -- the pad is the trigger: solid and welded to us, so they bump it
-local function killPad()
+function killPad()
     if B.flyPad then pcall(function() B.flyPad:Destroy() end) end
     B.flyPad = nil
     _G.dragon0nxFlyPad = nil
@@ -1846,7 +1846,7 @@ buildPad = function()
 end
 
 -- CanTouch can miss a fast pass, so work the pad area on a slow timer too
-local function flyScan(dt)
+function flyScan(dt)
     B.flyTick = B.flyTick + dt
     if B.flyTick < 0.2 then return end
     B.flyTick = 0
@@ -1864,7 +1864,7 @@ local function flyScan(dt)
     end
 end
 
-local function setFly(on)
+function setFly(on)
     B.flyOn = on
     B.flyTick = 0
     if on then
@@ -1925,7 +1925,7 @@ stopShadow = function(quiet)
     return had
 end
 
-local function shadowStep()
+function shadowStep()
     local p = B.shadowTarget
     if not p then return end
     local myC = LP.Character
@@ -1949,7 +1949,7 @@ local function shadowStep()
     end)
 end
 
-local function startShadow(p, quiet)
+function startShadow(p, quiet)
     if not p then return false end
     if B.shadowTarget == p and B.shadowConn then return true end
     local tc = p.Character
@@ -1989,9 +1989,9 @@ B.cardMv = {}
 B.profMv = {}
 -- B.profWho is set by openProfile; profTarget is declared long after this
 -- block, so the paint has to read a field instead of the local.
-local mvKindList = { "orbit", "sit", "scare", "pack" }
+mvKindList = { "orbit", "sit", "scare", "pack" }
 
-local function mvPaint()
+function mvPaint()
     for kind, btn in pairs(B.profMv) do
         local on = B.profWho ~= nil and B.mv[B.profWho] ~= nil and B.mv[B.profWho].kind == kind
         pcall(function()
@@ -2009,7 +2009,7 @@ local function mvPaint()
     end
 end
 
-local function mvDrop(p, quiet)
+function mvDrop(p, quiet)
     local st = B.mv[p]
     if not st then return false end
     B.mv[p] = nil
@@ -2057,7 +2057,7 @@ local function mvDrop(p, quiet)
     return true
 end
 
-local function mvClear()
+function mvClear()
     for p in pairs(B.mv) do mvDrop(p, true) end
 end
 -- startShadow / startSpy / setInvisible all sit above this block, so they
@@ -2067,7 +2067,7 @@ B.mvClear = mvClear
 -- the stock sit animation, played by hand on my own Animator. The default id
 -- differs between rigs, so both are tried; whichever rig I am is the one that
 -- shows. Priority sits above the Animate script so idle cannot argue with it.
-local function sitTracks(model)
+function sitTracks(model)
     local hum = model and model:FindFirstChildOfClass("Humanoid")
     local anim = hum and hum:FindFirstChildOfClass("Animator")
     if not anim then return {} end
@@ -2092,7 +2092,7 @@ end
 -- one animation by id, played on my own Animator, looped at high priority.
 -- The Backpack cheat uses this so the hang-off-their-back pose is the exact
 -- animation the owner picked instead of folded leg joints.
-local function oneTrack(model, id)
+function oneTrack(model, id)
     local hum = model and model:FindFirstChildOfClass("Humanoid")
     local anim = hum and hum:FindFirstChildOfClass("Animator")
     if not anim then return {} end
@@ -2127,7 +2127,7 @@ end
 -- forward. Every joint's old C0 is kept so letting go puts the rig exactly
 -- back. R6 has no knees, so nothing is found and the caller falls back to the
 -- sit animation instead.
-local function packCrouch(model)
+function packCrouch(model)
     local out = {}
     local function bend(name, rx)
         local j = model and model:FindFirstChild(name, true)
@@ -2152,7 +2152,7 @@ end
 -- hands back the version of the animation made for my rig. Whatever it hands
 -- back is measured on the body before it is trusted, because a wrong-rig track
 -- loads, plays and reports its length while barely moving a joint.
-local function packAnimate(p, st)
+function packAnimate(p, st)
     local mc = LP.Character
     local hum = mc and mc:FindFirstChildOfClass("Humanoid")
     if not hum or B.mv[p] ~= st then return end
@@ -2236,7 +2236,7 @@ local function packAnimate(p, st)
     end
 end
 
-local function mvStep()
+function mvStep()
     local mc = LP.Character
     local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
     local mhum = mc and mc:FindFirstChildOfClass("Humanoid")
@@ -2305,7 +2305,7 @@ local function mvStep()
     end
 end
 
-local function mvStart(p, kind, quiet)
+function mvStart(p, kind, quiet)
     if not p then return false end
     local mc = LP.Character
     local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
@@ -2374,7 +2374,7 @@ local function mvStart(p, kind, quiet)
     return true
 end
 
-local function mvToggle(p, row)
+function mvToggle(p, row)
     for _, kind in ipairs(mvKindList) do
         if row == B.cardMv[kind] then
             if B.mv[p] and B.mv[p].kind == kind then mvDrop(p) else mvStart(p, kind) end
@@ -2383,7 +2383,7 @@ local function mvToggle(p, row)
     end
 end
 
-local function mvNearest()
+function mvNearest()
     local mc = LP.Character
     local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
     if not mroot then return nil end
@@ -2398,7 +2398,7 @@ local function mvNearest()
     return best
 end
 
-local function mvCardClick(kind, row)
+function mvCardClick(kind, row)
     for p, st in pairs(B.mv) do
         if st.kind == kind then mvDrop(p) return end
     end
@@ -2408,7 +2408,7 @@ local function mvCardClick(kind, row)
 end
 
 -- teleport ----------------------------------------------------------
-local function teleportTo(target)
+function teleportTo(target)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then say("no character") return end
@@ -2422,7 +2422,7 @@ end
 
 B.landing = {}
 
-local function setClickTP(on)
+function setClickTP(on)
     if on then
         local conn = UIS.InputBegan:Connect(function(input, proc)
             if proc then return end
@@ -2453,14 +2453,14 @@ end
 -- air walk ----------------------------------------------------------
 local airPad, airConn
 
-local function clearAirPad()
+function clearAirPad()
     if airConn then airConn:Disconnect() airConn = nil end
     if airPad then airPad:Destroy() airPad = nil end
     local stray = workspace:FindFirstChild("dragon0nxAirPad")
     if stray then stray:Destroy() end
 end
 
-local function setAirWalk(on)
+function setAirWalk(on)
     clearAirPad()
     if not on then
         workspace.Gravity = B.gravityValue
@@ -2496,7 +2496,7 @@ end
 local brightConn
 local oldBright
 
-local function setBright(on)
+function setBright(on)
     if on then
         oldBright = B.Lighting.Brightness
         B.Lighting.Brightness = 3
@@ -2513,7 +2513,7 @@ end
 B.espParts = {}
 local espConn
 
-local function clearESP()
+function clearESP()
     for _, guiObj in ipairs(B.espParts) do
         if guiObj then guiObj:Destroy() end
     end
@@ -2521,7 +2521,7 @@ local function clearESP()
     if espConn then espConn:Disconnect() espConn = nil end
 end
 
-local function highlight(player)
+function highlight(player)
     local c = player.Character
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if not h or h.Health <= 0 then return end
@@ -2533,7 +2533,7 @@ local function highlight(player)
     table.insert(B.espParts, hl)
 end
 
-local function setESP(on)
+function setESP(on)
     clearESP()
     if not on then return end
     for _, p in ipairs(Players:GetPlayers()) do
@@ -2557,7 +2557,7 @@ if S.owner then table.insert(S.pages, "dev") end
 S.pageViews = {}
 S.navRows = {}
 
-local function showPage(name)
+function showPage(name)
     for k, view in pairs(S.pageViews) do
         view.Visible = (k == name)
     end
@@ -2580,12 +2580,12 @@ local function showPage(name)
 end
 
 for i = 1, #S.pages do
-    local pname = S.pages[i]
-    local ICON = {
+    pname = S.pages[i]
+    ICON = {
         favorites = "*", movement = "~", character = "@",
         visuals = "*", players = "o", settings = "=",
     }
-    local b = Instance.new("TextButton")
+    b = Instance.new("TextButton")
     b.Size = UDim2.new(1, 0, 0, 30)
     b.BackgroundColor3 = CLR.panel
     b.BackgroundTransparency = 0.05
@@ -2610,7 +2610,7 @@ for i = 1, #S.pages do
     b.MouseButton1Click:Connect(function() showPage(pname) end)
 end
 
-local function newPage(name)
+function newPage(name)
     local page = Instance.new("Frame")
     page.Name = name
     page.Size = UDim2.new(1, 0, 1, -50)
@@ -2659,7 +2659,7 @@ B.welcome.TextColor3 = CLR.txt
 B.welcome.Text = "dragon0nx hub"
 B.welcome.Parent = B.titleBox
 
-local sub = Instance.new("TextLabel")
+sub = Instance.new("TextLabel")
 sub.Size = UDim2.new(1, 0, 0, 16)
 sub.Position = UDim2.fromOffset(0, 22)
 sub.BackgroundTransparency = 1
@@ -2670,7 +2670,7 @@ sub.TextColor3 = CLR.muted
 sub.Text = "built for mic up  ·  press J to hide"
 sub.Parent = B.titleBox
 
-local function homeSection(text)
+function homeSection(text)
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, 0, 0, 16)
     l.BackgroundTransparency = 1
@@ -2683,7 +2683,7 @@ local function homeSection(text)
     return l
 end
 
-local function tileRow()
+function tileRow()
     local holder = Instance.new("Frame")
     holder.Size = UDim2.new(1, 0, 0, 54)
     holder.BackgroundTransparency = 1
@@ -2699,7 +2699,7 @@ local nocRow, ctRow, airRow, dashRow
 local flySpeedRow, speedRow
 local invisRow, ragRow, flyRow, brightRow, espRow, styleRow, roundRow
 
-homeSection("favorites")
+homeSection = nil("favorites")
 
 U.favHolder = Instance.new("Frame")
 U.favHolder.Size = UDim2.new(1, 0, 0, 0)
@@ -2791,7 +2791,7 @@ statusLabel.Parent = B.statusBox
 -- COMMAND S.pages -----------------------------------------------------
 S.bodies = {}
 
-local function commandPage(name)
+function commandPage(name)
     local page = newPage(name)
     page.Size = UDim2.new(1, 0, 1, -66)
     page.Position = UDim2.fromOffset(0, 62)
@@ -2873,12 +2873,12 @@ end)
 
 -- infinite jump ------------------------------------------------------
 B.infJump = false
-local infJumpConns = {}
+infJumpConns = {}
 local infJumpTrack, infJumpChar
 
 -- the jump animation the character already owns: whatever the game's own
 -- Animate script keeps for "jump", else the stock one for this rig
-local function infJumpAnimId(char)
+function infJumpAnimId(char)
     local function scan(root)
         for _, d in ipairs(root:GetDescendants()) do
             if d:IsA("Animation") and d.AnimationId ~= ""
@@ -2901,7 +2901,7 @@ end
 
 -- the jump pose, restarted from frame one on every single press, above the
 -- Animate script so idle and fall cannot cover it while it runs
-local function infJumpAnim(char)
+function infJumpAnim(char)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
     local animator = hum:FindFirstChildOfClass("Animator")
@@ -2939,7 +2939,7 @@ end
 -- the game's own jump is switched off while the card is on: a held space bar
 -- makes the engine jump again the moment you land, and that is the endless
 -- bouncing. The card does every jump itself, one per fresh press.
-local function infJumpBlock(char, block)
+function infJumpBlock(char, block)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
     pcall(function()
@@ -2958,7 +2958,7 @@ _G.dragon0nxInfJumpChar = LP.CharacterAdded:Connect(function(c)
     if hum then infJumpBlock(c, true) end
 end)
 
-local function infJumpNow()
+function infJumpNow()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -2980,7 +2980,7 @@ local function infJumpNow()
     infJumpAnim(c)
 end
 
-local function setInfJump(on)
+function setInfJump(on)
     B.infJump = on
     local list = infJumpConns
     infJumpConns = {}
@@ -3941,11 +3941,11 @@ S.friendBusy = false
 B.pSwitch = {}
 local selectPTab
 
-local function friendKey(v)
+function friendKey(v)
     return tonumber(v) or v
 end
 
-local function addFriend(set, id, nm, disp)
+function addFriend(set, id, nm, disp)
     id = friendKey(id)
     if type(id) == "number" and id > 0 then
         set[id] = (type(nm) == "string" and nm ~= "" and nm) or "friend"
@@ -3956,7 +3956,7 @@ local function addFriend(set, id, nm, disp)
 end
 
 -- three independent sources, because any one of them can be blocked
-local function srcPages(set)
+function srcPages(set)
     local got = false
     local pages = LP:GetFriendsAsync()
     local guard = 0
@@ -3971,7 +3971,7 @@ local function srcPages(set)
     return got
 end
 
-local function srcWeb(set)
+function srcWeb(set)
     local got = false
     local cursor = ""
     for _ = 1, 6 do
@@ -3987,7 +3987,7 @@ local function srcWeb(set)
     return got
 end
 
-local function srcOnline(set)
+function srcOnline(set)
     local got = false
     for _, f in ipairs(LP:GetFriendsOnline(200)) do
         if addFriend(set, f.VisitorId, f.UserName, f.DisplayName) then got = true end
@@ -3995,7 +3995,7 @@ local function srcOnline(set)
     return got
 end
 
-local function loadFriends(cb)
+function loadFriends(cb)
     if S.friendBusy then return end
     S.friendBusy = true
     S.friends = S.friends or {}
@@ -4014,7 +4014,7 @@ local function loadFriends(cb)
     end)
 end
 
-local function friendIn(srv)
+function friendIn(srv)
     if S.presence then
         local nm = S.presence[srv.id]
         if nm then return nm end
@@ -4034,7 +4034,7 @@ local function friendIn(srv)
 end
 
 -- where each online friend is right now (presence api: gameId is the job id)
-local function loadPresence(cb)
+function loadPresence(cb)
     local ids = {}
     for id in pairs(S.friends or {}) do
         if type(id) == "number" then table.insert(ids, id) end
@@ -4082,7 +4082,7 @@ local function loadPresence(cb)
 end
 
 for _, def in ipairs({ { "server", "server" }, { "friends", "friends" } }) do
-    local btn = tabBtn(B.pBar, def[2])
+    btn = tabBtn(B.pBar, def[2])
     B.pSwitch[def[1]] = btn
     S.tints[btn] = function() paintTabs(B.pSwitch, S.pTab) end
     btn.MouseButton1Click:Connect(function()
@@ -4242,7 +4242,7 @@ profFriendTabs.Parent = profPanel
 list(profFriendTabs, 6, true)
 
 for _, def in ipairs({ { "friends", "friends" }, { "followers", "followers" }, { "following", "following" } }) do
-    local b = tabBtn(profFriendTabs, def[2])
+    b = tabBtn(profFriendTabs, def[2])
     b.ZIndex = 43
     B.profSw[def[1]] = b
     b.MouseButton1Click:Connect(function()
@@ -4283,7 +4283,7 @@ profFriendsScroll.Parent = profPanel
 pad(profFriendsScroll, 0, 0, 6, 0)
 list(profFriendsScroll, 6)
 
-local function profButton(text, x, wide, click, row)
+function profButton(text, x, wide, click, row)
     local b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(wide, 30)
     b.Position = UDim2.new(0, x, 1, row or -47)
@@ -4409,7 +4409,7 @@ end)
 -- list-json routes only answer a signed-in browser - so the login cookie
 -- from the executor folder is attached when it can be read.
 local profCk
-local function profHeaders()
+function profHeaders()
     if profCk == nil then
         profCk = false
         local ok, raw = pcall(function() return readfile(".ROBLOSECURITY") end)
@@ -4421,7 +4421,7 @@ local function profHeaders()
     return nil
 end
 
-local function profGet(url, auth)
+function profGet(url, auth)
     local fn = (syn and syn.request) or (http and http.request) or http_request or request
     local hdr = nil
     if auth then hdr = profHeaders() end
@@ -4441,8 +4441,8 @@ end
 -- One cached count request per user+list, shared by the counts line and
 -- the list loader so opening a profile doesn't fire duplicates into the
 -- friends host's 20-per-minute limit.
-local profCntCache = {}
-local function profCount(uid, path)
+profCntCache = {}
+function profCount(uid, path)
     local key = tostring(uid) .. ":" .. path
     local hit = profCntCache[key]
     if hit and (os.time() - hit.t) < 120 then return hit.n end
@@ -4456,7 +4456,7 @@ end
 
 -- The friends list comes back with ids only for a game client (names are
 -- blank without a login cookie), so names are resolved in one batch call.
-local function profNames(ids)
+function profNames(ids)
     local out = {}
     if #ids == 0 then return out end
     local fn = (syn and syn.request) or (http and http.request) or http_request or request
@@ -4556,7 +4556,7 @@ openProfile = function(p)
     end)
 end
 
-local function profFriendRow(id, name, disp)
+function profFriendRow(id, name, disp)
     local row = Instance.new("Frame")
     row.Name = "FRow"
     row.Size = UDim2.new(1, -6, 0, 38)
@@ -4760,7 +4760,7 @@ end
 
 local buildPlayers
 
-local function playerRow(p, isFriend)
+function playerRow(p, isFriend)
     local row = Instance.new("Frame")
     row.Name = "PRow"
     row.Size = UDim2.new(1, 0, 0, 36)
@@ -5002,7 +5002,7 @@ B.settingsBox.ChildAdded:Connect(function(ch)
     B.settingsSeq = B.settingsSeq + 1
     ch.LayoutOrder = B.settingsSeq
 end)
-local function settingsNext()
+function settingsNext()
     S.order = S.order + 1
     return S.order
 end
@@ -5023,7 +5023,7 @@ end
 local applyTheme
 
 -- repaint every element still wearing the previous accent, so nothing is left behind
-local function retintAll(oldC, newC)
+function retintAll(oldC, newC)
     local roots = { B.gui, B.profGui }
     for _, root in ipairs(roots) do
         if root then
@@ -5256,18 +5256,18 @@ B.lineNow.TextColor3 = CLR.muted
 B.lineNow.Text = "now #ff2e48"
 B.lineNow.Parent = B.settingsBox
 
-local function hexOf(col)
+function hexOf(col)
     return string.format("#%02x%02x%02x", math.floor(col.R * 255), math.floor(col.G * 255), math.floor(col.B * 255))
 end
 
-local function fitGrid(host, layout, n)
+function fitGrid(host, layout, n)
     local rows = math.max(1, math.ceil(n / layout.FillDirectionMaxCells))
     host.Size = UDim2.new(1, 0, 0, rows * 40)
 end
 
 -- Cards must not follow the accent: the theme colour is for icons and window
 -- borders only, so every panel tone is derived from the background instead.
-local function cardFor(col)
+function cardFor(col)
     return col:Lerp(Color3.fromRGB(255, 255, 255), 0.085)
 end
 
@@ -5294,7 +5294,7 @@ S.paintCards = function()
     end
 end
 
-local function applyBackground(col)
+function applyBackground(col)
     CLR.bg = col
     S.paintCards()
     U.win.BackgroundColor3 = col
@@ -5306,7 +5306,7 @@ local function applyBackground(col)
     if S.saveSettings then S.saveSettings() end
 end
 
-local function applyLines(col)
+function applyLines(col)
     S.linePicked = true
     recolourHex(col)
     B.lineNow.Text = "now " .. hexOf(col)
@@ -5321,7 +5321,7 @@ S.lineSlider = S.mkSlider(B.lineSliderBox, applyLines)
 S.bgSwatches = {}
 S.lineSwatches = {}
 
-local function swatch(host, layout, arr, col, applyFn)
+function swatch(host, layout, arr, col, applyFn)
     local b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(34, 34)
     b.BackgroundColor3 = col
@@ -5371,12 +5371,12 @@ end
 B.bgGrid.Visible = false
 B.lineGrid.Visible = false
 
-local function addBgHex(hex)
+function addBgHex(hex)
     local col = S.parseHex(hex)
     if col then swatch(B.bgGrid, bgLayout, S.bgSwatches, col, applyBackground) end
 end
 
-local function addLnHex(hex)
+function addLnHex(hex)
     local col = S.parseHex(hex)
     if col then swatch(B.lineGrid, lineLayout, S.lineSwatches, col, applyLines) end
 end
@@ -5462,7 +5462,7 @@ S.tints[B.hexLine] = function()
     B.hexLine.TextColor3 = ((r + g + b) / 3 > 0.55) and Color3.fromRGB(24, 18, 30) or Color3.fromRGB(255, 255, 255)
 end
 
-local function applyHex(toLines)
+function applyHex(toLines)
     local raw = string.gsub(B.hexBox.Text, "#", "")
     if #raw ~= 6 then
         B.hexBox.Text = ""
@@ -5617,7 +5617,7 @@ U.keyBoxText.TextColor3 = CLR.muted
 U.keyBoxText.Text = "click, then press a key"
 U.keyBoxText.Parent = U.keyBox
 
-local function bindToggle(code)
+function bindToggle(code)
     if _G.dragon0nxKeyConn then _G.dragon0nxKeyConn:Disconnect() end
     U.keyBoxText.Text = "hide window: " .. code.Name
     U.keyBoxText.TextColor3 = CLR.pink
@@ -5655,7 +5655,7 @@ list(U.srvBar, 6, true)
 S.srvTab = "all"
 B.srvSwitch = {}
 for _, def in ipairs({ { "all", "all servers" }, { "friends", "friends' servers" } }) do
-    local btn = tabBtn(U.srvBar, def[2])
+    btn = tabBtn(U.srvBar, def[2])
     B.srvSwitch[def[1]] = btn
     S.tints[btn] = function() paintTabs(B.srvSwitch, S.srvTab) end
     btn.MouseButton1Click:Connect(function()
@@ -5759,7 +5759,7 @@ U.serverBox.BackgroundTransparency = 1
 U.serverBox.Parent = B.settingsBox
 list(U.serverBox, 5)
 
-local function serverRow(label, sub, joinFn, btnText)
+function serverRow(label, sub, joinFn, btnText)
     local r = Instance.new("Frame")
     r.Size = UDim2.new(1, 0, 0, 38)
     r.BackgroundColor3 = CLR.card
@@ -5814,13 +5814,13 @@ B.TS = game:GetService("TeleportService")
 B.serverAll = {}
 B.serverShown = 15
 
-local function clearServerBox()
+function clearServerBox()
     for _, ch in ipairs(U.serverBox:GetChildren()) do
         if ch:IsA("Frame") or ch:IsA("TextButton") then ch:Destroy() end
     end
 end
 
-local function renderServers()
+function renderServers()
     clearServerBox()
     local tag = string.sub(game.JobId, 1, 8)
     local here = #Players:GetPlayers()
@@ -5864,7 +5864,7 @@ local function renderServers()
     U.serverHead.Text = "current server " .. tag .. "  -  " .. total .. " found"
 end
 
-local function refreshServers()
+function refreshServers()
     B.serverAll = {}
     B.serverShown = 15
     clearServerBox()
@@ -5979,7 +5979,7 @@ S.applyScale = function(idx)
 end
 
 for si, entry in ipairs(S.scaleVals) do
-    local b = Instance.new("TextButton")
+    b = Instance.new("TextButton")
     b.Size = UDim2.fromOffset(44, 28)
     b.BackgroundColor3 = CLR.card
     b.BackgroundTransparency = 0.2
@@ -6047,13 +6047,13 @@ U.dragLayer.ZIndex = 4
 U.dragLayer.AutoButtonColor = false
 U.dragLayer.Parent = U.header
 
-local function beginDrag(mx, my)
+function beginDrag(mx, my)
     U.dragging = true
     U.dragStart = Vector2.new(mx, my)
     U.startPos = U.win.Position
 end
 
-local function moveDrag()
+function moveDrag()
     local m = UIS:GetMouseLocation()
     local d = m - U.dragStart
     U.win.Position = UDim2.fromOffset(U.startPos.X.Offset + d.X, U.startPos.Y.Offset + d.Y)
@@ -6090,7 +6090,7 @@ end)
 
 -- keybind -----------------------------------------------------------
 S.hideKey = Enum.KeyCode.J
-local function keyMatches(input)
+function keyMatches(input)
     if input.UserInputType == Enum.UserInputType.Keyboard or input.UserInputType == Enum.UserInputType.Key then
         return input.KeyCode == S.hideKey
     end
@@ -6156,8 +6156,8 @@ S.peers = {}
 S.peerRows = {}
 
 if S.owner then
-    local devPage = newPage("dev")
-    local devBox = Instance.new("ScrollingFrame")
+    devPage = newPage("dev")
+    devBox = Instance.new("ScrollingFrame")
     devBox.Size = UDim2.new(1, 0, 1, 0)
     devBox.BackgroundTransparency = 1
     devBox.BorderSizePixel = 0
@@ -6321,7 +6321,7 @@ task.spawn(function()
 end)
 
 -- boot --------------------------------------------------------------
-local function boot()
+function boot()
     showPage("favorites")
     rebuildFavorites()
     S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
@@ -6339,7 +6339,7 @@ local function boot()
     applyAll()
 end
 
-local booted, bootErr = pcall(boot)
+booted, bootErr = pcall(boot)
 if not booted then
     warn("dragon0nx: startup problem - " .. tostring(bootErr))
 end
