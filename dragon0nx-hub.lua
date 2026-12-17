@@ -1,4 +1,4 @@
--- dragon0nx hub v3.1  |  press J to open / close
+-- dragon0nx hub v3.2  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1710,15 +1710,16 @@ function spyCamStep(dt)
                 end)
             end
             if ax ~= 0 or ay ~= 0 then
-                -- mirrored on both axes: mouse right swings the view left, mouse
-                -- left swings it right, mouse up dips it down, mouse down lifts it up.
+                -- left/right mirrored: mouse right swings the view left, mouse left
+                -- swings it right. up/down is normal: mouse up lifts the view, mouse
+                -- down dips it.
                 -- Speed matches Roblox's own camera: 0.5 degrees per pixel sideways
                 -- and 0.77 of that up/down, scaled by the player's mouse sensitivity
                 local mds = (UIS.MouseDeltaSensitivity or 1)
                 local sx = math.rad(0.5) * mds
                 local sy = math.rad(0.5) * 0.77 * mds
                 B.spyYaw = (B.spyYaw or 0) - ax * sx
-                B.spyPitch = math.clamp((B.spyPitch or 0) + ay * sy, -1.45, 1.45)
+                B.spyPitch = math.clamp((B.spyPitch or 0) - ay * sy, -1.45, 1.45)
             end
         end
     end
@@ -7155,6 +7156,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.1 loaded  -  press J")
+print("dragon0nx hub v3.2 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
