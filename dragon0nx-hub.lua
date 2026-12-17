@@ -1,4 +1,4 @@
--- dragon0nx hub v1.6  |  press J to open / close
+-- dragon0nx hub v1.7  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -589,8 +589,8 @@ function selectChip(name)
 end
 
 for i = 1, #B.chipNames do
-    cname = B.chipNames[i]
-    c = Instance.new("TextButton")
+    local cname = B.chipNames[i]
+    local c = Instance.new("TextButton")
     c.Size = UDim2.new(0, 0, 1, 0)
     c.AutomaticSize = Enum.AutomaticSize.X
     c.BackgroundColor3 = CLR.card
@@ -2624,12 +2624,12 @@ function showPage(name)
 end
 
 for i = 1, #S.pages do
-    pname = S.pages[i]
-    ICON = {
+    local pname = S.pages[i]
+    local ICON = {
         favorites = "*", movement = "~", character = "@",
         visuals = "*", players = "o", settings = "=",
     }
-    b = Instance.new("TextButton")
+    local b = Instance.new("TextButton")
     b.Size = UDim2.new(1, 0, 0, 30)
     b.BackgroundColor3 = CLR.panel
     b.BackgroundTransparency = 0.05
@@ -6418,6 +6418,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v1.6 loaded  -  press J")
+print("dragon0nx hub v1.7 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
