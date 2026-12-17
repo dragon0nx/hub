@@ -1,4 +1,4 @@
--- dragon0nx hub v2.7  |  press J to open / close
+-- dragon0nx hub v2.8  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1665,54 +1665,39 @@ function spyCamPaint(dt)
     B.spyWrote = pos
 end
 
-function spyMouseTurn()
-    -- how far the cursor itself moved since last frame. read from the cursor
-    -- rather than GetMouseDelta so it works with a FREE cursor, which is what
-    -- keeps the panel clickable while looking around
-    local p = UIS:GetMouseLocation()
-    local last = B.spyMouse
-    B.spyMouse = p
-    if not last then return 0, 0 end
-    return p.X - last.X, p.Y - last.Y
+function spyCamLook(input)
+    -- turning only happens while the right button is held, exactly like the
+    -- normal camera. the cursor is locked to the middle while it is down, so a
+    -- sweep keeps going past the screen edge instead of stopping dead at it
+    if not B.spyCam or B.spyEngine then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+    if not B.spyHeld then return end
+    if not UIS:IsMouseButtonPressed(Enum.MouseButton.Button2) then return end
+    local sens = 0.006 * (UIS.MouseDeltaSensitivity or 1)
+    local d = input.Delta
+    B.spyYaw = (B.spyYaw or 0) - d.X * sens
+    B.spyPitch = math.clamp((B.spyPitch or 0) + d.Y * sens, -1.45, 1.45)
 end
 
 function spyCamStep(dt)
     camNow()
     B.spyTicks = (B.spyTicks or 0) + 1
-    -- the cursor stays free and visible: it can roam the whole screen and the
-    -- panel stays clickable. the ring is turned from the cursor's own travel.
-    -- at an edge the cursor is hopped back to the middle for a frame so a long
-    -- sweep keeps going instead of stopping dead at the screen border
+    -- the cursor sits free and visible so the panel stays clickable while
+    -- looking. holding the right button locks it to the middle for as long as
+    -- it is down, which is what lets a sweep keep going past the screen edge
     if not B.spyEngine then
-        if UIS.MouseBehavior ~= Enum.MouseBehavior.Default then
-            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
-        end
-        local dx, dy = spyMouseTurn()
-        if dx ~= 0 or dy ~= 0 then
-            local sens = 0.006 * (UIS.MouseDeltaSensitivity or 1)
-            B.spyYaw = (B.spyYaw or 0) - dx * sens
-            B.spyPitch = math.clamp((B.spyPitch or 0) + dy * sens, -1.45, 1.45)
-        end
-        local vp = Camera.ViewportSize
-        local mp = B.spyMouse
-        if mp
-            and not UIS:IsMouseButtonPressed(Enum.MouseButton.Button1)
-            and (mp.X < 36 or mp.Y < 36 or mp.X > (vp.X - 36) or mp.Y > (vp.Y - 36))
-            and (os.clock() - (B.spyRecentre or 0)) > 0.4 then
-            B.spyRecentre = os.clock()
-            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
-            task.defer(function()
-                pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
-                B.spyMouse = nil
-            end)
-        end
+        -- looking round is a right-drag, the same gesture the normal camera
+        -- uses: hold the right button and the cursor is pinned to the middle so
+        -- the view keeps turning past the edge of the screen, let go and the
+        -- cursor comes straight back and the panel is clickable again
         local held = UIS:IsMouseButtonPressed(Enum.MouseButton.Button2)
         if held and not B.spyHeld then
+            B.spyHeld = true
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+        elseif B.spyHeld and not held then
             B.spyHeld = nil
-            stopSpy()
-            return
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
         end
-        B.spyHeld = held
     end
     -- their head stays the subject whatever happens: if the game rewrites the
     -- camera after this runs, Roblox still ends up orbiting THEM rather than
@@ -1740,7 +1725,7 @@ function spyCamStep(dt)
             if B.spyMiss >= 8 then
                 B.spyEngine = true
                 pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
-                say("engine look - right-drag to turn")
+                say("engine look - hold right mouse to turn")
                 return
             end
         else
@@ -1774,8 +1759,6 @@ function spyCamOn()
     B.spyZoom = 12
     B.spyPitch = 0
     B.spyYaw = 0
-    B.spyMouse = nil
-    B.spyRecentre = 0
     B.spyFocus = head and (head.Position + Vector3.new(0, 0.7, 0)) or nil
     if head then
         -- start looking the way they are looking
@@ -1785,6 +1768,7 @@ function spyCamOn()
     pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
     if B.spyConn then pcall(function() B.spyConn:Disconnect() end) end
     if B.spyWheel then pcall(function() B.spyWheel:Disconnect() end) end
+    if B.spyLook then pcall(function() B.spyLook:Disconnect() end) end
     if B.spyKey then pcall(function() B.spyKey:Disconnect() end) end
     -- the very last slot in the frame: after the game's camera, after everything
     pcall(function()
@@ -1792,6 +1776,7 @@ function spyCamOn()
     end)
     B.spyConn = RunService.RenderStepped:Connect(spyCamPaint)
     B.spyWheel = UIS.InputChanged:Connect(spyCamWheel)
+    B.spyLook = UIS.InputChanged:Connect(spyCamLook)
     B.spyKey = UIS.InputBegan:Connect(function(input)
         if not B.spyCam then return end
         if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1801,8 +1786,8 @@ function spyCamOn()
     if head then pcall(function() Camera.CameraSubject = head end) end
     pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
     pcall(spyCamPaint, 0.016)
-    say("spy on - mouse to look, wheel to zoom, X to stop")
-    print("dragon0nx: spy on - move the mouse to swing the view, wheel to zoom, X or right-click to stop")
+    say("spy on - hold right mouse to look, wheel to zoom, X to stop")
+    print("dragon0nx: spy on - hold RIGHT MOUSE and move it to swing the view, wheel to zoom, X or the button to stop")
 end
 
 function spyCamOff()
@@ -1817,6 +1802,10 @@ function spyCamOff()
         pcall(function() B.spyWheel:Disconnect() end)
         B.spyWheel = nil
     end
+    if B.spyLook then
+        pcall(function() B.spyLook:Disconnect() end)
+        B.spyLook = nil
+    end
     if B.spyKey then
         pcall(function() B.spyKey:Disconnect() end)
         B.spyKey = nil
@@ -1828,8 +1817,6 @@ function spyCamOff()
     B.spyYaw = nil
     B.spyPitch = nil
     B.spyZoom = nil
-    B.spyMouse = nil
-    B.spyRecentre = nil
     B.spyWrote = nil
     B.spyEngine = nil
     B.spyMiss = nil
@@ -7143,6 +7130,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v2.6 loaded  -  press J")
+print("dragon0nx hub v2.8 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
