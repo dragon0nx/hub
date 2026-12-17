@@ -1,4 +1,4 @@
--- dragon0nx hub v2.0  |  press J to open / close
+-- dragon0nx hub v2.1  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -5787,7 +5787,7 @@ function bindToggle(code)
     U.keyBoxText.TextColor3 = CLR.pink
     _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, proc)
         if proc then return end
-        if input.KeyCode == code then U.win.Visible = not U.win.Visible end
+        if input.KeyCode == code and S.authOK then U.win.Visible = not U.win.Visible end
     end)
 end
 
@@ -6265,7 +6265,7 @@ if _G.dragon0nxKeyConn then
 end
 _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, processed)
     if processed or B.capturing then return end
-    if keyMatches(input) and not S.locked then
+    if keyMatches(input) and not S.locked and S.authOK then
         U.win.Visible = not U.win.Visible
     end
 end)
@@ -6278,6 +6278,7 @@ _G.dragon0nxHotkeyConn = UIS.InputBegan:Connect(function(input, processed)
     if processed or B.capturing then return end
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
     if input.KeyCode == S.hideKey then return end
+    if not S.authOK then return end
     local code = input.KeyCode
     for key, bound in pairs(B.hotkeys) do
         if bound == code then
@@ -6333,6 +6334,25 @@ if S.owner then
     pad(devBox, 0, 0, 6, 0)
     list(devBox, 7)
     S.devBox = devBox
+
+    -- approval list: everyone else waits here for the dev's check mark
+    S.authWrap = Instance.new("Frame")
+    S.authWrap.Size = UDim2.new(1, 0, 0, 0)
+    S.authWrap.AutomaticSize = Enum.AutomaticSize.Y
+    S.authWrap.BackgroundTransparency = 1
+    S.authWrap.BorderSizePixel = 0
+    S.authWrap.Parent = devBox
+    list(S.authWrap, 6)
+
+    S.authDevNote = Instance.new("TextLabel")
+    S.authDevNote.Size = UDim2.new(1, 0, 0, 16)
+    S.authDevNote.BackgroundTransparency = 1
+    S.authDevNote.Font = Enum.Font.Gotham
+    S.authDevNote.TextSize = 10
+    S.authDevNote.TextXAlignment = Enum.TextXAlignment.Left
+    S.authDevNote.TextColor3 = CLR.muted
+    S.authDevNote.Text = "checking who is asking..."
+    S.authDevNote.Parent = devBox
 
     heading("other hub users", devBox)
     S.devNote = Instance.new("TextLabel")
@@ -6484,6 +6504,421 @@ task.spawn(function()
     end
 end)
 
+-- AUTH (dev-approved whitelist) --------------------------------------
+-- Everyone except the dev starts on a black box and waits for the dev
+-- to press the check mark in the DEV tab. The shared list lives in a
+-- small public JSON store (mantledb.sh) that both clients can reach.
+S.authRoot = "https://mantledb.sh/v2"
+S.authNS = "dragon0nx-hub"
+S.authOK = S.owner and true or false
+S.authUsers = {}
+S.authStatus = {}
+S.authRows = {}
+
+S.authHttp = function(method, url, body)
+    if method == "GET" then
+        url = url .. (string.find(url, "?", 1, true) and "&" or "?") .. "cb=" .. tostring(os.time()) .. tostring(math.random(100, 999))
+    end
+    local fn = (syn and syn.request) or (http and http.request) or http_request or request
+    if fn then
+        local ok, r = pcall(fn, {
+            Url = url,
+            Method = method,
+            Body = body and B.HS:JSONEncode(body) or nil,
+            Headers = { ["Content-Type"] = "application/json", ["Accept"] = "application/json" },
+        })
+        if ok and type(r) == "table" and type(r.Body) == "string" and #r.Body > 0 then
+            return r.Body
+        end
+    end
+    if method == "GET" then
+        local ok, raw = pcall(function() return game:HttpGet(url) end)
+        if ok and type(raw) == "string" and #raw > 0 then return raw end
+    end
+    return nil
+end
+
+S.authDecode = function(raw)
+    if type(raw) ~= "string" or #raw == 0 then return nil end
+    local ok, d = pcall(function() return B.HS:JSONDecode(raw) end)
+    if ok and type(d) == "table" then return d end
+    return nil
+end
+
+-- the export reply can arrive in a few shapes; pull out path -> record
+S.authNorm = function(d)
+    local map = {}
+    if type(d) ~= "table" then return map end
+    local cand = d
+    if type(d.entries) == "table" then cand = d.entries end
+    for k, v in pairs(cand) do
+        if type(k) == "string" and type(v) == "table" then map[k] = v end
+    end
+    for _, it in ipairs(cand) do
+        if type(it) == "table" and type(it.path) == "string" then
+            local rec = it.data or it.value or it.json or it
+            if type(rec) == "string" then rec = S.authDecode(rec) end
+            if type(rec) == "table" then map[it.path] = rec end
+        end
+    end
+    return map
+end
+
+S.authFace = function(main, sub, col)
+    if not S.lockFrame then return end
+    if main and S.lockStat then
+        S.lockStat.Text = main
+        S.lockStat.TextColor3 = col or CLR.txt
+    end
+    if sub and S.lockSub then S.lockSub.Text = sub end
+end
+
+S.authBuildLock = function()
+    local lk = Instance.new("Frame")
+    lk.Name = "ApprovalBox"
+    lk.Size = UDim2.fromOffset(306, 172)
+    lk.Position = UDim2.new(0.5, -153, 0.5, -86)
+    lk.BackgroundColor3 = CLR.bg
+    lk.BorderSizePixel = 0
+    lk.Active = true
+    lk.Parent = B.gui
+    corner(lk, 12)
+    stroke(lk, CLR.pink, 1)
+
+    local logo = Instance.new("Frame")
+    logo.Size = UDim2.fromOffset(34, 34)
+    logo.Position = UDim2.fromOffset(16, 14)
+    logo.BackgroundTransparency = 1
+    logo.BorderSizePixel = 0
+    logo.Parent = lk
+    corner(logo, 8)
+    stroke(logo, CLR.pink, 1)
+
+    local dl = Instance.new("TextLabel")
+    dl.Size = UDim2.new(1, 0, 1, 0)
+    dl.BackgroundTransparency = 1
+    dl.Font = Enum.Font.GothamBold
+    dl.TextSize = 18
+    dl.TextColor3 = CLR.pink
+    dl.Text = "d"
+    dl.Parent = logo
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -70, 0, 18)
+    title.Position = UDim2.fromOffset(60, 14)
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 14
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextColor3 = CLR.txt
+    title.Text = "dragon0nx"
+    title.Parent = lk
+
+    local who = Instance.new("TextLabel")
+    who.Size = UDim2.new(1, -70, 0, 14)
+    who.Position = UDim2.fromOffset(60, 33)
+    who.BackgroundTransparency = 1
+    who.Font = Enum.Font.Gotham
+    who.TextSize = 10
+    who.TextXAlignment = Enum.TextXAlignment.Left
+    who.TextColor3 = CLR.muted
+    who.Text = "@" .. tostring(LP.Name)
+    who.Parent = lk
+
+    S.lockStat = Instance.new("TextLabel")
+    S.lockStat.Size = UDim2.new(1, -32, 0, 40)
+    S.lockStat.Position = UDim2.fromOffset(16, 62)
+    S.lockStat.BackgroundTransparency = 1
+    S.lockStat.Font = Enum.Font.GothamBold
+    S.lockStat.TextSize = 12
+    S.lockStat.TextWrapped = true
+    S.lockStat.TextXAlignment = Enum.TextXAlignment.Left
+    S.lockStat.TextYAlignment = Enum.TextYAlignment.Top
+    S.lockStat.TextColor3 = CLR.txt
+    S.lockStat.Text = "waiting for dragon0nx to let you in..."
+    S.lockStat.Parent = lk
+
+    S.lockSub = Instance.new("TextLabel")
+    S.lockSub.Size = UDim2.new(1, -32, 0, 34)
+    S.lockSub.Position = UDim2.fromOffset(16, 112)
+    S.lockSub.BackgroundTransparency = 1
+    S.lockSub.Font = Enum.Font.Gotham
+    S.lockSub.TextSize = 9
+    S.lockSub.TextWrapped = true
+    S.lockSub.TextXAlignment = Enum.TextXAlignment.Left
+    S.lockSub.TextYAlignment = Enum.TextYAlignment.Top
+    S.lockSub.TextColor3 = CLR.muted
+    S.lockSub.Text = "this box unlocks the second they press the check mark in the DEV tab"
+    S.lockSub.Parent = lk
+
+    S.lockFrame = lk
+end
+
+S.authBeat = function()
+    if S.owner then return end
+    S.authHttp("POST", S.authRoot .. "/" .. S.authNS .. "/users/" .. tostring(LP.UserId), {
+        n = tostring(LP.DisplayName or LP.Name),
+        u = tostring(LP.Name),
+        t = os.time(),
+    })
+end
+
+S.authPoll = function()
+    if S.owner then return end
+    local d = S.authDecode(S.authHttp("GET", S.authRoot .. "/" .. S.authNS .. "/status"))
+    if not d then
+        if not S.authOK then
+            S.authFace("waiting for dragon0nx to let you in...", "approval list is not answering - still trying", CLR.txt)
+        end
+        return
+    end
+    local st = d[tostring(LP.UserId)]
+    if st == "o" then
+        if not S.authOK then
+            S.authOK = true
+            if S.lockFrame then S.lockFrame.Visible = false end
+            if U.win then U.win.Visible = true end
+            pcall(say, "approved - welcome", true)
+            print("dragon0nx: approved - the menu is open")
+        end
+    elseif st == "x" then
+        if S.authOK then
+            S.authOK = false
+            if U.win then U.win.Visible = false end
+            pcall(function() if profPanel then profPanel.Visible = false end end)
+            S.authFace("dragon0nx has taken it away", "ask them for access again - this box checks on its own", CLR.red)
+            print("dragon0nx: access taken away")
+        else
+            S.authFace("not accepted", "dragon0nx has not let you in - still watching for the check mark", CLR.red)
+        end
+    else
+        if not S.authOK then
+            S.authFace("waiting for dragon0nx to let you in...", "this box unlocks the second they press the check mark", CLR.txt)
+        end
+    end
+end
+
+S.authStart = function()
+    if S.owner then return end
+    S.authBuildLock()
+    if U.win then U.win.Visible = false end
+    task.spawn(function()
+        S.authBeat()
+        S.authPoll()
+        local n = 0
+        while true do
+            n = n + 1
+            if S.authOK then
+                task.wait(25)
+                if n % 2 == 0 then S.authBeat() end
+                S.authPoll()
+            else
+                task.wait(n <= 10 and 5 or 15)
+                if n % 2 == 0 then S.authBeat() end
+                S.authPoll()
+            end
+        end
+    end)
+end
+
+S.authPush = function(id, v)
+    S.authStatus = S.authStatus or {}
+    S.authStatus[tostring(id)] = v
+    local body = {}
+    for k, x in pairs(S.authStatus) do
+        if type(k) == "string" and (x == "o" or x == "x") then body[k] = x end
+    end
+    S.authHttp("POST", S.authRoot .. "/" .. S.authNS .. "/status", body)
+end
+
+S.authMark = function(id, v)
+    for _, u in ipairs(S.authUsers or {}) do
+        if u.id == id then u.s = v end
+    end
+    if S.authDraw then S.authDraw() end
+end
+
+S.authAgo = function(t)
+    if not t or t <= 0 then return "never seen" end
+    local d = math.max(0, os.time() - t)
+    if d < 100 then return "online now" end
+    if d < 3600 then return "last seen " .. math.floor(d / 60) .. "m ago" end
+    if d < 86400 then return "last seen " .. math.floor(d / 3600) .. "h ago" end
+    return "last seen " .. math.floor(d / 86400) .. "d ago"
+end
+
+S.authFetch = function()
+    if not S.owner then return false end
+    local map = nil
+    local d = S.authDecode(S.authHttp("GET", S.authRoot .. "/export/" .. S.authNS))
+    if d then map = S.authNorm(d) end
+    if map == nil then
+        local ld = S.authDecode(S.authHttp("GET", S.authRoot .. "/list/" .. S.authNS))
+        if ld and type(ld.entries) == "table" then
+            map = {}
+            for _, it in ipairs(ld.entries) do
+                local pth = type(it) == "table" and it.path or nil
+                if pth == "status" then
+                    local sd = S.authDecode(S.authHttp("GET", S.authRoot .. "/" .. S.authNS .. "/status"))
+                    if sd then map.status = sd end
+                elseif pth and string.find(pth, "^users/") then
+                    local ud = S.authDecode(S.authHttp("GET", S.authRoot .. "/" .. S.authNS .. "/" .. pth))
+                    if ud then map[pth] = ud end
+                end
+            end
+        end
+    end
+    if map == nil then
+        if S.authDevNote then S.authDevNote.Text = "no answer from the approval list - retrying" end
+        return false
+    end
+    local st = map.status
+    if type(st) ~= "table" then st = {} end
+    local statuses = {}
+    for k, v in pairs(st) do
+        if v == "o" or v == "x" then statuses[tostring(k)] = v end
+    end
+    S.authStatus = statuses
+    local out = {}
+    for pth, rec in pairs(map) do
+        local id = string.match(pth, "^users/(%d+)$")
+        if id and type(rec) == "table" then
+            table.insert(out, {
+                id = id,
+                n = tostring(rec.n or rec.u or ("user " .. id)),
+                u = tostring(rec.u or ""),
+                t = tonumber(rec.t) or 0,
+                s = statuses[id] or "w",
+            })
+        end
+    end
+    table.sort(out, function(a, b) return (a.t or 0) > (b.t or 0) end)
+    S.authUsers = out
+    return true
+end
+
+S.authDraw = function()
+    local wrap = S.authWrap
+    if not wrap then return end
+    for _, r in ipairs(S.authRows or {}) do pcall(function() r:Destroy() end) end
+    S.authRows = {}
+    local function keep(ob) table.insert(S.authRows, ob) return ob end
+
+    local waits, oks, nos = {}, {}, {}
+    for _, u in ipairs(S.authUsers or {}) do
+        if u.s == "o" then table.insert(oks, u)
+        elseif u.s == "x" then table.insert(nos, u)
+        else table.insert(waits, u) end
+    end
+
+    local function rowFor(u, kind)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 36)
+        row.BackgroundColor3 = CLR.card
+        row.BackgroundTransparency = 0.15
+        row.BorderSizePixel = 0
+        row.Parent = wrap
+        corner(row, 7)
+        stroke(row, CLR.line, 1)
+        keep(row)
+
+        local nm = Instance.new("TextLabel")
+        nm.Size = UDim2.new(1, -118, 0, 15)
+        nm.Position = UDim2.fromOffset(10, 3)
+        nm.BackgroundTransparency = 1
+        nm.Font = Enum.Font.GothamBold
+        nm.TextSize = 11
+        nm.TextXAlignment = Enum.TextXAlignment.Left
+        nm.TextColor3 = CLR.txt
+        nm.TextTruncate = Enum.TextTruncate.AtEnd
+        nm.Text = u.n .. (u.u ~= "" and (" (@" .. u.u .. ")") or "")
+        nm.Parent = row
+
+        local sub = Instance.new("TextLabel")
+        sub.Size = UDim2.new(1, -118, 0, 12)
+        sub.Position = UDim2.fromOffset(10, 19)
+        sub.BackgroundTransparency = 1
+        sub.Font = Enum.Font.Gotham
+        sub.TextSize = 9
+        sub.TextXAlignment = Enum.TextXAlignment.Left
+        sub.TextColor3 = CLR.muted
+        sub.Parent = row
+
+        local function mkBtn(txt, w, off, col, fn)
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.fromOffset(w, 36)
+            b.Position = UDim2.new(1, off, 0, 0)
+            b.BackgroundTransparency = 1
+            b.BorderSizePixel = 0
+            b.AutoButtonColor = false
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 11
+            b.TextColor3 = col
+            b.Text = txt
+            b.Parent = row
+            b.MouseButton1Click:Connect(fn)
+            return b
+        end
+
+        if kind == "wait" then
+            sub.Text = "wants in - waiting for your answer"
+            mkBtn("✓ let in", 52, -100, CLR.green, function()
+                S.authPush(u.id, "o"); S.authMark(u.id, "o")
+            end)
+            mkBtn("✗ no", 42, -46, CLR.red, function()
+                S.authPush(u.id, "x"); S.authMark(u.id, "x")
+            end)
+        elseif kind == "ok" then
+            local seen = S.authAgo(u.t)
+            sub.Text = seen
+            if seen == "online now" then sub.TextColor3 = CLR.green end
+            mkBtn("take away", 66, -70, CLR.red, function()
+                S.authPush(u.id, "x"); S.authMark(u.id, "x")
+            end)
+        else
+            sub.Text = "blocked by you"
+            mkBtn("let in", 48, -52, CLR.green, function()
+                S.authPush(u.id, "o"); S.authMark(u.id, "o")
+            end)
+        end
+        return row
+    end
+
+    if #waits > 0 then
+        keep(heading("asking to join", wrap))
+        for _, u in ipairs(waits) do rowFor(u, "wait") end
+    end
+    if #oks > 0 then
+        keep(heading("using the script", wrap))
+        for _, u in ipairs(oks) do rowFor(u, "ok") end
+    end
+    if #nos > 0 then
+        keep(heading("blocked by you", wrap))
+        for _, u in ipairs(nos) do rowFor(u, "no") end
+    end
+    if S.authDevNote then
+        if #waits + #oks + #nos == 0 then
+            S.authDevNote.Text = "no one has opened the script yet"
+        else
+            S.authDevNote.Text = #waits .. " waiting  -  " .. #oks .. " in  -  " .. #nos .. " blocked"
+        end
+    end
+end
+
+if S.owner then
+    task.spawn(function()
+        while true do
+            local vis = U.devBox and U.devBox.Parent and U.devBox.Parent.Visible and U.win.Visible
+            if vis then
+                if S.authFetch() then S.authDraw() end
+            end
+            task.wait(4)
+        end
+    end)
+else
+    S.authStart()
+end
+
 -- boot --------------------------------------------------------------
 function boot()
     showPage("favorites")
@@ -6523,6 +6958,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v2.0 loaded  -  press J")
+print("dragon0nx hub v2.1 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
