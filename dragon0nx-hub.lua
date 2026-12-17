@@ -1,4 +1,4 @@
--- dragon0nx hub v2.3  |  press J to open / close
+-- dragon0nx hub v2.4  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1481,8 +1481,7 @@ function invisStep(dt)
         end
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
             B.ghostCleared = os.clock()
-            local hideSelf = B.spyTarget ~= nil
-            local ltm = hideSelf and 1 or 0
+            local ltm = 0
             for _, d in ipairs(ghost:GetDescendants()) do
                 if d:IsA("BasePart") then
                     if d.LocalTransparencyModifier ~= ltm then d.LocalTransparencyModifier = ltm end
@@ -1625,40 +1624,86 @@ function spyCamTarget()
     return asPlayerRef(B.spyTarget)
 end
 
-function spyCamStep()
+function spyCamHead()
     local t = spyCamTarget()
-    if not t then return end
-    local c = t.Character
-    if not c then return end
-    local hum = c:FindFirstChildOfClass("Humanoid")
+    local c = t and t.Character
+    if not c then return nil end
     local head = c:FindFirstChild("Head")
     if not (head and head:IsA("BasePart")) then
         head = c:FindFirstChild("HumanoidRootPart")
     end
-    local subject = hum or head
-    if not subject then return end
-    -- hand the view to Roblox's own camera: with them as the subject it
-    -- orbits them and the mouse swivels around them like any normal camera
-    if Camera.CameraType ~= Enum.CameraType.Custom then
-        Camera.CameraType = Enum.CameraType.Custom
+    if not (head and head:IsA("BasePart")) then return nil end
+    return head
+end
+
+-- places the camera on a ring around their head, looking in at them. Nothing
+-- in the game is asked to help: the CFrame is simply written last every frame,
+-- so whatever their camera scripts do first, this is what ends up on screen
+function spyCamPaint(dt)
+    local head = spyCamHead()
+    local focus = head and (head.Position + Vector3.new(0, 0.7, 0)) or nil
+    if focus then
+        if not B.spyFocus then
+            B.spyFocus = focus
+        else
+            B.spyFocus = B.spyFocus:Lerp(focus, math.clamp((dt or 0.016) * 14, 0, 1))
+        end
     end
-    if Camera.CameraSubject ~= subject then
-        pcall(function() Camera.CameraSubject = subject end)
+    if not B.spyFocus then return end
+    local rot = CFrame.fromEulerAnglesYXZ(B.spyPitch or 0, B.spyYaw or 0, 0)
+    local pos = B.spyFocus - rot.LookVector * (B.spyZoom or 12)
+    Camera.CFrame = CFrame.new(pos) * rot
+end
+
+function spyCamStep(dt)
+    local delta = UIS:GetMouseDelta()
+    if delta then
+        local sens = 0.0055 * (UIS.MouseDeltaSensitivity or 1)
+        B.spyYaw = (B.spyYaw or 0) - delta.X * sens
+        B.spyPitch = math.clamp((B.spyPitch or 0) + delta.Y * sens, -1.25, 1.25)
     end
+    -- scriptable keeps the game's camera off my own body; the subject is
+    -- pointed at them too, so if anything flips the type back it still aims
+    if Camera.CameraType ~= Enum.CameraType.Scriptable then
+        pcall(function() Camera.CameraType = Enum.CameraType.Scriptable end)
+    end
+    local c = spyCamTarget()
+    local hum = c and c.Character and c.Character:FindFirstChildOfClass("Humanoid")
+    if hum and Camera.CameraSubject ~= hum then
+        pcall(function() Camera.CameraSubject = hum end)
+    end
+    spyCamPaint(dt)
+end
+
+function spyCamWheel(input)
+    if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+    B.spyZoom = math.clamp((B.spyZoom or 12) + input.Position.Z * 2, 3, 45)
 end
 
 function spyCamOn()
     if B.spyCam then return end
     B.spyCam = true
-    -- two drivers so whichever the game runs last, ours still runs after it:
-    -- a render-step binding almost at the end of the frame, and the plain
-    -- RenderStepped event
-    pcall(function()
-        RunService:BindToRenderStep("dnxSpyCam", Enum.RenderPriority.Last.Value - 10, spyCamStep)
-    end)
+    local head = spyCamHead()
+    B.spyZoom = 12
+    B.spyPitch = 0
+    B.spyYaw = 0
+    B.spyFocus = head and (head.Position + Vector3.new(0, 0.7, 0)) or nil
+    if head then
+        -- start looking the way they are looking
+        local look = head.CFrame.LookVector
+        B.spyYaw = math.atan2(-look.X, -look.Z)
+    end
+    pcall(function() RunService:UnbindFromRenderStep("dnxSpyCam") end)
     if B.spyConn then pcall(function() B.spyConn:Disconnect() end) end
-    B.spyConn = RunService.RenderStepped:Connect(spyCamStep)
-    pcall(spyCamStep)
+    if B.spyWheel then pcall(function() B.spyWheel:Disconnect() end) end
+    -- the very end of the frame: after the game's camera, after everything
+    pcall(function()
+        RunService:BindToRenderStep("dnxSpyCam", Enum.RenderPriority.Last.Value - 1, spyCamStep)
+    end)
+    B.spyConn = RunService.RenderStepped:Connect(spyCamPaint)
+    B.spyWheel = UIS.InputChanged:Connect(spyCamWheel)
+    pcall(function() Camera.CameraType = Enum.CameraType.Scriptable end)
+    pcall(spyCamPaint, 0.016)
 end
 
 function spyCamOff()
@@ -1669,17 +1714,24 @@ function spyCamOff()
         pcall(function() B.spyConn:Disconnect() end)
         B.spyConn = nil
     end
+    if B.spyWheel then
+        pcall(function() B.spyWheel:Disconnect() end)
+        B.spyWheel = nil
+    end
+    B.spyFocus = nil
+    B.spyYaw = nil
+    B.spyPitch = nil
+    B.spyZoom = nil
     if was then
-        Camera.CameraType = Enum.CameraType.Custom
+        pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
         local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-        if hum then Camera.CameraSubject = hum end
+        if hum then pcall(function() Camera.CameraSubject = hum end) end
     end
 end
 
 function stopSpy(reveal)
     local had = B.spyTarget ~= nil
     B.spyTarget = nil
-    spyCamOff()
     if had then
         local spBack = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
         if spBack and B.spySpeed then pcall(function() spBack.WalkSpeed = B.spySpeed end) end
@@ -1688,6 +1740,7 @@ function stopSpy(reveal)
         setInvisible(false)
         if invisRow then mark(invisRow, "OFF", false) end
     end
+    spyCamOff()
 end
 
 function startSpy(p)
@@ -1706,13 +1759,11 @@ function startSpy(p)
     task.delay(1, function()
         if B.spyTarget ~= p then return end
         local c2 = p.Character
-        local subj = Camera.CameraSubject
-        local ok = false
-        if c2 and subj then
-            pcall(function() ok = subj:IsDescendantOf(c2) end)
-        end
-        if not ok then
-            warn("dragon0nx: spy camera did not reach " .. p.Name .. " - tell me this line")
+        local h2 = c2 and (c2:FindFirstChild("Head") or c2:FindFirstChild("HumanoidRootPart"))
+        if not h2 then return end
+        local dist = (Camera.CFrame.Position - h2.Position).Magnitude
+        if dist > (B.spyZoom or 12) + 8 then
+            warn("dragon0nx: spy camera did not reach " .. p.Name .. " - distance " .. math.floor(dist))
         end
     end)
     say("spy: body underground here, camera and ears on " .. p.Name, true)
@@ -6973,6 +7024,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v2.3 loaded  -  press J")
+print("dragon0nx hub v2.4 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
