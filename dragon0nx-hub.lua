@@ -1,4 +1,4 @@
--- dragon0nx hub v1.3  |  press J to open / close
+-- dragon0nx hub v1.4  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -2699,7 +2699,7 @@ local nocRow, ctRow, airRow, dashRow
 local flySpeedRow, speedRow
 local invisRow, ragRow, flyRow, brightRow, espRow, styleRow, roundRow
 
-homeSection = nil("favorites")
+homeSection("favorites")
 
 U.favHolder = Instance.new("Frame")
 U.favHolder.Size = UDim2.new(1, 0, 0, 0)
