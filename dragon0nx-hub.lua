@@ -970,6 +970,32 @@ S.cardActions = {}
 S.cardMeta = {}
 S.mirrors = {}
 
+function stateIsBool(text)
+    return text == "ON" or text == "OFF" or text == "Enabled" or text == "Disabled" or text == "rounded" or text == "square"
+end
+
+function stateIsOn(text)
+    return text == "ON" or text == "Enabled" or text == "rounded"
+end
+
+function layoutCard(row, bool)
+    local nm = row:FindFirstChild("Title")
+    local st = row:FindFirstChild("State")
+    local isVal = row.Size and row.Size.Y.Offset >= 70
+    if nm then
+        if bool then
+            nm.Position = UDim2.fromOffset(12, isVal and 8 or 13)
+            nm.Size = UDim2.new(1, -124, 0, 20)
+            nm.TextSize = isVal and 15 or 16
+        else
+            nm.Position = UDim2.fromOffset(12, 8)
+            nm.Size = UDim2.new(1, -124, 0, 14)
+            nm.TextSize = 13
+        end
+    end
+    if st then st.Visible = not bool end
+end
+
 function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     local key = string.lower(name)
     opts = opts or {}
@@ -1013,12 +1039,15 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     end)
 
     local nameLbl = Instance.new("TextLabel")
-    nameLbl.Size = UDim2.new(1, -110, 0, 14)
+    nameLbl.Name = "Title"
+    nameLbl.Size = UDim2.new(1, -124, 0, 14)
     nameLbl.Position = UDim2.fromOffset(12, 8)
     nameLbl.BackgroundTransparency = 1
     nameLbl.Font = Enum.Font.GothamBold
-    nameLbl.TextSize = 12
+    nameLbl.TextSize = 13
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    nameLbl.TextYAlignment = Enum.TextYAlignment.Center
+    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
     nameLbl.TextColor3 = CLR.txt
     nameLbl.Text = name
     nameLbl.ZIndex = 2
@@ -1036,6 +1065,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     stateLbl.Text = state
     stateLbl.ZIndex = 2
     stateLbl.Parent = row
+    layoutCard(row, stateIsBool(state))
 
     local dots = Instance.new("TextButton")
     dots.Size = UDim2.fromOffset(32, 22)
@@ -1209,15 +1239,61 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
         rebuildFavorites()
     end)
 
+    local sw = Instance.new("Frame")
+    sw.Name = "Switch"
+    sw.Size = UDim2.fromOffset(36, 18)
+    sw.Position = UDim2.new(1, -108, 0, isValue and 11 or 14)
+    sw.BackgroundColor3 = CLR.card
+    sw.BorderSizePixel = 0
+    sw.ZIndex = 4
+    sw.Parent = row
+    corner(sw, 9)
+
+    local knob = Instance.new("Frame")
+    knob.Name = "Knob"
+    knob.Size = UDim2.fromOffset(12, 12)
+    knob.Position = UDim2.fromOffset(3, 3)
+    knob.BackgroundColor3 = CLR.muted
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 5
+    knob.Parent = sw
+    corner(knob, 6)
+
+    local function paintSwitch()
+        if not sw.Parent then return false end
+        local on = row:GetAttribute("on") == true
+        local offCol = CLR.bg:Lerp(Color3.fromRGB(150, 150, 166), 0.28)
+        sw.BackgroundColor3 = on and CLR.pink or offCol
+        local bright = (CLR.pink.R + CLR.pink.G + CLR.pink.B) > 2.55
+        knob.BackgroundColor3 = on and (bright and CLR.bg or Color3.fromRGB(255, 255, 255)) or CLR.muted
+        knob.Position = UDim2.fromOffset(on and 21 or 3, 3)
+        return true
+    end
+    S.tints[sw] = paintSwitch
+    S.switchPaint = S.switchPaint or {}
+    table.insert(S.switchPaint, paintSwitch)
+
+    row:SetAttribute("on", stateIsOn(state))
+    sw.Visible = stateIsBool(state)
+    paintSwitch()
+
     return row
 end
 
 function mark(row, text, on)
+    local bool = stateIsBool(text)
     local lbl = row:FindFirstChild("State")
     if lbl then
         lbl.Text = text
         lbl.TextColor3 = on and CLR.pink or CLR.muted
         S.tints[lbl] = function() lbl.TextColor3 = on and CLR.pink or CLR.muted end
+    end
+    layoutCard(row, bool)
+    row:SetAttribute("on", on and true or false)
+    local sw = row:FindFirstChild("Switch")
+    if sw then
+        sw.Visible = bool
+        if bool and S.tints[sw] then S.tints[sw]() end
     end
     local list = S.mirrors[string.lower(row.Name)]
     if list then
@@ -1227,6 +1303,13 @@ function mark(row, text, on)
                 ml.Text = text
                 ml.TextColor3 = on and CLR.pink or CLR.muted
                 S.tints[ml] = function() ml.TextColor3 = on and CLR.pink or CLR.muted end
+            end
+            layoutCard(m, bool)
+            m:SetAttribute("on", on and true or false)
+            local msw = m:FindFirstChild("Switch")
+            if msw then
+                msw.Visible = bool
+                if bool and S.tints[msw] then S.tints[msw]() end
             end
         end
     end
@@ -6114,6 +6197,14 @@ S.paintCards = function()
     if profPanel then
         profPanel.BackgroundColor3 = c
         profPanel.BackgroundTransparency = 0.02
+    end
+    if S.switchPaint then
+        local keep = {}
+        for _, fn in ipairs(S.switchPaint) do
+            local ok, alive = pcall(fn)
+            if ok and alive then table.insert(keep, fn) end
+        end
+        S.switchPaint = keep
     end
 end
 
