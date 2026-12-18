@@ -985,11 +985,11 @@ function layoutCard(row, bool)
     if nm then
         if bool then
             nm.Position = UDim2.fromOffset(12, isVal and 8 or 13)
-            nm.Size = UDim2.new(1, -124, 0, 20)
+            nm.Size = UDim2.new(1, -130, 0, 20)
             nm.TextSize = isVal and 15 or 16
         else
             nm.Position = UDim2.fromOffset(12, 8)
-            nm.Size = UDim2.new(1, -124, 0, 14)
+            nm.Size = UDim2.new(1, -130, 0, 14)
             nm.TextSize = 13
         end
     end
@@ -1040,7 +1040,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
 
     local nameLbl = Instance.new("TextLabel")
     nameLbl.Name = "Title"
-    nameLbl.Size = UDim2.new(1, -124, 0, 14)
+    nameLbl.Size = UDim2.new(1, -130, 0, 14)
     nameLbl.Position = UDim2.fromOffset(12, 8)
     nameLbl.BackgroundTransparency = 1
     nameLbl.Font = Enum.Font.GothamBold
@@ -1241,32 +1241,95 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
 
     local sw = Instance.new("Frame")
     sw.Name = "Switch"
-    sw.Size = UDim2.fromOffset(36, 18)
-    sw.Position = UDim2.new(1, -108, 0, isValue and 11 or 14)
+    sw.Size = UDim2.fromOffset(38, 20)
+    sw.Position = UDim2.new(1, -112, 0, isValue and 10 or 13)
     sw.BackgroundColor3 = CLR.card
     sw.BorderSizePixel = 0
     sw.ZIndex = 4
     sw.Parent = row
-    corner(sw, 9)
+    corner(sw, 10)
+
+    local swStroke = stroke(sw, CLR.line, 1)
+    swStroke.Transparency = 0.55
+
+    local knobShadow = Instance.new("Frame")
+    knobShadow.Name = "KnobShadow"
+    knobShadow.Size = UDim2.fromOffset(14, 14)
+    knobShadow.Position = UDim2.fromOffset(4, 4)
+    knobShadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    knobShadow.BackgroundTransparency = 0.55
+    knobShadow.BorderSizePixel = 0
+    knobShadow.ZIndex = 4
+    knobShadow.Parent = sw
+    corner(knobShadow, 7)
 
     local knob = Instance.new("Frame")
     knob.Name = "Knob"
-    knob.Size = UDim2.fromOffset(12, 12)
+    knob.Size = UDim2.fromOffset(14, 14)
     knob.Position = UDim2.fromOffset(3, 3)
     knob.BackgroundColor3 = CLR.muted
     knob.BorderSizePixel = 0
     knob.ZIndex = 5
     knob.Parent = sw
-    corner(knob, 6)
+    corner(knob, 7)
 
-    local function paintSwitch()
-        if not sw.Parent then return false end
-        local on = row:GetAttribute("on") == true
-        local offCol = CLR.bg:Lerp(Color3.fromRGB(150, 150, 166), 0.28)
-        sw.BackgroundColor3 = on and CLR.pink or offCol
+    local swProg = 0
+    local swTarget = 0
+    local swFrom = 0
+    local swT0 = 0
+    local swRunning = false
+    local SW_DUR = 0.16
+
+    -- draws the switch at its current slide position (0 = off, 1 = on)
+    local function swApply()
+        local p = swProg
+        local offBg = CLR.bg:Lerp(Color3.fromRGB(150, 150, 166), 0.3)
+        sw.BackgroundColor3 = offBg:Lerp(CLR.pink, p)
         local bright = (CLR.pink.R + CLR.pink.G + CLR.pink.B) > 2.55
-        knob.BackgroundColor3 = on and (bright and CLR.bg or Color3.fromRGB(255, 255, 255)) or CLR.muted
-        knob.Position = UDim2.fromOffset(on and 21 or 3, 3)
+        local onKnob = bright and CLR.bg or Color3.fromRGB(255, 255, 255)
+        local offKnob = CLR.muted:Lerp(Color3.fromRGB(255, 255, 255), 0.42)
+        knob.BackgroundColor3 = offKnob:Lerp(onKnob, p)
+        swStroke.Color = CLR.line:Lerp(CLR.pink, p)
+        swStroke.Transparency = 0.55 - 0.4 * p
+        -- the knob stretches a little mid-slide so the motion reads as a glide
+        local stretch = 14 + 3 * math.sin(math.pi * p)
+        local x = 3 + 18 * p
+        knob.Size = UDim2.fromOffset(stretch, 14)
+        knob.Position = UDim2.fromOffset(x, 3)
+        knobShadow.Size = UDim2.fromOffset(stretch, 14)
+        knobShadow.Position = UDim2.fromOffset(x + 1, 4)
+    end
+
+    local function paintSwitch(instant)
+        if not sw.Parent then return false end
+        local want = row:GetAttribute("on") == true and 1 or 0
+        if instant then
+            swProg = want
+            swTarget = want
+            swFrom = want
+        elseif want ~= swTarget then
+            swTarget = want
+            swFrom = swProg
+            swT0 = os.clock()
+            if not swRunning then
+                swRunning = true
+                task.spawn(function()
+                    while sw.Parent do
+                        local a = (os.clock() - swT0) / SW_DUR
+                        if a >= 1 then a = 1 end
+                        local e = 1 - (1 - a) * (1 - a) * (1 - a)
+                        swProg = swFrom + (swTarget - swFrom) * e
+                        swApply()
+                        if a >= 1 then break end
+                        RunService.Heartbeat:Wait()
+                    end
+                    swRunning = false
+                    swProg = swTarget
+                    if sw.Parent then swApply() end
+                end)
+            end
+        end
+        swApply()
         return true
     end
     S.tints[sw] = paintSwitch
@@ -1275,7 +1338,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
 
     row:SetAttribute("on", stateIsOn(state))
     sw.Visible = stateIsBool(state)
-    paintSwitch()
+    paintSwitch(true)
 
     return row
 end
