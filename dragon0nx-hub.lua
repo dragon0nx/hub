@@ -1,4 +1,4 @@
--- dragon0nx hub v4.0  |  press J to open / close
+-- dragon0nx hub v4.1  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -306,6 +306,7 @@ S.hexMain = {}
 S.hexProf = {}
 S.themed = {}
 S.themedLines = {}
+S.shadeStrokes = {}
 
 function hexEdge(cx, cy, len, deg, host, z)
     local b = Instance.new("Frame")
@@ -3630,10 +3631,10 @@ function buildBubble()
         local ts = game:GetService("TextService")
         local va = ts:GetTextSize(nm, B.bubbleText or 16, Enum.Font.GothamBold, Vector2.new(2400, 600))
         local vb = ts:GetTextSize("ping 999 ms", pingSize, Enum.Font.Gotham, Vector2.new(2400, 600))
-        need = math.max(va.X, vb.X + 12)
+        need = math.max(va.X + 20, vb.X + 40)
     end)
     if need > 20 then
-        B.bubbleW = math.clamp(math.floor(need + 26), 110, 460)
+        B.bubbleW = math.clamp(math.floor(need + 34), 140, 480)
     end
 
     local bb = Instance.new("BillboardGui")
@@ -3656,7 +3657,7 @@ function buildBubble()
     box.BorderSizePixel = 0
     box.ClipsDescendants = true
     box.Parent = bb
-    corner(box, 18)
+    corner(box, math.clamp(math.floor(B.bubbleH * 0.22), 10, 18))
     local bstroke = stroke(box, CLR.pink, 1.5)
     bstroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -3679,8 +3680,8 @@ function buildBubble()
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "name"
-    lbl.Size = UDim2.new(1, -10, 1, -(pingH + 3))
-    lbl.Position = UDim2.fromOffset(5, 0)
+    lbl.Size = UDim2.new(1, -22, 1, -(pingH + 4))
+    lbl.Position = UDim2.fromOffset(11, 0)
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = B.bubbleText or 16
@@ -3699,8 +3700,8 @@ function buildBubble()
     local pg = Instance.new("TextLabel")
     pg.Name = "ping"
     pg.AnchorPoint = Vector2.new(0, 1)
-    pg.Position = UDim2.new(0, 6, 1, -1)
-    pg.Size = UDim2.new(1, -12, 0, pingH)
+    pg.Position = UDim2.new(0, 16, 1, -4)
+    pg.Size = UDim2.new(1, -32, 0, pingH)
     pg.BackgroundTransparency = 1
     pg.Font = Enum.Font.Gotham
     pg.TextSize = pingSize
@@ -5937,9 +5938,45 @@ S.paintCards = function()
     end
 end
 
+function bgShade()
+    return (CLR.bg or Color3.fromRGB(10, 8, 14)):Lerp(Color3.fromRGB(0, 0, 0), 0.45)
+end
+
+-- every ui box gets a soft outline in a shaded tone of the window
+-- background; boxes that already carry an accent border are left alone
+function shadeSweep()
+    for _, root in ipairs({ U.win, profPanel }) do
+        if root then
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("GuiObject") and d:GetAttribute("dnxShade") ~= true then
+                    d:SetAttribute("dnxShade", true)
+                    local bt = d.BackgroundTransparency
+                    if bt ~= nil and bt < 0.99 and d.BorderSizePixel == 0 and not d:FindFirstChildOfClass("UIStroke") then
+                        local s = Instance.new("UIStroke")
+                        s.Name = "Shade"
+                        s.Color = bgShade()
+                        s.Thickness = 1
+                        s.Transparency = 0.2
+                        s.Parent = d
+                        table.insert(S.shadeStrokes, s)
+                    end
+                end
+            end
+        end
+    end
+    local keep = {}
+    for _, s in ipairs(S.shadeStrokes) do
+        if s.Parent then table.insert(keep, s) end
+    end
+    S.shadeStrokes = keep
+end
+
 function applyBackground(col)
     CLR.bg = col
     S.paintCards()
+    for _, st in ipairs(S.shadeStrokes or {}) do
+        if st.Parent then st.Color = bgShade() end
+    end
     if B.bubbleGui then pcall(bubblePaint) end
     U.win.BackgroundColor3 = col
     B.shadow.BackgroundColor3 = col
@@ -6829,6 +6866,7 @@ end)
 task.spawn(function()
     while true do
         task.wait(4)
+        if S.booted then pcall(shadeSweep) end
         if S.booted and U.win and S.saveSettings then pcall(S.saveSettings) end
     end
 end)
@@ -7459,6 +7497,7 @@ function boot()
     S.lineSlider.set(S.nearestF(CLR.hexline))
     S.restoreLook()
     S.paintCards()
+    pcall(shadeSweep)
     local bidx = 2
     for bkey, bent in ipairs(S.bubSizes) do
         if bent[1] == S.saved.bubsize then bidx = bkey end
@@ -7497,6 +7536,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v4.0 loaded  -  press J")
+print("dragon0nx hub v4.1 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
