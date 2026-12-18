@@ -508,7 +508,18 @@ end)
 
 addFade(U.win, 22, 20, 0.9)
 
-B.winStroke = stroke(U.win, CLR.line, 1)
+-- theme border on its own sheet above the fade, so the fade layers can
+-- never dim it: a crisp line that follows the theme colour
+B.winBorder = Instance.new("Frame")
+B.winBorder.Name = "Border"
+B.winBorder.Size = UDim2.fromScale(1, 1)
+B.winBorder.BackgroundTransparency = 1
+B.winBorder.BorderSizePixel = 0
+B.winBorder.Active = false
+B.winBorder.ZIndex = 60
+B.winBorder.Parent = U.win
+corner(B.winBorder, 12)
+B.winStroke = stroke(B.winBorder, CLR.pink, 1)
 
 -- U.header -------------------------------------------------------------
 U.header = Instance.new("Frame")
@@ -3603,7 +3614,8 @@ function bubblePaint()
     local box = g:FindFirstChild("box")
     if box then
         box.BackgroundColor3 = CLR.bg
-        local st = box:FindFirstChildOfClass("UIStroke")
+        local bd = box:FindFirstChild("Border")
+        local st = bd and bd:FindFirstChildOfClass("UIStroke")
         if st then st.Color = CLR.pink end
         local lbl = box:FindFirstChild("name")
         if lbl then lbl.TextColor3 = CLR.pink end
@@ -3789,9 +3801,19 @@ function buildBubble()
     box.BorderSizePixel = 0
     box.ClipsDescendants = true
     box.Parent = bb
-    corner(box, math.clamp(math.floor(B.bubbleH * 0.22), 10, 18))
+    local brad = math.clamp(math.floor(B.bubbleH * 0.22), 10, 18)
+    corner(box, brad)
     addFade(box, 10, 14, 0.85)
-    local bstroke = stroke(box, CLR.pink, 1.5)
+    local bborder = Instance.new("Frame")
+    bborder.Name = "Border"
+    bborder.Size = UDim2.fromScale(1, 1)
+    bborder.BackgroundTransparency = 1
+    bborder.BorderSizePixel = 0
+    bborder.Active = false
+    bborder.ZIndex = 8
+    bborder.Parent = box
+    corner(bborder, brad)
+    local bstroke = stroke(bborder, CLR.pink, 1.5)
     bstroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
     -- one scale handle the frame loop drives, so the whole pill can
@@ -4900,7 +4922,16 @@ profAvatar.Parent = profPanel
 corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
 addFade(profPanel, 18, 18, 0.9)
-B.profStroke = stroke(profPanel, CLR.line, 1)
+B.profBorder = Instance.new("Frame")
+B.profBorder.Name = "Border"
+B.profBorder.Size = UDim2.fromScale(1, 1)
+B.profBorder.BackgroundTransparency = 1
+B.profBorder.BorderSizePixel = 0
+B.profBorder.Active = false
+B.profBorder.ZIndex = 50
+B.profBorder.Parent = profPanel
+corner(B.profBorder, 9)
+B.profStroke = stroke(B.profBorder, CLR.pink, 1)
 B.profStroke.Thickness = 1
 table.insert(S.themedLines, B.profStroke)
 
@@ -6404,7 +6435,8 @@ applyTheme = function(idx, col)
     B.logo.BackgroundColor3 = CLR.pink
     B.logoText.TextColor3 = CLR.pink
     B.hexLine.BackgroundColor3 = CLR.pink
-    B.winStroke.Color = CLR.line
+    B.winStroke.Color = CLR.pink
+    if B.profStroke then B.profStroke.Color = CLR.pink end
     B.dot.BackgroundColor3 = CLR.green
     if B.logoStroke then B.logoStroke.Color = CLR.pink end
     for ob, fn in pairs(S.tints) do
