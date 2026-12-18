@@ -302,8 +302,9 @@ B.hexLayer.Parent = U.win
 corner(B.hexLayer, 12)
 
 S.hexBars = {}
-S.hexMain = {}
-S.hexProf = {}
+S.hexMain = { bars = {}, z = 1 }
+S.hexProf = { bars = {}, z = 40 }
+S.hexSides = { 0, 1, 5 }
 S.themed = {}
 S.themedLines = {}
 S.shadeStrokes = {}
@@ -370,88 +371,137 @@ function addFade(obj, reach, layers, strength)
     paintFades()
 end
 
-function hexEdge(cx, cy, len, deg, host, z)
+-- honeycomb background ------------------------------------------------
+-- one tidy lattice: pointy-top hexes on their exact grid (1.73205 is
+-- sqrt(3), the column step that makes hexes interlock), and every side
+-- is drawn once -- a cell only draws the three sides it shares with the
+-- cell to its right and the two below it -- so the lines meet perfectly
+-- and the wall reads as one clean honeycomb with no gaps or stray edges
+function hexEdge(cx, cy, len, deg, host, band)
     local b = Instance.new("Frame")
-    b.Size = UDim2.fromOffset(len, 1)
+    b.Size = UDim2.fromOffset(len + 1.5, 1)
     b.AnchorPoint = Vector2.new(0.5, 0.5)
-    b.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(cy + 0.5))
+    b.Position = UDim2.fromOffset(cx, cy)
     b.Rotation = deg
     b.BackgroundColor3 = CLR.hexline
     b.BorderSizePixel = 0
-    b.BackgroundTransparency = 0.3
-    b.ZIndex = z or 1
-    b.Parent = host or B.hexLayer
+    b.BackgroundTransparency = 0.86
+    b.ZIndex = band.z or 1
+    b.Parent = host
     table.insert(S.hexBars, b)
-    local band = (z == 40) and S.hexProf or S.hexMain
-    table.insert(band, { b = b, p = ((cx * 0.62) + (cy * 0.95)) / 340 })
+    table.insert(band.bars, { b = b, x = cx, y = cy })
 end
 
-function hexCell(cx, cy, r, host, z)
-    for i = 0, 5 do
+function hexCell(cx, cy, r, host, band)
+    for k = 1, 3 do
+        local i = S.hexSides[k]
         local a = math.rad(30 + 60 * i)
-        local b = math.rad(30 + 60 * (i + 1))
+        local bb = math.rad(90 + 60 * i)
         local x1, y1 = cx + r * math.cos(a), cy + r * math.sin(a)
-        local x2, y2 = cx + r * math.cos(b), cy + r * math.sin(b)
-        hexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (30 + 60 * i) + 60, host, z)
+        local x2, y2 = cx + r * math.cos(bb), cy + r * math.sin(bb)
+        hexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (150 + 60 * i) % 180, host, band)
     end
 end
 
-function buildHexes(host, w, h, r, z)
-    local stepX, stepY = r * 1.75, r * 1.5
-    local row = 0
-    local y = -10
-    while y < h do
-        local col = 0
-        local x = -10 + (row % 2 == 1 and stepX / 2 or 0)
-        while x < w do
-            if (row * 7 + col * 5) % 10 < 8 then
-                hexCell(x, y, r, host, z)
-            end
+function hexBandSetup(band, w, h, r)
+    band.bars = band.bars or {}
+    band.cx, band.cy = w * 0.5, h * 0.5
+    band.rx, band.ry = w * 0.42, h * 0.42
+    band.r1 = math.max(r * 7.2, 44)
+    band.r2 = math.max(r * 4.6, 28)
+end
+
+function buildHexes(host, w, h, r, band)
+    band = band or S.hexMain
+    band.bars = {}
+    hexBandSetup(band, w, h, r)
+    local stepX, stepY = r * 1.7320508075688772, r * 1.5
+    local row = -1
+    local y = -stepY
+    while y < h + stepY do
+        -- every other row shifts half a step across so the hexes lock
+        -- together instead of lining up in columns
+        local x = -stepX + (row % 2 == 1 and stepX / 2 or 0)
+        while x < w + stepX do
+            hexCell(x, y, r, host, band)
             x = x + stepX
-            col = col + 1
         end
         y = y + stepY
         row = row + 1
     end
 end
-buildHexes(B.hexLayer, 620, 620, 38, 1)
+buildHexes(B.hexLayer, 620, 620, 38, S.hexMain)
 
 B.TAU = math.pi * 2
+S.hexClock = 0
 
 function recolourHex(col)
     CLR.hexline = col
     for _, b in ipairs(S.hexBars) do
         if b.Parent then b.BackgroundColor3 = col end
     end
+    -- repaint straight away so the slider feels instant
+    if S.hexClock then
+        pcall(function()
+            if U.win and U.win.Visible then paintHexBand(S.hexMain, S.hexClock) end
+            if S.hexProf and S.hexProf.bars and S.hexProf.bars[1] then paintHexBand(S.hexProf, S.hexClock) end
+        end)
+    end
 end
 
-function paintBand(band, phase)
+-- smooth light field ---------------------------------------------------
+-- instead of one straight wave sweeping the wall, two soft lights drift
+-- around the panel on slow looping paths, so the glow rolls across the
+-- honeycomb in gentle patches and never jumps or travels in a straight
+-- band, and the whole grid breathes in and out a touch so the dim areas
+-- are never frozen. every edge eases between dim and bright with a
+-- smooth falloff (no hard edge or step anywhere on the wall)
+function paintHexBand(band, t)
+    if not band or not band.bars[1] then return end
     local c = CLR.hexline
-    local dr, dg, db = c.R * 0.20, c.G * 0.20, c.B * 0.20
-    local hr = c.R + (1 - c.R) * 0.60
-    local hg = c.G + (1 - c.G) * 0.60
-    local hb = c.B + (1 - c.B) * 0.60
-    for _, e in ipairs(band) do
+    local dr, dg, db = c.R * 0.36, c.G * 0.36, c.B * 0.36
+    local hr = c.R + (1 - c.R) * 0.66
+    local hg = c.G + (1 - c.G) * 0.66
+    local hb = c.B + (1 - c.B) * 0.66
+    local a1 = t * 0.55
+    local a2 = t * 0.41 + 2.4
+    local l1x = band.cx + math.sin(a1) * band.rx * 0.92
+    local l1y = band.cy + math.sin(a1 * 1.37 + 1.2) * band.ry * 0.78
+    local l2x = band.cx + math.sin(a2 * 1.21 + 0.7) * band.rx
+    local l2y = band.cy + math.sin(a2) * band.ry * 0.85
+    local inv1, inv2 = 1 / band.r1, 1 / band.r2
+    local breath = 0.5 + 0.5 * math.sin(t * 0.52)
+    local base = 0.16 + 0.10 * breath
+    for i = 1, #band.bars do
+        local e = band.bars[i]
         local bar = e.b
         if bar.Parent then
-            local t = (math.sin(e.p * B.TAU - phase * B.TAU) + 1) * 0.5
-            bar.BackgroundColor3 = Color3.new(dr + (hr - dr) * t, dg + (hg - dg) * t, db + (hb - db) * t)
-            bar.BackgroundTransparency = 0.88 - 0.56 * t
+            local dx, dy = e.x - l1x, e.y - l1y
+            local f = 1 - math.sqrt(dx * dx + dy * dy) * inv1
+            if f < 0 then f = 0 else f = f * f * (3 - 2 * f) end
+            dx, dy = e.x - l2x, e.y - l2y
+            local g = 1 - math.sqrt(dx * dx + dy * dy) * inv2
+            if g < 0 then g = 0 else g = g * g * (3 - 2 * g) end
+            local v = base + f * 0.66 + g * 0.34
+            if v > 1 then v = 1 end
+            bar.BackgroundColor3 = Color3.new(dr + (hr - dr) * v, dg + (hg - dg) * v, db + (hb - db) * v)
+            bar.BackgroundTransparency = 0.90 - 0.60 * v
         end
     end
 end
 
 _G.dragon0nxHexThread = task.spawn(function()
-    local phase, acc = 0, 0
+    local acc = 0
     while B.gui.Parent do
         local dt = RunService.Heartbeat:Wait()
         acc = acc + dt
-        phase = (phase + dt * 0.20) % 1
-        if acc > 0.05 then
+        S.hexClock = S.hexClock + dt
+        if acc > 0.033 then
             acc = 0
-            if U.win.Visible then paintBand(S.hexMain, phase) end
+            local t = S.hexClock
+            if U.win.Visible then paintHexBand(S.hexMain, t) end
             local pg = game.CoreGui:FindFirstChild("dragon0nxProfile")
-            if pg and pg.Enabled then paintBand(S.hexProf, phase) end
+            if pg and pg.Enabled then paintHexBand(S.hexProf, t) end
         end
     end
 end)
@@ -3595,35 +3645,39 @@ function bubPingColor(ms)
     return Color3.fromRGB(255, 95, 95)
 end
 
--- honeycomb wallpaper inside the pill, same wave as the main window ---
-function bubHexEdge(cx, cy, len, deg, host)
+-- honeycomb wallpaper inside the pill: the same clean lattice and the
+-- same soft drifting light as the main window, sized to the pill -------
+function bubHexEdge(x, y, len, deg, host, band)
     local q = Instance.new("Frame")
-    q.Size = UDim2.fromOffset(len, 1)
+    q.Size = UDim2.fromOffset(len + 1, 1)
     q.AnchorPoint = Vector2.new(0.5, 0.5)
-    q.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(cy + 0.5))
+    q.Position = UDim2.fromOffset(x, y)
     q.Rotation = deg
     q.BackgroundColor3 = CLR.hexline
     q.BorderSizePixel = 0
-    q.BackgroundTransparency = 0.85
+    q.BackgroundTransparency = 0.86
     q.ZIndex = 3
     q.Parent = host
-    table.insert(B.bubBars, { b = q, p = ((cx * 0.62) + (cy * 0.95)) / 80 })
+    table.insert(band.bars, { b = q, x = x, y = y })
 end
 
 function bubHexBuild(host, w, h, r)
-    B.bubBars = {}
-    local stepX, stepY = r * 1.75, r * 1.5
-    local row = 0
-    local y = -8
-    while y < h + 8 do
-        local x = -8 + (row % 2 == 1 and stepX / 2 or 0)
-        while x < w + 8 do
-            for i = 0, 5 do
+    local band = { bars = {} }
+    B.bubBand = band
+    hexBandSetup(band, w, h, r)
+    local stepX, stepY = r * 1.7320508075688772, r * 1.5
+    local row = -1
+    local y = -stepY
+    while y < h + stepY do
+        local x = -stepX + (row % 2 == 1 and stepX / 2 or 0)
+        while x < w + stepX do
+            for k = 1, 3 do
+                local i = S.hexSides[k]
                 local a = math.rad(30 + 60 * i)
-                local bb = math.rad(30 + 60 * (i + 1))
+                local bb = math.rad(90 + 60 * i)
                 local x1, y1 = x + r * math.cos(a), y + r * math.sin(a)
                 local x2, y2 = x + r * math.cos(bb), y + r * math.sin(bb)
-                bubHexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (30 + 60 * i) + 60, host)
+                bubHexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (150 + 60 * i) % 180, host, band)
             end
             x = x + stepX
         end
@@ -3632,20 +3686,8 @@ function bubHexBuild(host, w, h, r)
     end
 end
 
-function bubHexPaint(phase)
-    local c = CLR.hexline
-    local dr, dg, db = c.R * 0.20, c.G * 0.20, c.B * 0.20
-    local hr = c.R + (1 - c.R) * 0.60
-    local hg = c.G + (1 - c.G) * 0.60
-    local hb = c.B + (1 - c.B) * 0.60
-    for _, e in ipairs(B.bubBars) do
-        local q = e.b
-        if q.Parent then
-            local t = (math.sin(e.p * B.TAU - phase * B.TAU) + 1) * 0.5
-            q.BackgroundColor3 = Color3.new(dr + (hr - dr) * t, dg + (hg - dg) * t, db + (hb - db) * t)
-            q.BackgroundTransparency = 0.90 - 0.55 * t
-        end
-    end
+function bubHexPaint(t)
+    if B.bubBand then paintHexBand(B.bubBand, t) end
 end
 
 -- the pill is sized in pixels so its text stays crisp, and a UIScale
@@ -3665,9 +3707,9 @@ function bubbleSize()
         B.bubScale.Scale = math.clamp(14 / math.max(d, 2), 0.40, 1.60)
     end
     local now = os.clock()
-    if now - (B.bubHexAt or 0) > 0.04 then
+    if now - (B.bubHexAt or 0) > 0.033 then
         B.bubHexAt = now
-        bubHexPaint((now * 0.20) % 1)
+        bubHexPaint(now)
     end
     if now - (B.bubTick or 0) > 0.5 then
         B.bubTick = now
@@ -4822,7 +4864,7 @@ B.profHex.ClipsDescendants = true
 B.profHex.ZIndex = 40
 B.profHex.Parent = profPanel
 corner(B.profHex, 9)
-buildHexes(B.profHex, 366, 480, 24, 40)
+buildHexes(B.profHex, 366, 480, 24, S.hexProf)
 
 B.profBar = Instance.new("Frame")
 B.profBar.Name = "Bar"
