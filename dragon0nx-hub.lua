@@ -1,4 +1,4 @@
--- dragon0nx hub v4.1  |  press J to open / close
+-- dragon0nx hub v4.2  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1296,7 +1296,10 @@ function makePad(x, y, z)
     pad.Size = Vector3.new(600, 2, 600)
     pad.Anchored = true
     pad.CanCollide = true
-    pad.CanQuery = false
+    -- queryable so the humanoid's own floor probe can see the pad: with it
+    -- unqueryable the body thinks it is in mid-air down there, slides along on
+    -- air control and plays the falling pose instead of walking
+    pad.CanQuery = true
     pad.CanTouch = false
     pad.CastShadow = false
     pad.Transparency = 1
@@ -1403,6 +1406,7 @@ function makeGhost()
 
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
+    B.ghostFor = LP.Character
     g.Parent = workspace
 end
 
@@ -1419,13 +1423,18 @@ function invisStep(dt)
     -- leaves my spot - only the camera travels to the person being spied on
     local watch = root.Position
     local px, pz = watch.X, watch.Z
+    -- re-read the floor from ABOVE the surface, never from the sunken body: a ray
+    -- cast from 12 studs underground starts inside the floor part and misses it,
+    -- so the base crept downwards and took the copy and the camera with it
     if os.clock() - (B.invisScan or 0) > 0.25 then
         B.invisScan = os.clock()
-        local gy = groundUnder(watch)
+        local from = (B.invisGroundY or B.invisBaseY or watch.Y) + 2
+        local gy = groundUnder(Vector3.new(px, from, pz))
         if gy and math.abs(gy - (B.invisGroundY or gy)) < 40 then
             B.invisGroundY = gy
             B.invisBaseY = gy + (B.invisOffset or 3)
             B.invisHoldY = gy - B.INV_DEPTH + (B.invisOffset or 3)
+            B.padAt = nil
         end
     end
     local base = B.invisBaseY
@@ -1453,20 +1462,34 @@ function invisStep(dt)
     end
 
     local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
-    makePad(px, floorY, pz)
+    -- the pad is 600 studs wide, so only shove it when the body has actually
+    -- travelled far enough to matter - rewriting a huge anchored part's CFrame
+    -- sixty times a second is what made walking feel heavy
+    if not ghostPad or not ghostPad.Parent or not B.padAt
+        or (Vector3.new(px, 0, pz) - B.padAt).Magnitude > 60
+        or math.abs(floorY - (B.padY or floorY)) > 3 then
+        B.padAt = Vector3.new(px, 0, pz)
+        B.padY = floorY
+        makePad(px, floorY, pz)
+    end
 
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
-    if not B.groupsReady then
+    -- the body is standing on the pad far below; never let the humanoid sink
+    -- into the falling state down there or it walks with air control
+    if B.lift <= 0.02 then
         local st = hum:GetState()
         if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown then
             hum:ChangeState(Enum.HumanoidStateType.Running)
         end
     end
 
-    if not ghost or not ghost.Parent then makeGhost() end
+    if not ghost or not ghost.Parent or B.ghostFor ~= c then
+        B.ghostFor = c
+        makeGhost()
+    end
     if ghost and ghostRoot then
         local showY = base + B.lift
         local gRootCF = CFrame.new(px, showY, pz) * (root.CFrame - root.CFrame.Position)
@@ -1574,6 +1597,8 @@ function setInvisible(on)
     invisCollide(false)
     -- the pad sits one stud under the sunk feet so the body never falls further
     makePad(root.Position.X, gy - B.INV_DEPTH - 1, root.Position.Z)
+    B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
+    B.padY = gy - B.INV_DEPTH - 1
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
@@ -7536,6 +7561,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v4.1 loaded  -  press J")
+print("dragon0nx hub v4.2 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
