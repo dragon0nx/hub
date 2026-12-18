@@ -3812,13 +3812,26 @@ function buildBubble()
     end
 end
 
-bubbleRow = card("Name Bubble", "ON", function()
-    local on = not bubbleRow:GetAttribute("on")
-    bubbleRow:SetAttribute("on", on)
+-- one shared switch for the name plate: the Character card and the
+-- Settings toggle both call this, so they always agree
+function setBubbleOn(on, save)
+    on = on and true or false
     B.bubbleOn = on
-    if on then buildBubble() else bubbleDrop() end
-    mark(bubbleRow, on and "ON" or "OFF", on)
-    if S.saveSettings then S.saveSettings() end
+    if bubbleRow then
+        bubbleRow:SetAttribute("on", on)
+        mark(bubbleRow, on and "ON" or "OFF", on)
+    end
+    if U.plateBtn then
+        U.plateBtn.Text = on and "name plate  -  shown" or "name plate  -  hidden"
+        U.plateBtn.TextColor3 = on and CLR.pink or CLR.txt
+    end
+    if on then pcall(buildBubble) else pcall(bubbleDrop) end
+    if save and S.saveSettings then pcall(S.saveSettings) end
+end
+S.setBubbleOn = setBubbleOn
+
+bubbleRow = card("Name Bubble", "ON", function()
+    setBubbleOn(not bubbleRow:GetAttribute("on"), true)
 end)
 bubbleRow:SetAttribute("on", true)
 pcall(buildBubble)
@@ -6773,6 +6786,36 @@ for si, entry in ipairs(S.scaleVals) do
     end)
 end
 
+U.plateText = Instance.new("TextLabel")
+U.plateText.Size = UDim2.new(1, 0, 0, 14)
+U.plateText.BackgroundTransparency = 1
+U.plateText.Font = Enum.Font.GothamBold
+U.plateText.TextSize = 9
+U.plateText.TextXAlignment = Enum.TextXAlignment.Left
+U.plateText.TextColor3 = CLR.muted
+U.plateText.Text = "NAME PLATE"
+U.plateText.Parent = B.settingsBox
+
+U.plateBtn = Instance.new("TextButton")
+U.plateBtn.Size = UDim2.new(1, 0, 0, 30)
+U.plateBtn.BackgroundColor3 = CLR.card
+U.plateBtn.BackgroundTransparency = 0.2
+U.plateBtn.BorderSizePixel = 0
+U.plateBtn.AutoButtonColor = false
+U.plateBtn.Font = Enum.Font.GothamBold
+U.plateBtn.TextSize = 11
+U.plateBtn.TextColor3 = CLR.pink
+U.plateBtn.Text = "name plate  -  shown"
+U.plateBtn.Parent = B.settingsBox
+corner(U.plateBtn, 8)
+stroke(U.plateBtn, CLR.line, 1)
+S.tints[U.plateBtn] = function()
+    U.plateBtn.TextColor3 = B.bubbleOn and CLR.pink or CLR.txt
+end
+U.plateBtn.MouseButton1Click:Connect(function()
+    if S.setBubbleOn then S.setBubbleOn(not B.bubbleOn, true) end
+end)
+
 U.bubText = Instance.new("TextLabel")
 U.bubText.Size = UDim2.new(1, 0, 0, 14)
 U.bubText.BackgroundTransparency = 1
@@ -7596,12 +7639,8 @@ function boot()
         if bent[1] == S.saved.bubsize then bidx = bkey end
     end
     bubSetSize(bidx, false)
-    if bubbleRow then
-        local bOn = S.saved.bubble ~= "0"
-        bubbleRow:SetAttribute("on", bOn)
-        mark(bubbleRow, bOn and "ON" or "OFF", bOn)
-        B.bubbleOn = bOn
-        if bOn then pcall(buildBubble) else pcall(bubbleDrop) end
+    if bubbleRow and S.setBubbleOn then
+        S.setBubbleOn(S.saved.bubble ~= "0", false)
     end
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
