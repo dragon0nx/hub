@@ -1,4 +1,4 @@
--- dragon0nx hub v3.4  |  press J to open / close
+-- dragon0nx hub v3.5  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -3463,10 +3463,36 @@ function bubblePaint()
 end
 
 function bubbleDrop()
+    if B.bubbleConn then
+        pcall(function() B.bubbleConn:Disconnect() end)
+        B.bubbleConn = nil
+    end
     if B.bubbleGui then
         pcall(function() B.bubbleGui:Destroy() end)
         B.bubbleGui = nil
     end
+end
+
+B.bubbleW, B.bubbleH = 180, 42
+
+-- keeps the pill the same number of pixels on screen at any zoom:
+-- billboard scale = studs in the world, so we work out how many studs
+-- tall the camera's view is at the pill's depth and scale from that
+function bubbleSize()
+    local g = B.bubbleGui
+    if not g or not g.Parent then return end
+    local cam = workspace.CurrentCamera
+    local part = g.Adornee
+    if not cam or not part then return end
+    local pos = part.Position + Vector3.new(0, 2.3, 0)
+    local depth = (pos - cam.CFrame.Position):Dot(cam.CFrame.LookVector)
+    if depth < 0.5 then depth = 0.5 end
+    local vh = cam.ViewportSize.Y
+    if vh <= 0 then return end
+    local fov = math.rad(cam.FieldOfView or 70)
+    if fov < 0.05 then fov = math.rad(70) end
+    local perPx = (2 * depth * math.tan(fov / 2)) / vh
+    g.Size = UDim2.fromScale(B.bubbleW * perPx, B.bubbleH * perPx)
 end
 
 function buildBubble()
@@ -3476,7 +3502,7 @@ function buildBubble()
     if not head then return end
     local bb = Instance.new("BillboardGui")
     bb.Name = "dragon0nxBubble"
-    bb.Size = UDim2.fromOffset(180, 42)
+    bb.Size = UDim2.fromScale(0.3, 0.07)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 2.3, 0)
     bb.AlwaysOnTop = true
     bb.LightInfluence = 0
@@ -3509,6 +3535,10 @@ function buildBubble()
     B.bubbleGui = bb
     S.tints[bb] = bubblePaint
     bubblePaint()
+    bubbleSize()
+    if not B.bubbleConn then
+        B.bubbleConn = RunService.RenderStepped:Connect(bubbleSize)
+    end
 end
 
 bubbleRow = card("Name Bubble", "ON", function()
@@ -7247,6 +7277,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.4 loaded  -  press J")
+print("dragon0nx hub v3.5 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
