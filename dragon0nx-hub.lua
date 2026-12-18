@@ -1,4 +1,4 @@
--- dragon0nx hub v3.9  |  press J to open / close
+-- dragon0nx hub v4.0  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -3479,6 +3479,7 @@ function bubbleDrop()
         pcall(function() B.bubbleGui:Destroy() end)
         B.bubbleGui = nil
     end
+    B.bubScale = nil
     B.bubBars = {}
 end
 
@@ -3556,14 +3557,22 @@ function bubHexPaint(phase)
     end
 end
 
--- keeps the pill the same number of pixels on screen at any zoom:
--- the pill is sized in pixels, not studs: a billboard gui whose size
--- is set in offset keeps the same number of pixels on screen at any
--- zoom, so the pill never grows as the camera pulls back
+-- the pill is sized in pixels so its text stays crisp, and a UIScale
+-- shrinks the whole thing as the camera pulls back, so it stays the
+-- same size next to your body instead of looming when you zoom out
 function bubbleSize()
     local g = B.bubbleGui
     if not g or not g.Parent then return end
     g.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
+    -- keep the pill the same size next to your body: it shrinks as the
+    -- camera pulls back, so zooming out does not leave a giant label
+    -- hovering over a tiny character. 14 studs out = full size.
+    local cam = workspace.CurrentCamera
+    local ad = g.Adornee
+    if cam and ad and B.bubScale then
+        local d = (cam.CFrame.Position - ad.Position).Magnitude
+        B.bubScale.Scale = math.clamp(14 / math.max(d, 2), 0.40, 1.60)
+    end
     local now = os.clock()
     if now - (B.bubHexAt or 0) > 0.04 then
         B.bubHexAt = now
@@ -3610,6 +3619,23 @@ function buildBubble()
     end
     local head = c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart"))
     if not head then return end
+
+    local nm = (LP.DisplayName ~= "" and LP.DisplayName or LP.Name)
+    local pingH = math.max(10, math.floor(B.bubbleH * 0.22))
+    local pingSize = math.max(8, math.floor(pingH * 0.62))
+
+    -- narrow the pill to just fit the name and the ping line
+    local need = 0
+    pcall(function()
+        local ts = game:GetService("TextService")
+        local va = ts:GetTextSize(nm, B.bubbleText or 16, Enum.Font.GothamBold, Vector2.new(2400, 600))
+        local vb = ts:GetTextSize("ping 999 ms", pingSize, Enum.Font.Gotham, Vector2.new(2400, 600))
+        need = math.max(va.X, vb.X + 12)
+    end)
+    if need > 20 then
+        B.bubbleW = math.clamp(math.floor(need + 26), 110, 460)
+    end
+
     local bb = Instance.new("BillboardGui")
     bb.Name = "dragon0nxBubble"
     bb.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
@@ -3622,6 +3648,8 @@ function buildBubble()
 
     local box = Instance.new("Frame")
     box.Name = "box"
+    box.AnchorPoint = Vector2.new(0.5, 0.5)
+    box.Position = UDim2.fromScale(0.5, 0.5)
     box.Size = UDim2.fromScale(1, 1)
     box.BackgroundColor3 = CLR.bg
     box.BackgroundTransparency = 0.05
@@ -3632,6 +3660,14 @@ function buildBubble()
     local bstroke = stroke(box, CLR.pink, 1.5)
     bstroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
+    -- one scale handle the frame loop drives, so the whole pill can
+    -- grow and shrink with the camera instead of sitting at one size
+    local usc = Instance.new("UIScale")
+    usc.Name = "scale"
+    usc.Scale = 1
+    usc.Parent = box
+    B.bubScale = usc
+
     local hexHost = Instance.new("Frame")
     hexHost.Name = "hex"
     hexHost.Size = UDim2.fromScale(1, 1)
@@ -3641,7 +3677,6 @@ function buildBubble()
     hexHost.Parent = box
     bubHexBuild(hexHost, B.bubbleW, B.bubbleH, math.max(8, math.floor(B.bubbleH * 0.24)))
 
-    local pingH = math.max(10, math.floor(B.bubbleH * 0.22))
     local lbl = Instance.new("TextLabel")
     lbl.Name = "name"
     lbl.Size = UDim2.new(1, -10, 1, -(pingH + 3))
@@ -3657,9 +3692,9 @@ function buildBubble()
     lbl.TextXAlignment = Enum.TextXAlignment.Center
     lbl.TextYAlignment = Enum.TextYAlignment.Center
     lbl.ZIndex = 4
-    lbl.Text = (LP.DisplayName ~= "" and LP.DisplayName or LP.Name)
+    lbl.Text = nm
     lbl.Parent = box
-    print("dragon0nx: name bubble " .. tostring(B.bubSizeKey) .. " - name text " .. tostring(lbl.TextSize) .. " px on a " .. tostring(B.bubbleW) .. " x " .. tostring(B.bubbleH) .. " pill")
+    print("dragon0nx: name bubble " .. tostring(B.bubSizeKey) .. " - name text " .. tostring(lbl.TextSize) .. " px on a " .. tostring(B.bubbleW) .. " x " .. tostring(B.bubbleH) .. " pill (shrinks with the camera)")
 
     local pg = Instance.new("TextLabel")
     pg.Name = "ping"
@@ -3668,7 +3703,7 @@ function buildBubble()
     pg.Size = UDim2.new(1, -12, 0, pingH)
     pg.BackgroundTransparency = 1
     pg.Font = Enum.Font.Gotham
-    pg.TextSize = math.max(8, math.floor(pingH * 0.62))
+    pg.TextSize = pingSize
     pg.TextColor3 = Color3.fromRGB(150, 150, 160)
     pg.TextXAlignment = Enum.TextXAlignment.Left
     pg.TextYAlignment = Enum.TextYAlignment.Bottom
@@ -7462,6 +7497,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.9 loaded  -  press J")
+print("dragon0nx hub v4.0 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
