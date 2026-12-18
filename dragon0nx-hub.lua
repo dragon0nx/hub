@@ -1,4 +1,4 @@
--- dragon0nx hub v3.6  |  press J to open / close
+-- dragon0nx hub v3.7  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -3557,23 +3557,13 @@ function bubHexPaint(phase)
 end
 
 -- keeps the pill the same number of pixels on screen at any zoom:
--- billboard scale = studs in the world, so we work out how many studs
--- tall the camera's view is at the pill's depth and scale from that
+-- the pill is sized in pixels, not studs: a billboard gui whose size
+-- is set in offset keeps the same number of pixels on screen at any
+-- zoom, so the pill never grows as the camera pulls back
 function bubbleSize()
     local g = B.bubbleGui
     if not g or not g.Parent then return end
-    local cam = workspace.CurrentCamera
-    local part = g.Adornee
-    if not cam or not part then return end
-    local pos = part.Position + Vector3.new(0, 2.3, 0)
-    local depth = (pos - cam.CFrame.Position):Dot(cam.CFrame.LookVector)
-    if depth < 0.5 then depth = 0.5 end
-    local vh = cam.ViewportSize.Y
-    if vh <= 0 then return end
-    local fov = math.rad(cam.FieldOfView or 70)
-    if fov < 0.05 then fov = math.rad(70) end
-    local perPx = (2 * depth * math.tan(fov / 2)) / vh
-    g.Size = UDim2.fromScale(B.bubbleW * perPx, B.bubbleH * perPx)
+    g.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
     local now = os.clock()
     if now - (B.bubHexAt or 0) > 0.04 then
         B.bubHexAt = now
@@ -3609,11 +3599,20 @@ end
 function buildBubble()
     bubbleDrop()
     local c = LP.Character
+    -- an earlier run of the hub leaves its own pill on this character,
+    -- which stacks a second nameplate over this one
+    if c then
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("BillboardGui") and d.Name == "dragon0nxBubble" then
+                pcall(function() d:Destroy() end)
+            end
+        end
+    end
     local head = c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart"))
     if not head then return end
     local bb = Instance.new("BillboardGui")
     bb.Name = "dragon0nxBubble"
-    bb.Size = UDim2.fromScale(0.3, 0.07)
+    bb.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 2.3, 0)
     bb.AlwaysOnTop = true
     bb.LightInfluence = 0
@@ -3643,13 +3642,16 @@ function buildBubble()
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "name"
-    lbl.Size = UDim2.new(1, -12, 1, 0)
-    lbl.Position = UDim2.fromOffset(6, 0)
+    lbl.Size = UDim2.new(1, -10, 1, -12)
+    lbl.Position = UDim2.fromOffset(5, 1)
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = B.bubbleText or 16
     lbl.TextColor3 = CLR.pink
     lbl.TextScaled = false
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.TextXAlignment = Enum.TextXAlignment.Center
+    lbl.TextYAlignment = Enum.TextYAlignment.Center
     lbl.ZIndex = 4
     lbl.Text = (LP.DisplayName ~= "" and LP.DisplayName or LP.Name)
     lbl.Parent = box
@@ -3657,11 +3659,11 @@ function buildBubble()
     local pg = Instance.new("TextLabel")
     pg.Name = "ping"
     pg.AnchorPoint = Vector2.new(0, 1)
-    pg.Position = UDim2.new(0, 8, 1, -3)
-    pg.Size = UDim2.fromOffset(84, 12)
+    pg.Position = UDim2.new(0, 6, 1, -1)
+    pg.Size = UDim2.new(1, -12, 0, 11)
     pg.BackgroundTransparency = 1
     pg.Font = Enum.Font.Gotham
-    pg.TextSize = math.max(8, math.floor((B.bubbleText or 16) * 0.62))
+    pg.TextSize = math.max(7, math.floor((B.bubbleText or 16) * 0.55))
     pg.TextColor3 = Color3.fromRGB(150, 150, 160)
     pg.TextXAlignment = Enum.TextXAlignment.Left
     pg.TextYAlignment = Enum.TextYAlignment.Bottom
@@ -7455,6 +7457,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.6 loaded  -  press J")
+print("dragon0nx hub v3.7 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
