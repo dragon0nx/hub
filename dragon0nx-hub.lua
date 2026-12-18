@@ -1,4 +1,4 @@
--- dragon0nx hub v3.8  |  press J to open / close
+-- dragon0nx hub v3.9  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -3451,10 +3451,10 @@ B.bubbleGui = nil
 B.bubBars = {}
 B.bubTick = 0
 
-S.bubSizes = { { "s", 150, 40, 22 }, { "m", 220, 54, 32 }, { "l", 300, 70, 44 } }
+S.bubSizes = { { "s", 200, 56, 32 }, { "m", 300, 76, 48 }, { "l", 400, 98, 64 } }
 B.bubSizeIdx = 2
 B.bubSizeKey = "m"
-B.bubbleW, B.bubbleH, B.bubbleText = 220, 54, 32
+B.bubbleW, B.bubbleH, B.bubbleText = 300, 76, 48
 
 function bubblePaint()
     local g = B.bubbleGui
@@ -3650,7 +3650,7 @@ function buildBubble()
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = B.bubbleText or 16
     lbl.TextColor3 = CLR.pink
-    local outl = stroke(lbl, Color3.fromRGB(0, 0, 0), math.clamp(lbl.TextSize * 0.06, 1, 2.2))
+    local outl = stroke(lbl, Color3.fromRGB(0, 0, 0), math.clamp(lbl.TextSize * 0.07, 1.6, 3.2))
     outl.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
     lbl.TextScaled = false
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -3659,6 +3659,7 @@ function buildBubble()
     lbl.ZIndex = 4
     lbl.Text = (LP.DisplayName ~= "" and LP.DisplayName or LP.Name)
     lbl.Parent = box
+    print("dragon0nx: name bubble " .. tostring(B.bubSizeKey) .. " - name text " .. tostring(lbl.TextSize) .. " px on a " .. tostring(B.bubbleW) .. " x " .. tostring(B.bubbleH) .. " pill")
 
     local pg = Instance.new("TextLabel")
     pg.Name = "ping"
@@ -7461,6 +7462,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.8 loaded  -  press J")
+print("dragon0nx hub v3.9 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
