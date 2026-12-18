@@ -308,6 +308,63 @@ S.themed = {}
 S.themedLines = {}
 S.shadeStrokes = {}
 
+-- soft outer fade -----------------------------------------------------
+-- every window carries a stack of border strokes in the window
+-- background colour around its outside edge: solid and thin right at the
+-- edge, wider and fainter further out, so the edge melts into the game
+-- instead of stopping at a hard line. all of them are repainted whenever
+-- the background colour slider moves, so the fade always matches it.
+S.fades = {}
+
+function paintFades()
+    local keep = {}
+    for _, e in ipairs(S.fades or {}) do
+        if e.obj and e.obj.Parent then
+            for _, s in ipairs(e.strokes) do
+                if s.Parent then s.Color = CLR.bg end
+            end
+            table.insert(keep, e)
+        end
+    end
+    S.fades = keep
+end
+
+function addFade(obj, reach, layers, strength)
+    if not obj then return end
+    reach = reach or 40
+    layers = layers or 9
+    strength = strength or 0.74
+    local keep = {}
+    for _, e in ipairs(S.fades or {}) do
+        if e.obj ~= obj and e.obj and e.obj.Parent then table.insert(keep, e) end
+    end
+    S.fades = keep
+    for _, d in ipairs(obj:GetChildren()) do
+        if d:IsA("UIStroke") and d:GetAttribute("dnxFade") then d:Destroy() end
+    end
+    local e = { obj = obj, strokes = {} }
+    -- work out the alpha of each layer backwards from the outside in, so
+    -- the layers add up to one smooth ramp instead of visible bands
+    local prevP = 1
+    for i = layers, 1, -1 do
+        local k = (layers - i + 1) / layers
+        local P = 1 - strength * (k ^ 2.2)
+        local s = Instance.new("UIStroke")
+        s.Name = "dnxFade"
+        s:SetAttribute("dnxFade", true)
+        s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        s.LineJoinMode = Enum.LineJoinMode.Round
+        s.Thickness = reach * (i / layers)
+        s.Transparency = P / prevP
+        s.Color = CLR.bg
+        s.Parent = obj
+        prevP = P
+        table.insert(e.strokes, s)
+    end
+    table.insert(S.fades, e)
+    paintFades()
+end
+
 function hexEdge(cx, cy, len, deg, host, z)
     local b = Instance.new("Frame")
     b.Size = UDim2.fromOffset(len, 1)
@@ -393,6 +450,8 @@ _G.dragon0nxHexThread = task.spawn(function()
         end
     end
 end)
+
+addFade(U.win, 44, 9, 0.74)
 
 B.winStroke = stroke(U.win, CLR.line, 1)
 
@@ -3481,6 +3540,7 @@ S.bubSizes = { { "s", 200, 56, 32 }, { "m", 300, 76, 48 }, { "l", 400, 98, 64 } 
 B.bubSizeIdx = 2
 B.bubSizeKey = "m"
 B.bubbleW, B.bubbleH, B.bubbleText = 300, 76, 48
+B.bubPad = 24
 
 function bubblePaint()
     local g = B.bubbleGui
@@ -3589,7 +3649,7 @@ end
 function bubbleSize()
     local g = B.bubbleGui
     if not g or not g.Parent then return end
-    g.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
+    g.Size = UDim2.fromOffset(B.bubbleW + B.bubPad * 2, B.bubbleH + B.bubPad * 2)
     -- keep the pill the same size next to your body: it shrinks as the
     -- camera pulls back, so zooming out does not leave a giant label
     -- hovering over a tiny character. 14 studs out = full size.
@@ -3664,7 +3724,7 @@ function buildBubble()
 
     local bb = Instance.new("BillboardGui")
     bb.Name = "dragon0nxBubble"
-    bb.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
+    bb.Size = UDim2.fromOffset(B.bubbleW + B.bubPad * 2, B.bubbleH + B.bubPad * 2)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 2.3, 0)
     bb.AlwaysOnTop = true
     bb.LightInfluence = 0
@@ -3676,13 +3736,14 @@ function buildBubble()
     box.Name = "box"
     box.AnchorPoint = Vector2.new(0.5, 0.5)
     box.Position = UDim2.fromScale(0.5, 0.5)
-    box.Size = UDim2.fromScale(1, 1)
+    box.Size = UDim2.fromOffset(B.bubbleW, B.bubbleH)
     box.BackgroundColor3 = CLR.bg
     box.BackgroundTransparency = 0.05
     box.BorderSizePixel = 0
     box.ClipsDescendants = true
     box.Parent = bb
     corner(box, math.clamp(math.floor(B.bubbleH * 0.22), 10, 18))
+    addFade(box, 20, 7, 0.62)
     local bstroke = stroke(box, CLR.pink, 1.5)
     bstroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -4778,6 +4839,7 @@ profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
 profAvatar.Parent = profPanel
 corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
+addFade(profPanel, 36, 9, 0.74)
 B.profStroke = stroke(profPanel, CLR.line, 1)
 B.profStroke.Thickness = 1
 table.insert(S.themedLines, B.profStroke)
@@ -5999,6 +6061,7 @@ end
 function applyBackground(col)
     CLR.bg = col
     S.paintCards()
+    paintFades()
     for _, st in ipairs(S.shadeStrokes or {}) do
         if st.Parent then st.Color = bgShade() end
     end
