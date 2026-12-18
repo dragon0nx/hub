@@ -1,4 +1,4 @@
--- dragon0nx hub v3.3  |  press J to open / close
+-- dragon0nx hub v3.4  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -780,7 +780,7 @@ S.saveSettings = function()
     if ln then table.insert(lines, "line=" .. ln) end
     if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
-    if B.bubbleOn then table.insert(lines, "bubble=1") end
+    table.insert(lines, "bubble=" .. (B.bubbleOn and "1" or "0"))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -3445,7 +3445,7 @@ end)
 -- name bubble -------------------------------------------------------
 -- a little pill above your own head with your display name on it,
 -- coloured from the same theme/background sliders as the rest of the hub
-B.bubbleOn = false
+B.bubbleOn = true
 B.bubbleGui = nil
 
 function bubblePaint()
@@ -3477,12 +3477,12 @@ function buildBubble()
     local bb = Instance.new("BillboardGui")
     bb.Name = "dragon0nxBubble"
     bb.Size = UDim2.fromOffset(180, 42)
-    bb.StudsOffset = Vector3.new(0, 1.7, 0)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 2.3, 0)
     bb.AlwaysOnTop = true
     bb.LightInfluence = 0
-    bb.MaxDistance = 160
+    bb.MaxDistance = 400
+    bb.Parent = c
     bb.Adornee = head
-    bb.Parent = head
 
     local box = Instance.new("Frame")
     box.Name = "box"
@@ -3511,7 +3511,7 @@ function buildBubble()
     bubblePaint()
 end
 
-bubbleRow = card("Name Bubble", "OFF", function()
+bubbleRow = card("Name Bubble", "ON", function()
     local on = not bubbleRow:GetAttribute("on")
     bubbleRow:SetAttribute("on", on)
     B.bubbleOn = on
@@ -3519,6 +3519,8 @@ bubbleRow = card("Name Bubble", "OFF", function()
     mark(bubbleRow, on and "ON" or "OFF", on)
     if S.saveSettings then S.saveSettings() end
 end)
+bubbleRow:SetAttribute("on", true)
+pcall(buildBubble)
 
 
 U.body = S.bodies.visuals
@@ -7212,11 +7214,12 @@ function boot()
     S.lineSlider.set(S.nearestF(CLR.hexline))
     S.restoreLook()
     S.paintCards()
-    if S.saved.bubble == "1" and bubbleRow then
-        bubbleRow:SetAttribute("on", true)
-        mark(bubbleRow, "ON", true)
-        B.bubbleOn = true
-        pcall(buildBubble)
+    if bubbleRow then
+        local bOn = S.saved.bubble ~= "0"
+        bubbleRow:SetAttribute("on", bOn)
+        mark(bubbleRow, bOn and "ON" or "OFF", bOn)
+        B.bubbleOn = bOn
+        if bOn then pcall(buildBubble) else pcall(bubbleDrop) end
     end
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
@@ -7244,6 +7247,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.3 loaded  -  press J")
+print("dragon0nx hub v3.4 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
