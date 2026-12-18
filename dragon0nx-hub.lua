@@ -1,4 +1,4 @@
--- dragon0nx hub v3.7  |  press J to open / close
+-- dragon0nx hub v3.8  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -3451,10 +3451,10 @@ B.bubbleGui = nil
 B.bubBars = {}
 B.bubTick = 0
 
-S.bubSizes = { { "s", 124, 30, 11 }, { "m", 180, 42, 16 }, { "l", 250, 58, 22 } }
+S.bubSizes = { { "s", 150, 40, 22 }, { "m", 220, 54, 32 }, { "l", 300, 70, 44 } }
 B.bubSizeIdx = 2
 B.bubSizeKey = "m"
-B.bubbleW, B.bubbleH, B.bubbleText = 180, 42, 16
+B.bubbleW, B.bubbleH, B.bubbleText = 220, 54, 32
 
 function bubblePaint()
     local g = B.bubbleGui
@@ -3629,7 +3629,8 @@ function buildBubble()
     box.ClipsDescendants = true
     box.Parent = bb
     corner(box, 18)
-    stroke(box, CLR.pink, 1.5)
+    local bstroke = stroke(box, CLR.pink, 1.5)
+    bstroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
     local hexHost = Instance.new("Frame")
     hexHost.Name = "hex"
@@ -3640,14 +3641,17 @@ function buildBubble()
     hexHost.Parent = box
     bubHexBuild(hexHost, B.bubbleW, B.bubbleH, math.max(8, math.floor(B.bubbleH * 0.24)))
 
+    local pingH = math.max(10, math.floor(B.bubbleH * 0.22))
     local lbl = Instance.new("TextLabel")
     lbl.Name = "name"
-    lbl.Size = UDim2.new(1, -10, 1, -12)
-    lbl.Position = UDim2.fromOffset(5, 1)
+    lbl.Size = UDim2.new(1, -10, 1, -(pingH + 3))
+    lbl.Position = UDim2.fromOffset(5, 0)
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = B.bubbleText or 16
     lbl.TextColor3 = CLR.pink
+    local outl = stroke(lbl, Color3.fromRGB(0, 0, 0), math.clamp(lbl.TextSize * 0.06, 1, 2.2))
+    outl.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
     lbl.TextScaled = false
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
     lbl.TextXAlignment = Enum.TextXAlignment.Center
@@ -3660,10 +3664,10 @@ function buildBubble()
     pg.Name = "ping"
     pg.AnchorPoint = Vector2.new(0, 1)
     pg.Position = UDim2.new(0, 6, 1, -1)
-    pg.Size = UDim2.new(1, -12, 0, 11)
+    pg.Size = UDim2.new(1, -12, 0, pingH)
     pg.BackgroundTransparency = 1
     pg.Font = Enum.Font.Gotham
-    pg.TextSize = math.max(7, math.floor((B.bubbleText or 16) * 0.55))
+    pg.TextSize = math.max(8, math.floor(pingH * 0.62))
     pg.TextColor3 = Color3.fromRGB(150, 150, 160)
     pg.TextXAlignment = Enum.TextXAlignment.Left
     pg.TextYAlignment = Enum.TextYAlignment.Bottom
@@ -7457,6 +7461,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.7 loaded  -  press J")
+print("dragon0nx hub v3.8 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
