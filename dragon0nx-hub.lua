@@ -331,9 +331,11 @@ end
 
 function addFade(obj, reach, layers, strength)
     if not obj then return end
-    reach = reach or 40
-    layers = layers or 9
-    strength = strength or 0.74
+    reach = reach or 22
+    strength = strength or 0.9
+    -- one layer per pixel of reach (never fewer than 14), so the bands sit
+    -- under a pixel apart and the edge reads as one smooth gradient
+    layers = layers or math.max(14, math.ceil(reach))
     local keep = {}
     for _, e in ipairs(S.fades or {}) do
         if e.obj ~= obj and e.obj and e.obj.Parent then table.insert(keep, e) end
@@ -343,12 +345,15 @@ function addFade(obj, reach, layers, strength)
         if d:IsA("UIStroke") and d:GetAttribute("dnxFade") then d:Destroy() end
     end
     local e = { obj = obj, strokes = {} }
-    -- work out the alpha of each layer backwards from the outside in, so
-    -- the layers add up to one smooth ramp instead of visible bands
+    -- each layer is worked out backwards from the outside in. the fade
+    -- follows a smoothstep curve: it leaves the solid window colour with
+    -- no kink at the edge, eases down, and melts to nothing at the far end
+    -- with no kink there either, so no hard outline or band shows anywhere
     local prevP = 1
     for i = layers, 1, -1 do
         local k = (layers - i + 1) / layers
-        local P = 1 - strength * (k ^ 2.2)
+        local ease = k * k * (3 - 2 * k)
+        local P = 1 - strength * ease
         local s = Instance.new("UIStroke")
         s.Name = "dnxFade"
         s:SetAttribute("dnxFade", true)
@@ -451,7 +456,7 @@ _G.dragon0nxHexThread = task.spawn(function()
     end
 end)
 
-addFade(U.win, 44, 9, 0.74)
+addFade(U.win, 22, 20, 0.9)
 
 B.winStroke = stroke(U.win, CLR.line, 1)
 
@@ -3540,7 +3545,7 @@ S.bubSizes = { { "s", 200, 56, 32 }, { "m", 300, 76, 48 }, { "l", 400, 98, 64 } 
 B.bubSizeIdx = 2
 B.bubSizeKey = "m"
 B.bubbleW, B.bubbleH, B.bubbleText = 300, 76, 48
-B.bubPad = 24
+B.bubPad = 10
 
 function bubblePaint()
     local g = B.bubbleGui
@@ -3743,7 +3748,7 @@ function buildBubble()
     box.ClipsDescendants = true
     box.Parent = bb
     corner(box, math.clamp(math.floor(B.bubbleH * 0.22), 10, 18))
-    addFade(box, 20, 7, 0.62)
+    addFade(box, 10, 14, 0.85)
     local bstroke = stroke(box, CLR.pink, 1.5)
     bstroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
@@ -4839,7 +4844,7 @@ profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
 profAvatar.Parent = profPanel
 corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
-addFade(profPanel, 36, 9, 0.74)
+addFade(profPanel, 18, 18, 0.9)
 B.profStroke = stroke(profPanel, CLR.line, 1)
 B.profStroke.Thickness = 1
 table.insert(S.themedLines, B.profStroke)
