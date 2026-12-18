@@ -822,6 +822,88 @@ pcall(function()
     end
 end)
 
+B.favOrder = {}
+S.favOrderFile = "dragon0nx_favorder.txt"
+function saveFavOrder()
+    local out = {}
+    for _, k in ipairs(B.favOrder) do
+        if B.favorites[k] then table.insert(out, k) end
+    end
+    pcall(function() writefile(S.favOrderFile, table.concat(out, string.char(10))) end)
+end
+pcall(function()
+    local raw = readfile(S.favOrderFile)
+    if not raw or raw == "" then return end
+    for line in string.gmatch(raw, "[^%c]+") do
+        table.insert(B.favOrder, string.lower(line))
+    end
+end)
+
+function S.dotsGrip(parent, w, h)
+    local b = Instance.new("TextButton")
+    b.Name = "Grip"
+    b.Size = UDim2.fromOffset(w or 16, h or 26)
+    b.BackgroundTransparency = 1
+    b.Text = ""
+    b.AutoButtonColor = false
+    b.BorderSizePixel = 0
+    b.ZIndex = 6
+    b.Parent = parent
+    for i = -1, 1 do
+        local d = Instance.new("Frame")
+        d.Size = UDim2.fromOffset(3, 3)
+        d.Position = UDim2.new(0.5, -1.5, 0.5, i * 5 - 1.5)
+        d.BackgroundColor3 = CLR.muted
+        d.BorderSizePixel = 0
+        d.ZIndex = 6
+        d.Parent = b
+        corner(d, 2)
+    end
+    return b
+end
+
+function S.rowDrag(grip, row, getRows, setOrder, onDone)
+    grip.InputBegan:Connect(function(inp)
+        if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+        local active = true
+        local rows = getRows()
+        local cur
+        for i, r in ipairs(rows) do if r == row then cur = i end end
+        if cur then
+            task.spawn(function()
+                while active and row.Parent do
+                    local y = UIS:GetMouseLocation().Y
+                    local n = 0
+                    for _, r in ipairs(rows) do
+                        if r ~= row and r.Parent then
+                            if y > r.AbsolutePosition.Y + r.AbsoluteSize.Y * 0.5 then n = n + 1 end
+                        end
+                    end
+                    local ti = n + 1
+                    if ti ~= cur and ti >= 1 and ti <= #rows then
+                        table.remove(rows, cur)
+                        table.insert(rows, ti, row)
+                        cur = ti
+                        setOrder(rows)
+                    end
+                    RunService.RenderStepped:Wait()
+                end
+            end)
+        end
+        local conn
+        conn = UIS.InputEnded:Connect(function(e)
+            if e.UserInputType == Enum.UserInputType.MouseButton1 or e.UserInputType == Enum.UserInputType.Touch then
+                if conn then conn:Disconnect() end
+                if active then
+                    active = false
+                    if onDone then onDone() end
+                end
+            end
+        end)
+    end)
+end
+
+
 B.hotkeys = {}
 B.capturing = false
 B.capturingKey = nil
@@ -994,6 +1076,38 @@ function layoutCard(row, bool)
         end
     end
     if st then st.Visible = not bool end
+end
+
+
+do
+    local baseLayoutCard = layoutCard
+    layoutCard = function(row, b)
+        baseLayoutCard(row, b)
+        local off = row:GetAttribute("gripOff")
+        if off and off > 0 then
+            for _, ch in ipairs(row:GetChildren()) do
+                if ch:IsA("GuiObject") and ch.Position.X.Scale == 0 then
+                    local x0 = ch.Position.X.Offset
+                    if x0 >= 0 and x0 < 40 and ch.Name ~= "Grip" and ch.Name ~= "Hit" then
+                        local bx = ch:GetAttribute("gbx")
+                        if bx == nil then
+                            bx = x0
+                            ch:SetAttribute("gbx", bx)
+                        end
+                        ch.Position = UDim2.fromOffset(bx + off, ch.Position.Y.Offset)
+                        if ch.Size.X.Scale == 1 then
+                            local bw = ch:GetAttribute("gbw")
+                            if bw == nil then
+                                bw = ch.Size.X.Offset
+                                ch:SetAttribute("gbw", bw)
+                            end
+                            ch.Size = UDim2.new(1, bw - off, ch.Size.Y.Scale, ch.Size.Y.Offset)
+                        end
+                    end
+                end
+            end
+        end
+    end
 end
 
 function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
@@ -1339,6 +1453,28 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     row:SetAttribute("on", stateIsOn(state))
     sw.Visible = stateIsBool(state)
     paintSwitch(true)
+
+    if favMode then
+        row:SetAttribute("gripOff", 14)
+        local grip = S.dotsGrip(row, 18, row.Size.Y.Offset)
+        grip.Size = UDim2.new(0, 18, 1, 0)
+        S.rowDrag(grip, row, function()
+            local out = {}
+            for _, k in ipairs(B.favOrder or {}) do
+                local r = S.favRowByKey and S.favRowByKey[k]
+                if r and r.Parent then table.insert(out, r) end
+            end
+            return out
+        end, function(rows)
+            B.favOrder = {}
+            for i, r in ipairs(rows) do
+                r.LayoutOrder = i
+                local k = r:GetAttribute("favKey")
+                if k then table.insert(B.favOrder, k) end
+            end
+        end, function() pcall(saveFavOrder) end)
+        layoutCard(row, stateIsBool(state))
+    end
 
     return row
 end
@@ -3286,19 +3422,42 @@ rebuildFavorites = function()
     for _, ch in ipairs(U.favHolder:GetChildren()) do
         if ch:IsA("Frame") or ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
     end
-    local any = false
-    for key, meta in pairs(S.cardMeta) do
-        if B.favorites[key] and S.cardActions[key] then
-            any = true
-            local src = S.cardRows[key]
-            local st = "OFF"
-            if src then
-                local l = src:FindFirstChild("State")
-                if l then st = l.Text end
-            end
-            card(meta.name, st, S.cardActions[key], meta.isValue, meta.label, meta.def, U.favHolder, true)
+    S.favRowByKey = {}
+    local keys, seen = {}, {}
+    for _, k in ipairs(B.favOrder or {}) do
+        if B.favorites[k] and S.cardActions[k] and S.cardMeta[k] and not seen[k] then
+            seen[k] = true
+            table.insert(keys, k)
         end
     end
+    local extra = {}
+    for key in pairs(S.cardMeta) do
+        if B.favorites[key] and S.cardActions[key] and not seen[key] then
+            seen[key] = true
+            table.insert(extra, key)
+        end
+    end
+    table.sort(extra)
+    for _, k in ipairs(extra) do table.insert(keys, k) end
+    B.favOrder = keys
+    local any = false
+    for i, key in ipairs(keys) do
+        local meta = S.cardMeta[key]
+        any = true
+        local src = S.cardRows[key]
+        local st = "OFF"
+        if src then
+            local l = src:FindFirstChild("State")
+            if l then st = l.Text end
+        end
+        local favRow = card(meta.name, st, S.cardActions[key], meta.isValue, meta.label, meta.def, U.favHolder, true)
+        if favRow then
+            favRow:SetAttribute("favKey", key)
+            favRow.LayoutOrder = i
+            S.favRowByKey[key] = favRow
+        end
+    end
+    pcall(saveFavOrder)
     if not any then
         local e = Instance.new("TextLabel")
         e.Size = UDim2.new(1, 0, 0, 26)
@@ -4639,17 +4798,21 @@ S.buildEmotes = function()
         if c.frame then pcall(function() c.frame:Destroy() end) end
     end
     S.emoteChips = {}
-    for _, e in ipairs(S.emotes) do
+    for ei, e in ipairs(S.emotes) do
         local row = Instance.new("Frame")
         row.Size = UDim2.new(1, 0, 0, 30)
         row.BackgroundColor3 = CLR.card
         row.BackgroundTransparency = 0.15
         row.BorderSizePixel = 0
         row.Parent = S.bodies.visuals
+        row.LayoutOrder = ei
         corner(row, 7)
+        local grip = S.dotsGrip(row, 16, 30)
+        grip.Size = UDim2.new(0, 18, 1, 0)
         table.insert(S.themedLines, stroke(row, CLR.line, 1))
         local play = Instance.new("TextButton")
-        play.Size = UDim2.new(1, -70, 1, 0)
+        play.Size = UDim2.new(1, -86, 1, 0)
+        play.Position = UDim2.fromOffset(16, 0)
         play.BackgroundTransparency = 1
         play.BorderSizePixel = 0
         play.AutoButtonColor = false
@@ -4657,7 +4820,7 @@ S.buildEmotes = function()
         play.TextSize = 11
         play.TextXAlignment = Enum.TextXAlignment.Left
         play.TextColor3 = CLR.txt
-        play.Text = "   " .. e.name
+        play.Text = e.name
         play.Parent = row
         local rm = Instance.new("TextButton")
         rm.Size = UDim2.fromOffset(28, 30)
@@ -4692,6 +4855,37 @@ S.buildEmotes = function()
         rm.MouseButton1Click:Connect(function() S.rmEmote(e.id) end)
         S.cardActions["emote:" .. e.id] = function() S.playEmoteById(e.id) end
         S.bindButton(dots, "emote:" .. e.id)
+
+        local function emoteRows()
+            local out = {}
+            for _, c in ipairs(S.emoteChips) do
+                if c.frame and c.frame.Parent then table.insert(out, c.frame) end
+            end
+            return out
+        end
+        local function emoteApply(rows)
+            local byFrame = {}
+            for _, c in ipairs(S.emoteChips) do if c.frame then byFrame[c.frame] = c end end
+            local newChips, newEmotes = {}, {}
+            for i, r in ipairs(rows) do
+                local c = byFrame[r]
+                if c then
+                    r.LayoutOrder = i
+                    table.insert(newChips, c)
+                    for _, e2 in ipairs(S.emotes) do
+                        if e2.id == c.id then
+                            table.insert(newEmotes, e2)
+                            break
+                        end
+                    end
+                end
+            end
+            if #newEmotes == #S.emotes then
+                S.emoteChips = newChips
+                S.emotes = newEmotes
+            end
+        end
+        S.rowDrag(grip, row, emoteRows, emoteApply, function() S.saveEmotes() end)
         S.emotePaints[e.id] = S.emotePaints[e.id] or {}
         table.insert(S.emotePaints[e.id], function()
             if not play.Parent then return false end
