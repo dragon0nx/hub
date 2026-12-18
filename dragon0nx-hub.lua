@@ -512,14 +512,15 @@ addFade(U.win, 22, 20, 0.9)
 -- never dim it: a crisp line that follows the theme colour
 B.winBorder = Instance.new("Frame")
 B.winBorder.Name = "Border"
-B.winBorder.Size = UDim2.fromScale(1, 1)
+B.winBorder.Position = UDim2.fromOffset(1, 1)
+B.winBorder.Size = UDim2.new(1, -2, 1, -2)
 B.winBorder.BackgroundTransparency = 1
 B.winBorder.BorderSizePixel = 0
 B.winBorder.Active = false
 B.winBorder.ZIndex = 60
 B.winBorder.Parent = U.win
-corner(B.winBorder, 12)
-B.winStroke = stroke(B.winBorder, CLR.pink, 1)
+corner(B.winBorder, 11)
+B.winStroke = stroke(B.winBorder, CLR.pink, 1.5)
 
 -- U.header -------------------------------------------------------------
 U.header = Instance.new("Frame")
