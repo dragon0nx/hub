@@ -1,4 +1,4 @@
--- dragon0nx hub v3.5  |  press J to open / close
+-- dragon0nx hub v3.6  |  press J to open / close
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -781,6 +781,7 @@ S.saveSettings = function()
     if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
     table.insert(lines, "bubble=" .. (B.bubbleOn and "1" or "0"))
+    table.insert(lines, "bubsize=" .. tostring(B.bubSizeKey or "m"))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -3447,6 +3448,13 @@ end)
 -- coloured from the same theme/background sliders as the rest of the hub
 B.bubbleOn = true
 B.bubbleGui = nil
+B.bubBars = {}
+B.bubTick = 0
+
+S.bubSizes = { { "s", 124, 30, 11 }, { "m", 180, 42, 16 }, { "l", 250, 58, 22 } }
+B.bubSizeIdx = 2
+B.bubSizeKey = "m"
+B.bubbleW, B.bubbleH, B.bubbleText = 180, 42, 16
 
 function bubblePaint()
     local g = B.bubbleGui
@@ -3456,7 +3464,7 @@ function bubblePaint()
         box.BackgroundColor3 = CLR.bg
         local st = box:FindFirstChildOfClass("UIStroke")
         if st then st.Color = CLR.pink end
-        local lbl = box:FindFirstChildOfClass("TextLabel")
+        local lbl = box:FindFirstChild("name")
         if lbl then lbl.TextColor3 = CLR.pink end
     end
     return true
@@ -3471,9 +3479,82 @@ function bubbleDrop()
         pcall(function() B.bubbleGui:Destroy() end)
         B.bubbleGui = nil
     end
+    B.bubBars = {}
 end
 
-B.bubbleW, B.bubbleH = 180, 42
+function bubPingNow()
+    local ok, v = pcall(function()
+        local net = game:GetService("Stats"):FindFirstChild("Network")
+        if not net then return nil end
+        local item = net:FindFirstChild("ServerStatsItem")
+        if not item then return nil end
+        local d = item:FindFirstChild("Data Ping")
+        if d then return d:GetValue() end
+        return nil
+    end)
+    if ok and type(v) == "number" then return math.floor(v + 0.5) end
+    return nil
+end
+
+function bubPingColor(ms)
+    if not ms then return Color3.fromRGB(150, 150, 160) end
+    if ms <= 90 then return Color3.fromRGB(90, 220, 120) end
+    if ms <= 180 then return Color3.fromRGB(245, 205, 80) end
+    return Color3.fromRGB(255, 95, 95)
+end
+
+-- honeycomb wallpaper inside the pill, same wave as the main window ---
+function bubHexEdge(cx, cy, len, deg, host)
+    local q = Instance.new("Frame")
+    q.Size = UDim2.fromOffset(len, 1)
+    q.AnchorPoint = Vector2.new(0.5, 0.5)
+    q.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(cy + 0.5))
+    q.Rotation = deg
+    q.BackgroundColor3 = CLR.hexline
+    q.BorderSizePixel = 0
+    q.BackgroundTransparency = 0.85
+    q.ZIndex = 3
+    q.Parent = host
+    table.insert(B.bubBars, { b = q, p = ((cx * 0.62) + (cy * 0.95)) / 80 })
+end
+
+function bubHexBuild(host, w, h, r)
+    B.bubBars = {}
+    local stepX, stepY = r * 1.75, r * 1.5
+    local row = 0
+    local y = -8
+    while y < h + 8 do
+        local x = -8 + (row % 2 == 1 and stepX / 2 or 0)
+        while x < w + 8 do
+            for i = 0, 5 do
+                local a = math.rad(30 + 60 * i)
+                local bb = math.rad(30 + 60 * (i + 1))
+                local x1, y1 = x + r * math.cos(a), y + r * math.sin(a)
+                local x2, y2 = x + r * math.cos(bb), y + r * math.sin(bb)
+                bubHexEdge((x1 + x2) / 2, (y1 + y2) / 2, r, (30 + 60 * i) + 60, host)
+            end
+            x = x + stepX
+        end
+        y = y + stepY
+        row = row + 1
+    end
+end
+
+function bubHexPaint(phase)
+    local c = CLR.hexline
+    local dr, dg, db = c.R * 0.20, c.G * 0.20, c.B * 0.20
+    local hr = c.R + (1 - c.R) * 0.60
+    local hg = c.G + (1 - c.G) * 0.60
+    local hb = c.B + (1 - c.B) * 0.60
+    for _, e in ipairs(B.bubBars) do
+        local q = e.b
+        if q.Parent then
+            local t = (math.sin(e.p * B.TAU - phase * B.TAU) + 1) * 0.5
+            q.BackgroundColor3 = Color3.new(dr + (hr - dr) * t, dg + (hg - dg) * t, db + (hb - db) * t)
+            q.BackgroundTransparency = 0.90 - 0.55 * t
+        end
+    end
+end
 
 -- keeps the pill the same number of pixels on screen at any zoom:
 -- billboard scale = studs in the world, so we work out how many studs
@@ -3493,6 +3574,36 @@ function bubbleSize()
     if fov < 0.05 then fov = math.rad(70) end
     local perPx = (2 * depth * math.tan(fov / 2)) / vh
     g.Size = UDim2.fromScale(B.bubbleW * perPx, B.bubbleH * perPx)
+    local now = os.clock()
+    if now - (B.bubHexAt or 0) > 0.04 then
+        B.bubHexAt = now
+        bubHexPaint((now * 0.20) % 1)
+    end
+    if now - (B.bubTick or 0) > 0.5 then
+        B.bubTick = now
+        local box = g:FindFirstChild("box")
+        local pl = box and box:FindFirstChild("ping")
+        if pl then
+            local ms = bubPingNow()
+            if ms then
+                pl.Text = "ping " .. ms .. " ms"
+            else
+                pl.Text = "ping -- ms"
+            end
+            pl.TextColor3 = bubPingColor(ms)
+        end
+    end
+end
+
+function bubSetSize(idx, save)
+    local e = S.bubSizes[idx] or S.bubSizes[2]
+    B.bubSizeIdx = idx
+    B.bubSizeKey = e[1]
+    B.bubbleW, B.bubbleH, B.bubbleText = e[2], e[3], e[4]
+    if B.bubbleOn and B.bubbleGui then
+        pcall(buildBubble)
+    end
+    if save and S.saveSettings then pcall(S.saveSettings) end
 end
 
 function buildBubble()
@@ -3516,9 +3627,19 @@ function buildBubble()
     box.BackgroundColor3 = CLR.bg
     box.BackgroundTransparency = 0.05
     box.BorderSizePixel = 0
+    box.ClipsDescendants = true
     box.Parent = bb
     corner(box, 18)
     stroke(box, CLR.pink, 1.5)
+
+    local hexHost = Instance.new("Frame")
+    hexHost.Name = "hex"
+    hexHost.Size = UDim2.fromScale(1, 1)
+    hexHost.BackgroundTransparency = 1
+    hexHost.BorderSizePixel = 0
+    hexHost.ZIndex = 2
+    hexHost.Parent = box
+    bubHexBuild(hexHost, B.bubbleW, B.bubbleH, math.max(8, math.floor(B.bubbleH * 0.24)))
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "name"
@@ -3526,11 +3647,27 @@ function buildBubble()
     lbl.Position = UDim2.fromOffset(6, 0)
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 16
+    lbl.TextSize = B.bubbleText or 16
     lbl.TextColor3 = CLR.pink
     lbl.TextScaled = false
+    lbl.ZIndex = 4
     lbl.Text = (LP.DisplayName ~= "" and LP.DisplayName or LP.Name)
     lbl.Parent = box
+
+    local pg = Instance.new("TextLabel")
+    pg.Name = "ping"
+    pg.AnchorPoint = Vector2.new(0, 1)
+    pg.Position = UDim2.new(0, 8, 1, -3)
+    pg.Size = UDim2.fromOffset(84, 12)
+    pg.BackgroundTransparency = 1
+    pg.Font = Enum.Font.Gotham
+    pg.TextSize = math.max(8, math.floor((B.bubbleText or 16) * 0.62))
+    pg.TextColor3 = Color3.fromRGB(150, 150, 160)
+    pg.TextXAlignment = Enum.TextXAlignment.Left
+    pg.TextYAlignment = Enum.TextYAlignment.Bottom
+    pg.Text = "ping -- ms"
+    pg.ZIndex = 4
+    pg.Parent = box
 
     B.bubbleGui = bb
     S.tints[bb] = bubblePaint
@@ -6464,6 +6601,42 @@ for si, entry in ipairs(S.scaleVals) do
     end)
 end
 
+U.bubText = Instance.new("TextLabel")
+U.bubText.Size = UDim2.new(1, 0, 0, 14)
+U.bubText.BackgroundTransparency = 1
+U.bubText.Font = Enum.Font.GothamBold
+U.bubText.TextSize = 9
+U.bubText.TextXAlignment = Enum.TextXAlignment.Left
+U.bubText.TextColor3 = CLR.muted
+U.bubText.Text = "NAME BUBBLE SIZE"
+U.bubText.Parent = B.settingsBox
+
+U.bubRow = Instance.new("Frame")
+U.bubRow.Size = UDim2.new(1, 0, 0, 28)
+U.bubRow.BackgroundTransparency = 1
+U.bubRow.Parent = B.settingsBox
+U.bubList = list(U.bubRow, 6, true)
+
+B.bubNames = { "small", "medium", "big" }
+for bi, bent in ipairs(S.bubSizes) do
+    bash = Instance.new("TextButton")
+    bash.Size = UDim2.fromOffset(64, 28)
+    bash.BackgroundColor3 = CLR.card
+    bash.BackgroundTransparency = 0.2
+    bash.BorderSizePixel = 0
+    bash.AutoButtonColor = false
+    bash.Font = Enum.Font.GothamBold
+    bash.TextSize = 10
+    bash.TextColor3 = CLR.txt
+    bash.Text = B.bubNames[bi] or "?"
+    bash.Parent = U.bubRow
+    corner(bash, 7)
+    stroke(bash, CLR.line, 1)
+    bash.MouseButton1Click:Connect(function()
+        bubSetSize(bi, true)
+    end)
+end
+
 U.saveBtn = Instance.new("TextButton")
 U.saveBtn.Size = UDim2.new(1, 0, 0, 26)
 U.saveBtn.BackgroundColor3 = CLR.pinkDim
@@ -7244,6 +7417,11 @@ function boot()
     S.lineSlider.set(S.nearestF(CLR.hexline))
     S.restoreLook()
     S.paintCards()
+    local bidx = 2
+    for bkey, bent in ipairs(S.bubSizes) do
+        if bent[1] == S.saved.bubsize then bidx = bkey end
+    end
+    bubSetSize(bidx, false)
     if bubbleRow then
         local bOn = S.saved.bubble ~= "0"
         bubbleRow:SetAttribute("on", bOn)
@@ -7277,6 +7455,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.5 loaded  -  press J")
+print("dragon0nx hub v3.6 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
