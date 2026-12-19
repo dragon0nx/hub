@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.6  |  press J to open / close
-local HUB_VER = "v2.6"
+-- dragon0nx hub  |  v2.7  |  press J to open / close
+local HUB_VER = "v2.7"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -839,7 +839,7 @@ function S.arrowGrip(parent, w, onUp, onDown)
     local function arrow(up, y)
         local b = Instance.new("TextButton")
         b.Name = up and "ArrowUp" or "ArrowDown"
-        b.Size = UDim2.new(1, 0, 0.5, 0)
+        b.Size = UDim2.new(1, 0, 0.44, 0)
         b.Position = UDim2.new(0, 0, y, 0)
         b.BackgroundTransparency = 1
         b.BorderSizePixel = 0
@@ -847,7 +847,7 @@ function S.arrowGrip(parent, w, onUp, onDown)
         b.Active = true
         b.Selectable = false
         b.Font = Enum.Font.GothamBold
-        b.TextSize = 18
+        b.TextSize = 36
         b.TextYAlignment = Enum.TextYAlignment.Center
         b.TextColor3 = CLR.pink
         b.Text = up and "\226\150\178" or "\226\150\188"
@@ -864,8 +864,8 @@ function S.arrowGrip(parent, w, onUp, onDown)
         end)
         return b
     end
-    arrow(true, 0)
-    arrow(false, 0.5)
+    arrow(true, 0.02)
+    arrow(false, 0.54)
     return box
 end
 
@@ -1422,7 +1422,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     paintSwitch(true)
 
     if favMode then
-        row:SetAttribute("gripOff", 18)
+        row:SetAttribute("gripOff", 32)
         local function stepFav(dir)
             local key = row:GetAttribute("favKey")
             if not key then return end
@@ -1438,7 +1438,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
             -- the click destroys the row it came from, so rebuild after it
             if rebuildFavorites then task.defer(function() pcall(rebuildFavorites) end) end
         end
-        S.arrowGrip(row, 22, function() stepFav(-1) end, function() stepFav(1) end)
+        S.arrowGrip(row, 36, function() stepFav(-1) end, function() stepFav(1) end)
         layoutCard(row, stateIsBool(state))
     end
 
@@ -4792,7 +4792,7 @@ S.buildEmotes = function()
     S.emoteChips = {}
     for ei, e in ipairs(S.emotes) do
         local row = Instance.new("Frame")
-        row.Size = UDim2.new(1, 0, 0, 34)
+        row.Size = UDim2.new(1, 0, 0, 44)
         row.BackgroundColor3 = CLR.card
         row.BackgroundTransparency = 0.15
         row.BorderSizePixel = 0
@@ -4815,11 +4815,11 @@ S.buildEmotes = function()
                 if S.emoteEnsure then pcall(S.emoteEnsure) end
             end)
         end
-        S.arrowGrip(row, 22, function() stepEmote(-1) end, function() stepEmote(1) end)
+        S.arrowGrip(row, 36, function() stepEmote(-1) end, function() stepEmote(1) end)
         table.insert(S.themedLines, stroke(row, CLR.line, 1))
         local play = Instance.new("TextButton")
-        play.Size = UDim2.new(1, -106, 1, 0)
-        play.Position = UDim2.fromOffset(30, 0)
+        play.Size = UDim2.new(1, -122, 1, 0)
+        play.Position = UDim2.fromOffset(44, 0)
         play.BackgroundTransparency = 1
         play.BorderSizePixel = 0
         play.AutoButtonColor = false
@@ -4830,7 +4830,7 @@ S.buildEmotes = function()
         play.Text = e.name
         play.Parent = row
         local rm = Instance.new("TextButton")
-        rm.Size = UDim2.fromOffset(32, 34)
+        rm.Size = UDim2.new(0, 32, 1, 0)
         rm.Position = UDim2.new(1, -34, 0, 0)
         rm.BackgroundTransparency = 1
         rm.BorderSizePixel = 0
@@ -4842,7 +4842,7 @@ S.buildEmotes = function()
         rm.Parent = row
         local dots = Instance.new("TextButton")
         dots.Size = UDim2.fromOffset(36, 24)
-        dots.Position = UDim2.new(1, -72, 0, 5)
+        dots.Position = UDim2.new(1, -72, 0.5, -12)
         dots.BackgroundColor3 = CLR.panel
         dots.BackgroundTransparency = 0.15
         dots.BorderSizePixel = 0
