@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.1  |  press J to open / close
-local HUB_VER = "v2.1"
+-- dragon0nx hub  |  v2.2  |  press J to open / close
+local HUB_VER = "v2.2"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -2432,13 +2432,29 @@ function spyCamStep(dt)
     spyCamPaint(dt)
 end
 
+-- is the pointer sitting on the hub itself? then the hub keeps the wheel
+function mouseOverHubUi()
+    local ok, m = pcall(function() return UIS:GetMouseLocation() end)
+    if not ok or not m then return false end
+    local ok2, objs = pcall(function() return UIS:GetGuiObjectsAtPosition(m.X, m.Y) end)
+    if not ok2 or type(objs) ~= "table" then return false end
+    for _, o in ipairs(objs) do
+        if o then
+            if B.gui and o:IsDescendantOf(B.gui) then return true end
+            if B.profGui and o:IsDescendantOf(B.profGui) then return true end
+        end
+    end
+    return false
+end
+
 function spyCamWheel(input)
     if not B.spyCam then return end
     if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+    if mouseOverHubUi() then return end
     local to = B.spyZoomTo or B.spyZoom or 12
     local was = math.floor(to)
-    -- wheel IN pulls the camera closer, wheel OUT pushes it further away
-    B.spyZoomTo = math.clamp(to + input.Position.Z * 2, 3, 45)
+    -- reversed: wheel OUT pulls the camera closer, wheel IN pushes it away
+    B.spyZoomTo = math.clamp(to - input.Position.Z * 2, 3, 45)
     local now = math.floor(B.spyZoomTo)
     if now ~= was then say("zoom " .. now) end
 end
