@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v1.4  |  press J to open / close
-local HUB_VER = "v1.4"
+-- dragon0nx hub  |  v1.5  |  press J to open / close
+local HUB_VER = "v1.5"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -2250,7 +2250,8 @@ function spyCamWheel(input)
     if not B.spyCam then return end
     if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
     local was = math.floor(B.spyZoom or 12)
-    B.spyZoom = math.clamp((B.spyZoom or 12) + input.Position.Z * 2, 3, 45)
+    -- wheel up (positive Z) brings the camera IN, wheel down pushes it OUT
+    B.spyZoom = math.clamp((B.spyZoom or 12) - input.Position.Z * 2, 3, 45)
     local now = math.floor(B.spyZoom)
     if now ~= was then say("zoom " .. now) end
 end
