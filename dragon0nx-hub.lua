@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.2  |  press J to open / close
-local HUB_VER = "v2.2"
+-- dragon0nx hub  |  v2.3  |  press J to open / close
+local HUB_VER = "v2.3"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -833,7 +833,10 @@ function S.dotsGrip(parent, w, h)
     b.Text = ""
     b.AutoButtonColor = false
     b.BorderSizePixel = 0
-    b.ZIndex = 6
+    b.Position = UDim2.fromOffset(0, 0)
+    b.Active = true
+    b.Selectable = false
+    b.ZIndex = 9
     b.Parent = parent
     for i = -1, 1 do
         local d = Instance.new("Frame")
@@ -860,10 +863,15 @@ function S.endRowDrag()
 end
 
 function S.startRowDrag(row, getRows, setOrder, onDone)
-	local holder = row.Parent
+	local holder = row and row.Parent
 	if not holder then return end
 	local layout = holder:FindFirstChildOfClass("UIListLayout")
-	if not layout or not layout.Enabled then return end
+		or holder:FindFirstChildOfClass("UIGridLayout")
+	-- a drag that died mid-way can leave the list frozen: put it back first
+	if layout and not layout.Enabled then
+		layout.Enabled = true
+		pcall(function() RunService.RenderStepped:Wait() end)
+	end
 	local rSize = row.AbsoluteSize
 	if rSize.X <= 0 or rSize.Y <= 0 then return end
 
@@ -897,27 +905,40 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 
 	local others, bounds, mids = {}, {}, {}
 	for _, r in ipairs(rows) do
-		if r and r ~= row and r.Parent == holder then table.insert(others, r) end
+		if r and r ~= row and r.Parent == holder and r:IsA("GuiObject") then table.insert(others, r) end
 	end
 	table.sort(others, function(a, b) return a.AbsolutePosition.Y < b.AbsolutePosition.Y end)
 
 	local frozen = {}
-	for _, r in ipairs(others) do
+	local function freeze(r, slot)
 		local ap = r.AbsolutePosition
 		local ry = (ap.Y - hAbs.Y) / sf
 		local rh = r.AbsoluteSize.Y / sf
 		table.insert(frozen, {r = r, pos = r.Position, z = r.ZIndex, x = (ap.X - hAbs.X) / sf, y = ry})
-		table.insert(bounds, ry)
-		table.insert(mids, ry + rh * 0.5)
+		if slot then
+			table.insert(bounds, ry)
+			table.insert(mids, ry + rh * 0.5)
+		end
 	end
+	for _, r in ipairs(others) do freeze(r, true) end
 
 	local lastBottom = rowY
-	if #frozen > 0 then
-		local lastRec = frozen[#frozen]
-		lastBottom = lastRec.y + lastRec.r.AbsoluteSize.Y / sf
+	if #others > 0 then
+		lastBottom = bounds[#bounds] + others[#others].AbsoluteSize.Y / sf
+	end
+
+	-- and every other child (labels, input rows) so turning the layout off
+	-- can never collapse anything
+	local isOther = {}
+	for _, r in ipairs(others) do isOther[r] = true end
+	for _, c in ipairs(holder:GetChildren()) do
+		if c:IsA("GuiObject") and c ~= row and not isOther[c] and c.Name ~= "DropLine" then
+			freeze(c, false)
+		end
 	end
 
 	local oldSize, oldAuto = holder.Size, holder.AutomaticSize
+	local oldAbsY = holder.AbsoluteSize.Y
 	local oldCanvas = nil
 	if scroller then pcall(function() oldCanvas = scroller.CanvasPosition end) end
 
@@ -938,13 +959,13 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 		end
 		holder.Size = oldSize
 		holder.AutomaticSize = oldAuto
-		layout.Enabled = true
+		if layout then layout.Enabled = true end
 		S.dragBusy = false
 	end
 
 	holder.AutomaticSize = Enum.AutomaticSize.None
-	holder.Size = UDim2.new(oldSize.X.Scale, oldSize.X.Offset, 0, math.ceil(holder.AbsoluteSize.Y / sf))
-	layout.Enabled = false
+	holder.Size = UDim2.new(oldSize.X.Scale, oldSize.X.Offset, 0, math.ceil(math.max(oldAbsY, 1) / sf))
+	if layout then layout.Enabled = false end
 
 	-- pins are written only after every position has been read
 	for _, rec in ipairs(frozen) do
@@ -1080,8 +1101,8 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 		if holder.Parent then
 			holder.Size = oldSize
 			holder.AutomaticSize = oldAuto
-			layout.Enabled = true
 		end
+		if layout then layout.Enabled = true end
 		if oldCanvas and scroller then
 			task.defer(function()
 				task.wait()
@@ -1114,20 +1135,24 @@ end
 
 function S.rowDrag(grip, row, getRows, setOrder, onDone)
 	if not grip then return end
-	grip.InputBegan:Connect(function(inp)
-		if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
-		if S.dragBusy then
-			-- a drag that never got its release can otherwise block for good
-			if os.clock() - (S.dragStamp or 0) < 20 then return end
-			pcall(S.endRowDrag)
-			S.dragBusy = false
-		end
+	local function kick(inp)
+		if inp and inp.UserInputType ~= Enum.UserInputType.MouseButton1
+			and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+		local now = os.clock()
+		if S.dragKick and now - S.dragKick < 0.4 then return end
+		S.dragKick = now
+		-- a drag that never got its release can otherwise block for good
+		if S.dragBusy and now - (S.dragStamp or 0) < 20 then return end
+		if S.dragBusy then pcall(S.endRowDrag) end
+		S.dragBusy = false
 		local ok = pcall(S.startRowDrag, row, getRows, setOrder, onDone)
 		if not ok then
 			S.dragBusy = false
-			S.endRowDrag()
+			pcall(S.endRowDrag)
 		end
-	end)
+	end
+	grip.InputBegan:Connect(kick)
+	grip.MouseButton1Down:Connect(function() kick(nil) end)
 end
 
 
