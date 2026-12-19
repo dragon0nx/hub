@@ -1,4 +1,5 @@
--- dragon0nx hub v4.2  |  press J to open / close
+-- dragon0nx hub  |  v1.4  |  press J to open / close
+local HUB_VER = "v1.4"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -570,14 +571,14 @@ B.brand.Parent = U.header
 B.brand.ZIndex = 5
 
 B.ver = Instance.new("TextLabel")
-B.ver.Size = UDim2.new(0, 150, 0, 12)
+B.ver.Size = UDim2.new(0, 330, 0, 12)
 B.ver.Position = UDim2.fromOffset(50, 24)
 B.ver.BackgroundTransparency = 1
-B.ver.Font = Enum.Font.Gotham
+B.ver.Font = Enum.Font.GothamBold
 B.ver.TextSize = 11
 B.ver.TextXAlignment = Enum.TextXAlignment.Left
-B.ver.TextColor3 = CLR.muted
-B.ver.Text = "mic up  ·  v1.3"
+B.ver.TextColor3 = Color3.fromRGB(206, 200, 222)
+B.ver.Text = "script engine  ·  " .. HUB_VER .. "  ·  Dragon0nx_ on discord"
 B.ver.Parent = U.header
 B.ver.ZIndex = 5
 
@@ -3415,11 +3416,11 @@ sub = Instance.new("TextLabel")
 sub.Size = UDim2.new(1, 0, 0, 16)
 sub.Position = UDim2.fromOffset(0, 22)
 sub.BackgroundTransparency = 1
-sub.Font = Enum.Font.Gotham
+sub.Font = Enum.Font.GothamBold
 sub.TextSize = 11
 sub.TextXAlignment = Enum.TextXAlignment.Left
-sub.TextColor3 = CLR.muted
-sub.Text = "built for mic up  ·  press J to hide"
+sub.TextColor3 = Color3.fromRGB(206, 200, 222)
+sub.Text = "script engine  ·  " .. HUB_VER .. "  ·  press J to hide"
 sub.Parent = B.titleBox
 
 function homeSection(text)
