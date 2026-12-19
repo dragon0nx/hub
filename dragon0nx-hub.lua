@@ -691,52 +691,6 @@ corner(U.searchBox, 8)
 stroke(U.searchBox, CLR.line, 1)
 pad(U.searchBox, 10, 0, 8, 0)
 
--- chip filters -------------------------------------------------------
-B.chipsRow = Instance.new("Frame")
-B.chipsRow.Name = "Chips"
-B.chipsRow.Size = UDim2.new(1, 0, 0, 26)
-B.chipsRow.Position = UDim2.fromOffset(0, 64)
-B.chipsRow.BackgroundTransparency = 1
-B.chipsRow.Parent = B.main
-B.chipList = list(B.chipsRow, 5, true)
-
-B.chipNames = { "favorites", "all", "movement", "character", "visuals" }
-B.chipButtons = {}
-
-function selectChip(name)
-    for k, c in pairs(B.chipButtons) do
-        if k == name then
-            c.BackgroundColor3 = CLR.pinkDim
-            c.TextColor3 = CLR.txt
-        else
-            c.BackgroundColor3 = CLR.card
-            c.TextColor3 = CLR.muted
-        end
-    end
-end
-
-for i = 1, #B.chipNames do
-    local cname = B.chipNames[i]
-    local c = Instance.new("TextButton")
-    c.Size = UDim2.new(0, 0, 1, 0)
-    c.AutomaticSize = Enum.AutomaticSize.X
-    c.BackgroundColor3 = CLR.card
-    c.BackgroundTransparency = 0.02
-    c.BorderSizePixel = 0
-    c.AutoButtonColor = false
-    c.Font = Enum.Font.GothamBold
-    c.TextSize = 12
-    c.TextColor3 = CLR.muted
-    c.Text = cname
-    c.LayoutOrder = i
-    c.Parent = B.chipsRow
-    corner(c, 11)
-    pad(c, 12, 0, 12, 0)
-    B.chipButtons[cname] = c
-    table.insert(S.themed, c)
-    c.MouseButton1Click:Connect(function() selectChip(cname) end)
-end
-
 B.cmdHome = Instance.new("ScrollingFrame")
 U.body = B.cmdHome
 B.cmdHome.Visible = false
@@ -3281,7 +3235,6 @@ function showPage(name)
     B.pageTitle.Text = name
     local isCmd = (name == "movement" or name == "character" or name == "visuals")
     U.searchBox.Visible = isCmd
-    B.chipsRow.Visible = isCmd
     B.cmdHome.Visible = false
 end
 
@@ -3522,8 +3475,8 @@ S.bodies = {}
 
 function commandPage(name)
     local page = newPage(name)
-    page.Size = UDim2.new(1, 0, 1, -96)
-    page.Position = UDim2.fromOffset(0, 94)
+    page.Size = UDim2.new(1, 0, 1, -66)
+    page.Position = UDim2.fromOffset(0, 64)
     local sc = Instance.new("ScrollingFrame")
     sc.Name = "Body"
     sc.Size = UDim2.new(1, 0, 1, 0)
