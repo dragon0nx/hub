@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v1.8  |  press J to open / close
-local HUB_VER = "v1.8"
+-- dragon0nx hub  |  v2.0  |  press J to open / close
+local HUB_VER = "v2.0"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -848,157 +848,203 @@ function S.dotsGrip(parent, w, h)
     return b
 end
 
+-- grab-and-drop reorder that never moves the list. On pickup the layout is
+-- switched off, the holder is pinned to its current height and every other
+-- row is frozen on the exact pixel it already sits on, so only the held row
+-- and the thin drop line can travel. Nothing re-flows, nothing swaps, and
+-- nothing gets pushed to the top or the bottom.
+-- grab-and-drop reorder that never moves the list. On pickup the layout is
+-- switched off and every other row is pinned on the exact pixel it already
+-- sits on, so only the held row and the thin drop line can travel. Nothing
+-- re-flows, nothing swaps, and nothing gets pushed to the top or the bottom.
+function S.endRowDrag()
+	local f = S.dragEnd
+	S.dragEnd = nil
+	if f then pcall(f) end
+end
+
+function S.startRowDrag(row, getRows, setOrder, onDone)
+	local holder = row.Parent
+	local scroller = holder and holder.Parent
+	if not holder or not scroller then return end
+	local layout = holder:FindFirstChildOfClass("UIListLayout")
+	if not layout then return end
+	local w, h = row.AbsoluteSize.X, row.AbsoluteSize.Y
+	if w <= 0 or h <= 0 then return end
+
+	local okRows, rows = pcall(getRows)
+	if not okRows or type(rows) ~= "table" then rows = {} end
+
+	local hx, hy = holder.AbsolutePosition.X, holder.AbsolutePosition.Y
+	local hw, hh = holder.AbsoluteSize.X, holder.AbsoluteSize.Y
+	local rowAbs = row.AbsolutePosition
+	local rowX = rowAbs.X - hx
+	local rowY = rowAbs.Y - hy
+	local grabY = UIS:GetMouseLocation().Y - rowAbs.Y
+	local rowAnchor, rowZ = row.AnchorPoint, row.ZIndex
+
+	local others, bounds = {}, {}
+	for _, r in ipairs(rows) do
+		if r and r ~= row and r.Parent == holder then table.insert(others, r) end
+	end
+	table.sort(others, function(a, b) return a.AbsolutePosition.Y < b.AbsolutePosition.Y end)
+
+	local oldSize, oldAuto = holder.Size, holder.AutomaticSize
+
+	S.dragBusy = true
+	holder.AutomaticSize = Enum.AutomaticSize.None
+	holder.Size = UDim2.fromOffset(hw, hh)
+	layout.Enabled = false
+
+	-- emergency restore, in case anything below throws: puts the list back so
+	-- it can never stay frozen with the layout switched off
+	S.dragEnd = function()
+		holder.Size = oldSize
+		holder.AutomaticSize = oldAuto
+		layout.Enabled = true
+		S.dragBusy = false
+	end
+
+	local frozen = {}
+	for _, r in ipairs(others) do
+		local ap = r.AbsolutePosition
+		table.insert(frozen, {r = r, x = ap.X - hx, y = ap.Y - hy, anchor = r.AnchorPoint, z = r.ZIndex})
+		table.insert(bounds, ap.Y)
+	end
+	local lastBottom = hy + hh
+	if #others > 0 then
+		local lastRow = others[#others]
+		lastBottom = lastRow.AbsolutePosition.Y + lastRow.AbsoluteSize.Y
+	end
+	for _, rec in ipairs(frozen) do
+		rec.r.AnchorPoint = Vector2.new(0, 0)
+		rec.r.Position = UDim2.fromOffset(rec.x, rec.y)
+	end
+
+	-- lift the held row (and everything inside it) above its neighbours
+	local raised = {}
+	local function bump(inst)
+		for _, c in ipairs(inst:GetChildren()) do
+			if c:IsA("GuiObject") then
+				table.insert(raised, {inst = c, z = c.ZIndex})
+				c.ZIndex = 40
+				bump(c)
+			end
+		end
+	end
+	row.ZIndex = 40
+	bump(row)
+	row.AnchorPoint = Vector2.new(0, 0)
+	row.Position = UDim2.fromOffset(rowX, rowY)
+
+	-- the drop line: the only other thing that moves, at the boundary between
+	-- the two rows the pointer is between
+	local line = Instance.new("Frame")
+	line.Name = "DropLine"
+	line.AnchorPoint = Vector2.new(0, 0.5)
+	line.Size = UDim2.new(1, -6, 0, 2)
+	line.Position = UDim2.fromOffset(3, rowY)
+	line.BackgroundColor3 = CLR.pink
+	line.BorderSizePixel = 0
+	line.ZIndex = 39
+	line.Parent = holder
+	corner(line, 2)
+	S.tints[line] = function()
+		if not line.Parent then return false end
+		line.BackgroundColor3 = CLR.pink
+		return true
+	end
+
+	local active = true
+	local dropAt = 1
+	local finished = false
+
+	task.spawn(function()
+		while active and row.Parent == holder do
+			local mY = UIS:GetMouseLocation().Y
+			local top = mY - grabY
+			row.Position = UDim2.fromOffset(rowX, top - holder.AbsolutePosition.Y)
+
+			local centre = top + h * 0.5
+			local ti = 1
+			for i = 1, #bounds do
+				if centre > bounds[i] then ti = i + 1 end
+			end
+			if ti > #others + 1 then ti = #others + 1 end
+			dropAt = ti
+			local ly = (ti <= #others) and bounds[ti] or lastBottom
+			line.Position = UDim2.fromOffset(3, ly - holder.AbsolutePosition.Y)
+
+			RunService.RenderStepped:Wait()
+		end
+	end)
+
+	local function finish()
+		if finished then return end
+		finished = true
+		active = false
+		S.dragEnd = nil
+		S.dragBusy = false
+
+		local ti = dropAt
+		if ti < 1 then ti = 1 end
+		if ti > #others + 1 then ti = #others + 1 end
+		local final = {}
+		for i, r in ipairs(others) do
+			if i == ti then table.insert(final, row) end
+			table.insert(final, r)
+		end
+		if #final == #others then table.insert(final, row) end
+
+		pcall(function() line:Destroy() end)
+		for _, rec in ipairs(frozen) do
+			if rec.r and rec.r.Parent == holder then
+				rec.r.AnchorPoint = rec.anchor
+				rec.r.Position = UDim2.fromOffset(0, 0)
+				rec.r.ZIndex = rec.z
+			end
+		end
+		for i = #raised, 1, -1 do
+			local rec = raised[i]
+			if rec.inst and rec.inst.Parent then rec.inst.ZIndex = rec.z end
+		end
+		if row.Parent == holder then
+			row.AnchorPoint = rowAnchor
+			row.Position = UDim2.fromOffset(0, 0)
+			row.ZIndex = rowZ
+		end
+		if holder.Parent then
+			holder.Size = oldSize
+			holder.AutomaticSize = oldAuto
+			layout.Enabled = true
+		end
+		for i, r in ipairs(final) do
+			if r and r.Parent then r.LayoutOrder = i end
+		end
+		pcall(setOrder, final)
+		if onDone then pcall(onDone) end
+	end
+	S.dragEnd = finish
+
+	local conn
+	conn = UIS.InputEnded:Connect(function(e)
+		if e.UserInputType == Enum.UserInputType.MouseButton1 or e.UserInputType == Enum.UserInputType.Touch then
+			if conn then conn:Disconnect() end
+			finish()
+		end
+	end)
+end
+
 function S.rowDrag(grip, row, getRows, setOrder, onDone)
-    grip.InputBegan:Connect(function(inp)
-        if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
-        local rows = getRows()
-        local cur
-        for i, r in ipairs(rows) do if r == row then cur = i end end
-        if not cur or #rows < 2 then return end
-        local holder = row.Parent
-        local scroller = holder and holder.Parent
-        if not holder or not scroller then return end
-
-        local w, h = row.AbsoluteSize.X, row.AbsoluteSize.Y
-        if w <= 0 or h <= 0 then return end
-        local grabY = UIS:GetMouseLocation().Y - row.AbsolutePosition.Y
-        local active = true
-        local dropAt = cur
-
-        -- the grabbed row leaves the list; this quiet gap holds the exact
-        -- slot it came from, so nothing else on the list ever moves. The one
-        -- thing that shifts is the thin line showing where it will drop.
-        local ghost = Instance.new("Frame")
-        ghost.Name = "DragGap"
-        ghost.AnchorPoint = Vector2.new(0, 0)
-        ghost.Size = UDim2.fromOffset(w, h)
-        ghost.Position = UDim2.fromOffset(0, 0)
-        ghost.BackgroundColor3 = CLR.pink
-        ghost.BackgroundTransparency = 0.93
-        ghost.BorderSizePixel = 0
-        ghost.ZIndex = 1
-        ghost.Parent = holder
-        corner(ghost, 9)
-
-        -- one renumber pass that leaves every other row exactly where it is
-        for i, r in ipairs(rows) do
-            if r ~= row then
-                if i < cur then r.LayoutOrder = i else r.LayoutOrder = i - 1 end
-            end
-        end
-        ghost.LayoutOrder = cur
-
-        -- free-floating sheet over the list, so the row can sit anywhere
-        -- between the others without the layout shoving it around
-        local layer = Instance.new("Frame")
-        layer.Name = "DragLayer"
-        layer.BackgroundTransparency = 1
-        layer.BorderSizePixel = 0
-        layer.ClipsDescendants = false
-        layer.ZIndex = 40
-        layer.Parent = scroller
-
-        local function syncLayer()
-            if not layer.Parent then return end
-            layer.Position = UDim2.fromOffset(
-                holder.AbsolutePosition.X - scroller.AbsolutePosition.X,
-                holder.AbsolutePosition.Y - scroller.AbsolutePosition.Y
-            )
-            layer.Size = UDim2.fromOffset(math.max(holder.AbsoluteSize.X, w), math.max(holder.AbsoluteSize.Y, h))
-        end
-        syncLayer()
-
-        -- the drop marker: a thin theme-coloured line, the only moving thing
-        -- on the list besides the row itself
-        local line = Instance.new("Frame")
-        line.Name = "DropLine"
-        line.AnchorPoint = Vector2.new(0, 0.5)
-        line.Size = UDim2.new(1, -6, 0, 2)
-        line.Position = UDim2.new(0, 3, 0, h * 0.5)
-        line.BackgroundColor3 = CLR.pink
-        line.BorderSizePixel = 0
-        line.ZIndex = 45
-        line.Parent = layer
-        corner(line, 2)
-        S.tints[line] = function() line.BackgroundColor3 = CLR.pink end
-
-        local baseY = row.AbsolutePosition.Y - holder.AbsolutePosition.Y
-        row.Parent = layer
-        row.ZIndex = 3
-        row.Size = UDim2.new(1, 0, 0, h)
-        row.Position = UDim2.fromOffset(0, baseY)
-
-        task.spawn(function()
-            while active and row.Parent == layer do
-                syncLayer()
-                local mY = UIS:GetMouseLocation().Y
-                local top = mY - grabY - layer.AbsolutePosition.Y
-                local topMax = math.max(layer.AbsoluteSize.Y, h) - h * 0.9
-                if top > topMax then top = topMax end
-                if top < -h * 0.1 then top = -h * 0.1 end
-                row.Position = UDim2.fromOffset(0, top)
-
-                -- read the pointer against the middle of every other row,
-                -- and only slide the marker -- the rows stay put
-                local absCentre = mY - grabY + h * 0.5
-                local others = {}
-                for _, r in ipairs(rows) do
-                    if r ~= row and r.Parent == holder then table.insert(others, r) end
-                end
-                local ti = 1
-                for _, r in ipairs(others) do
-                    if absCentre > r.AbsolutePosition.Y + r.AbsoluteSize.Y * 0.5 then ti = ti + 1 end
-                end
-                local y
-                if ti <= #others then
-                    y = others[ti].AbsolutePosition.Y - layer.AbsolutePosition.Y
-                elseif #others > 0 then
-                    local last = others[#others]
-                    y = last.AbsolutePosition.Y + last.AbsoluteSize.Y - layer.AbsolutePosition.Y
-                else
-                    y = h * 0.5
-                end
-                line.Position = UDim2.new(0, 3, 0, y)
-                dropAt = ti
-                RunService.RenderStepped:Wait()
-            end
-        end)
-
-        local function finish()
-            if not active then return end
-            active = false
-            local others = {}
-            for _, r in ipairs(rows) do
-                if r ~= row and r.Parent == holder then table.insert(others, r) end
-            end
-            local ti = dropAt
-            if ti > #others + 1 then ti = #others + 1 end
-            if ti < 1 then ti = 1 end
-            local final = {}
-            for i, r in ipairs(others) do
-                if i == ti then table.insert(final, row) end
-                table.insert(final, r)
-            end
-            if #final <= #others then table.insert(final, row) end
-            row.Size = UDim2.new(1, 0, 0, h)
-            row.Parent = holder
-            row.ZIndex = 1
-            for i, r in ipairs(final) do r.LayoutOrder = i end
-            if ghost then ghost:Destroy() end
-            if line then line:Destroy() end
-            if layer then layer:Destroy() end
-            setOrder(final)
-            if onDone then onDone() end
-        end
-
-        local conn
-        conn = UIS.InputEnded:Connect(function(e)
-            if e.UserInputType == Enum.UserInputType.MouseButton1 or e.UserInputType == Enum.UserInputType.Touch then
-                if conn then conn:Disconnect() end
-                finish()
-            end
-        end)
-    end)
+	grip.InputBegan:Connect(function(inp)
+		if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+		if S.dragBusy then return end
+		local ok = pcall(S.startRowDrag, row, getRows, setOrder, onDone)
+		if not ok then
+			S.dragBusy = false
+			S.endRowDrag()
+		end
+	end)
 end
 
 
