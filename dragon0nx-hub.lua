@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v1.5  |  press J to open / close
-local HUB_VER = "v1.5"
+-- dragon0nx hub  |  v1.6  |  press J to open / close
+local HUB_VER = "v1.6"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -559,14 +559,38 @@ B.logoText.Parent = B.logo
 B.logoText.ZIndex = 6
 
 B.brand = Instance.new("TextLabel")
-B.brand.Size = UDim2.new(0, 150, 0, 16)
+B.brand.Size = UDim2.new(0, 180, 0, 16)
 B.brand.Position = UDim2.fromOffset(50, 8)
 B.brand.BackgroundTransparency = 1
 B.brand.Font = Enum.Font.GothamBold
 B.brand.TextSize = 13
 B.brand.TextXAlignment = Enum.TextXAlignment.Left
 B.brand.TextColor3 = CLR.txt
-B.brand.Text = "dragon0nx"
+B.brand.TextTruncate = Enum.TextTruncate.AtEnd
+-- the header shows whoever is running the hub, not a fixed name
+local function runnerName()
+    local me = Players.LocalPlayer
+    if me then
+        local dn = me.DisplayName
+        if dn and dn ~= "" then return dn end
+        if me.Name and me.Name ~= "" then return me.Name end
+    end
+    return nil
+end
+B.brand.Text = runnerName() or "dragon0nx"
+if not Players.LocalPlayer then
+    -- loaded before the local player existed: fill it in as soon as it does
+    task.spawn(function()
+        for _ = 1, 100 do
+            local n = runnerName()
+            if n then
+                B.brand.Text = n
+                return
+            end
+            task.wait(0.1)
+        end
+    end)
+end
 B.brand.Parent = U.header
 B.brand.ZIndex = 5
 
