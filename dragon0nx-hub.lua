@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v1.6  |  press J to open / close
-local HUB_VER = "v1.6"
+-- dragon0nx hub  |  v1.7  |  press J to open / close
+local HUB_VER = "v1.7"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -2167,8 +2167,15 @@ function spyCamPaint(dt)
         end
     end
     if not B.spyFocus then return end
+    -- the wheel only moves a target distance; the camera eases toward that
+    -- target a little every frame so the zoom glides instead of snapping
+    B.spyZoomTo = B.spyZoomTo or B.spyZoom or 12
+    B.spyZoom = B.spyZoom or B.spyZoomTo
+    local ease = math.clamp((dt or 0.016) * 6, 0, 1)
+    B.spyZoom = B.spyZoom + (B.spyZoomTo - B.spyZoom) * ease
+    if math.abs(B.spyZoomTo - B.spyZoom) < 0.02 then B.spyZoom = B.spyZoomTo end
     local rot = CFrame.fromEulerAnglesYXZ(B.spyPitch or 0, B.spyYaw or 0, 0)
-    local pos = B.spyFocus - rot.LookVector * (B.spyZoom or 12)
+    local pos = B.spyFocus - rot.LookVector * B.spyZoom
     Camera.CFrame = CFrame.new(pos) * rot
     B.spyWrote = pos
 end
@@ -2273,10 +2280,11 @@ end
 function spyCamWheel(input)
     if not B.spyCam then return end
     if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
-    local was = math.floor(B.spyZoom or 12)
-    -- wheel up (positive Z) brings the camera IN, wheel down pushes it OUT
-    B.spyZoom = math.clamp((B.spyZoom or 12) - input.Position.Z * 2, 3, 45)
-    local now = math.floor(B.spyZoom)
+    local to = B.spyZoomTo or B.spyZoom or 12
+    local was = math.floor(to)
+    -- wheel IN pulls the camera closer, wheel OUT pushes it further away
+    B.spyZoomTo = math.clamp(to + input.Position.Z * 2, 3, 45)
+    local now = math.floor(B.spyZoomTo)
     if now ~= was then say("zoom " .. now) end
 end
 
@@ -2291,6 +2299,7 @@ function spyCamOn()
     B.spyWrote = nil
     local head = spyCamHead()
     B.spyZoom = 12
+    B.spyZoomTo = 12
     B.spyPitch = 0
     B.spyYaw = 0
     B.spyFocus = head and (head.Position + Vector3.new(0, 0.7, 0)) or nil
@@ -2352,6 +2361,7 @@ function spyCamOff()
     B.spyYaw = nil
     B.spyPitch = nil
     B.spyZoom = nil
+    B.spyZoomTo = nil
     B.spyWrote = nil
     B.spyEngine = nil
     B.spyMiss = nil
