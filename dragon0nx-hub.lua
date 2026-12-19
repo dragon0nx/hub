@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v1.7  |  press J to open / close
-local HUB_VER = "v1.7"
+-- dragon0nx hub  |  v1.8  |  press J to open / close
+local HUB_VER = "v1.8"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -865,20 +865,28 @@ function S.rowDrag(grip, row, getRows, setOrder, onDone)
         local active = true
         local dropAt = cur
 
-        -- the grabbed row leaves the list and follows the pointer; this
-        -- empty slot stays behind and shows exactly where it will drop in
+        -- the grabbed row leaves the list; this quiet gap holds the exact
+        -- slot it came from, so nothing else on the list ever moves. The one
+        -- thing that shifts is the thin line showing where it will drop.
         local ghost = Instance.new("Frame")
         ghost.Name = "DragGap"
         ghost.AnchorPoint = Vector2.new(0, 0)
         ghost.Size = UDim2.fromOffset(w, h)
         ghost.Position = UDim2.fromOffset(0, 0)
         ghost.BackgroundColor3 = CLR.pink
-        ghost.BackgroundTransparency = 0.85
+        ghost.BackgroundTransparency = 0.93
         ghost.BorderSizePixel = 0
         ghost.ZIndex = 1
-        ghost.LayoutOrder = cur
-        corner(ghost, 9)
         ghost.Parent = holder
+        corner(ghost, 9)
+
+        -- one renumber pass that leaves every other row exactly where it is
+        for i, r in ipairs(rows) do
+            if r ~= row then
+                if i < cur then r.LayoutOrder = i else r.LayoutOrder = i - 1 end
+            end
+        end
+        ghost.LayoutOrder = cur
 
         -- free-floating sheet over the list, so the row can sit anywhere
         -- between the others without the layout shoving it around
@@ -900,6 +908,20 @@ function S.rowDrag(grip, row, getRows, setOrder, onDone)
         end
         syncLayer()
 
+        -- the drop marker: a thin theme-coloured line, the only moving thing
+        -- on the list besides the row itself
+        local line = Instance.new("Frame")
+        line.Name = "DropLine"
+        line.AnchorPoint = Vector2.new(0, 0.5)
+        line.Size = UDim2.new(1, -6, 0, 2)
+        line.Position = UDim2.new(0, 3, 0, h * 0.5)
+        line.BackgroundColor3 = CLR.pink
+        line.BorderSizePixel = 0
+        line.ZIndex = 45
+        line.Parent = layer
+        corner(line, 2)
+        S.tints[line] = function() line.BackgroundColor3 = CLR.pink end
+
         local baseY = row.AbsolutePosition.Y - holder.AbsolutePosition.Y
         row.Parent = layer
         row.ZIndex = 3
@@ -916,25 +938,28 @@ function S.rowDrag(grip, row, getRows, setOrder, onDone)
                 if top < -h * 0.1 then top = -h * 0.1 end
                 row.Position = UDim2.fromOffset(0, top)
 
-                -- read the pointer against the middle of every other row
+                -- read the pointer against the middle of every other row,
+                -- and only slide the marker -- the rows stay put
                 local absCentre = mY - grabY + h * 0.5
                 local others = {}
                 for _, r in ipairs(rows) do
                     if r ~= row and r.Parent == holder then table.insert(others, r) end
                 end
-                local n = 0
+                local ti = 1
                 for _, r in ipairs(others) do
-                    if absCentre > r.AbsolutePosition.Y + r.AbsoluteSize.Y * 0.5 then n = n + 1 end
+                    if absCentre > r.AbsolutePosition.Y + r.AbsoluteSize.Y * 0.5 then ti = ti + 1 end
                 end
-                local ti = n + 1
-                if ti ~= dropAt then
-                    dropAt = ti
-                    ghost.LayoutOrder = 100000
-                    for i, r in ipairs(others) do
-                        if i < ti then r.LayoutOrder = i else r.LayoutOrder = i + 1 end
-                    end
-                    ghost.LayoutOrder = ti
+                local y
+                if ti <= #others then
+                    y = others[ti].AbsolutePosition.Y - layer.AbsolutePosition.Y
+                elseif #others > 0 then
+                    local last = others[#others]
+                    y = last.AbsolutePosition.Y + last.AbsoluteSize.Y - layer.AbsolutePosition.Y
+                else
+                    y = h * 0.5
                 end
+                line.Position = UDim2.new(0, 3, 0, y)
+                dropAt = ti
                 RunService.RenderStepped:Wait()
             end
         end)
@@ -960,6 +985,7 @@ function S.rowDrag(grip, row, getRows, setOrder, onDone)
             row.ZIndex = 1
             for i, r in ipairs(final) do r.LayoutOrder = i end
             if ghost then ghost:Destroy() end
+            if line then line:Destroy() end
             if layer then layer:Destroy() end
             setOrder(final)
             if onDone then onDone() end
