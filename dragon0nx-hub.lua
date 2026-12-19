@@ -5162,8 +5162,8 @@ profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
 profPanel.Size = UDim2.fromOffset(356, 470)
 profPanel.Position = UDim2.fromOffset(16, 64)
-profPanel.BackgroundColor3 = CLR.card
-profPanel.BackgroundTransparency = 0.02
+profPanel.BackgroundColor3 = CLR.bg
+profPanel.BackgroundTransparency = 0
 profPanel.BorderSizePixel = 0
 profPanel.Visible = false
 profPanel.ZIndex = 40
@@ -6419,8 +6419,8 @@ S.paintCards = function()
     if B.hexBg then B.hexBg.BackgroundColor3 = c end
     if B.keyPill then B.keyPill.BackgroundColor3 = c end
     if profPanel then
-        profPanel.BackgroundColor3 = c
-        profPanel.BackgroundTransparency = 0.02
+        profPanel.BackgroundColor3 = CLR.bg
+        profPanel.BackgroundTransparency = 0
     end
     if S.switchPaint then
         local keep = {}
