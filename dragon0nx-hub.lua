@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.5  |  press J to open / close
-local HUB_VER = "v2.5"
+-- dragon0nx hub  |  v2.6  |  press J to open / close
+local HUB_VER = "v2.6"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -830,7 +830,7 @@ end)
 function S.arrowGrip(parent, w, onUp, onDown)
     local box = Instance.new("Frame")
     box.Name = "Grip"
-    box.Size = UDim2.new(0, w or 18, 1, 0)
+    box.Size = UDim2.new(0, w or 22, 1, 0)
     box.Position = UDim2.fromOffset(0, 0)
     box.BackgroundTransparency = 1
     box.BorderSizePixel = 0
@@ -847,7 +847,8 @@ function S.arrowGrip(parent, w, onUp, onDown)
         b.Active = true
         b.Selectable = false
         b.Font = Enum.Font.GothamBold
-        b.TextSize = 10
+        b.TextSize = 18
+        b.TextYAlignment = Enum.TextYAlignment.Center
         b.TextColor3 = CLR.pink
         b.Text = up and "\226\150\178" or "\226\150\188"
         b.ZIndex = 61
@@ -1421,7 +1422,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     paintSwitch(true)
 
     if favMode then
-        row:SetAttribute("gripOff", 14)
+        row:SetAttribute("gripOff", 18)
         local function stepFav(dir)
             local key = row:GetAttribute("favKey")
             if not key then return end
@@ -1437,7 +1438,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
             -- the click destroys the row it came from, so rebuild after it
             if rebuildFavorites then task.defer(function() pcall(rebuildFavorites) end) end
         end
-        S.arrowGrip(row, 18, function() stepFav(-1) end, function() stepFav(1) end)
+        S.arrowGrip(row, 22, function() stepFav(-1) end, function() stepFav(1) end)
         layoutCard(row, stateIsBool(state))
     end
 
@@ -4814,11 +4815,11 @@ S.buildEmotes = function()
                 if S.emoteEnsure then pcall(S.emoteEnsure) end
             end)
         end
-        S.arrowGrip(row, 18, function() stepEmote(-1) end, function() stepEmote(1) end)
+        S.arrowGrip(row, 22, function() stepEmote(-1) end, function() stepEmote(1) end)
         table.insert(S.themedLines, stroke(row, CLR.line, 1))
         local play = Instance.new("TextButton")
-        play.Size = UDim2.new(1, -100, 1, 0)
-        play.Position = UDim2.fromOffset(24, 0)
+        play.Size = UDim2.new(1, -106, 1, 0)
+        play.Position = UDim2.fromOffset(30, 0)
         play.BackgroundTransparency = 1
         play.BorderSizePixel = 0
         play.AutoButtonColor = false
