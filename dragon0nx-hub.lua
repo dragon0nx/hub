@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.3  |  press J to open / close
-local HUB_VER = "v2.3"
+-- dragon0nx hub  |  v2.4  |  press J to open / close
+local HUB_VER = "v2.4"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -834,9 +834,9 @@ function S.dotsGrip(parent, w, h)
     b.AutoButtonColor = false
     b.BorderSizePixel = 0
     b.Position = UDim2.fromOffset(0, 0)
-    b.Active = true
+    b.Active = false
     b.Selectable = false
-    b.ZIndex = 9
+    b.ZIndex = 60
     b.Parent = parent
     for i = -1, 1 do
         local d = Instance.new("Frame")
@@ -941,6 +941,8 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 	local oldAbsY = holder.AbsoluteSize.Y
 	local oldCanvas = nil
 	if scroller then pcall(function() oldCanvas = scroller.CanvasPosition end) end
+	local oldScrollOn = nil
+	if scroller then pcall(function() oldScrollOn = scroller.ScrollingEnabled end) end
 
 	S.dragBusy = true
 	S.dragStamp = os.clock()
@@ -960,12 +962,16 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 		holder.Size = oldSize
 		holder.AutomaticSize = oldAuto
 		if layout then layout.Enabled = true end
+		if scroller and oldScrollOn ~= nil then
+			pcall(function() scroller.ScrollingEnabled = oldScrollOn end)
+		end
 		S.dragBusy = false
 	end
 
 	holder.AutomaticSize = Enum.AutomaticSize.None
 	holder.Size = UDim2.new(oldSize.X.Scale, oldSize.X.Offset, 0, math.ceil(math.max(oldAbsY, 1) / sf))
 	if layout then layout.Enabled = false end
+	if scroller then pcall(function() scroller.ScrollingEnabled = false end) end
 
 	-- pins are written only after every position has been read
 	for _, rec in ipairs(frozen) do
@@ -1028,14 +1034,19 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 	task.spawn(function()
 		local spawned = os.clock()
 		local deadline = spawned + 60
+		local miss = 0
 		while active and row.Parent == holder do
 			local now = os.clock()
 			if now > deadline then break end
 			local down = true
-			if now - spawned > 0.15 then
-				pcall(function() down = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end)
+			if now - spawned > 0.25 then
+				local okD, d = pcall(function()
+					return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+				end)
+				down = okD and d or true
 			end
-			if not down then break end
+			if not down then miss = miss + 1 else miss = 0 end
+			if miss >= 5 then break end
 
 			local y = (UIS:GetMouseLocation().Y - grabDy - holder.AbsolutePosition.Y) / sf
 			row.Position = UDim2.fromOffset(rowX, y)
@@ -1103,6 +1114,9 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 			holder.AutomaticSize = oldAuto
 		end
 		if layout then layout.Enabled = true end
+		if scroller and oldScrollOn ~= nil then
+			pcall(function() scroller.ScrollingEnabled = oldScrollOn end)
+		end
 		if oldCanvas and scroller then
 			task.defer(function()
 				task.wait()
@@ -1133,27 +1147,77 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 	table.insert(InputEndedConns, conn)
 end
 
+-- the press is caught by a global listener and solved by hit rectangle rather
+-- than by the handle's own events: the row's click layer and the ScrollingFrame
+-- around the list could swallow the press, so the handles never answered.
+S.gripOf = S.gripOf or {}
+local GuiService2 = game:GetService("GuiService")
+
+local function mouseInset()
+	local v = Vector2.new(0, 0)
+	pcall(function() v = GuiService2:GetGuiInset() end)
+	return v
+end
+
+function S.tryGrip(grip)
+	if not grip or not grip.Parent then return end
+	local reg = S.gripOf[grip]
+	if not reg or not reg.row or not reg.row.Parent then return end
+	local now = os.clock()
+	if S.dragKick and now - S.dragKick < 0.25 then return end
+	S.dragKick = now
+	if S.dragBusy then
+		if now - (S.dragStamp or 0) < 8 then return end
+		pcall(S.endRowDrag)
+	end
+	S.dragBusy = false
+	local ok = pcall(S.startRowDrag, reg.row, reg.getRows, reg.setOrder, reg.onDone)
+	if not ok then
+		S.dragBusy = false
+		pcall(S.endRowDrag)
+	end
+end
+
 function S.rowDrag(grip, row, getRows, setOrder, onDone)
-	if not grip then return end
-	local function kick(inp)
+	if not grip or not row then return end
+	S.gripOf[grip] = {
+		grip = grip,
+		row = row,
+		getRows = getRows,
+		setOrder = setOrder,
+		onDone = onDone,
+	}
+	-- fast path, used whenever the handle's own events do reach us
+	grip.InputBegan:Connect(function(inp)
 		if inp and inp.UserInputType ~= Enum.UserInputType.MouseButton1
 			and inp.UserInputType ~= Enum.UserInputType.Touch then return end
-		local now = os.clock()
-		if S.dragKick and now - S.dragKick < 0.4 then return end
-		S.dragKick = now
-		-- a drag that never got its release can otherwise block for good
-		if S.dragBusy and now - (S.dragStamp or 0) < 20 then return end
-		if S.dragBusy then pcall(S.endRowDrag) end
-		S.dragBusy = false
-		local ok = pcall(S.startRowDrag, row, getRows, setOrder, onDone)
-		if not ok then
-			S.dragBusy = false
-			pcall(S.endRowDrag)
+		S.tryGrip(grip)
+	end)
+end
+
+-- fallback: any press landing inside a handle starts that row's drag, no matter
+-- which element above it thinks it owns the click
+S.gripHook = S.gripHook or UIS.InputBegan:Connect(function(inp)
+	if inp.UserInputType ~= Enum.UserInputType.MouseButton1
+		and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+	local m = UIS:GetMouseLocation() - mouseInset()
+	local found, foundZ = nil, -math.huge
+	for grip, reg in pairs(S.gripOf) do
+		if not grip.Parent or not reg.row or not reg.row.Parent then
+			S.gripOf[grip] = nil
+		elseif grip.Visible and grip.AbsoluteSize.X > 0 and grip.AbsoluteSize.Y > 0 then
+			local ap, as = grip.AbsolutePosition, grip.AbsoluteSize
+			if m.X >= ap.X and m.X <= ap.X + as.X and m.Y >= ap.Y and m.Y <= ap.Y + as.Y then
+				local z = grip.ZIndex + ap.Y * 0.0001
+				if z > foundZ then
+					foundZ = z
+					found = grip
+				end
+			end
 		end
 	end
-	grip.InputBegan:Connect(kick)
-	grip.MouseButton1Down:Connect(function() kick(nil) end)
-end
+	if found then S.tryGrip(found) end
+end)
 
 
 B.hotkeys = {}
@@ -5090,7 +5154,7 @@ S.buildEmotes = function()
         table.insert(S.themedLines, stroke(row, CLR.line, 1))
         local play = Instance.new("TextButton")
         play.Size = UDim2.new(1, -100, 1, 0)
-        play.Position = UDim2.fromOffset(16, 0)
+        play.Position = UDim2.fromOffset(24, 0)
         play.BackgroundTransparency = 1
         play.BorderSizePixel = 0
         play.AutoButtonColor = false
