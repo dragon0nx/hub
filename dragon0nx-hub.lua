@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.0  |  press J to open / close
-local HUB_VER = "v2.0"
+-- dragon0nx hub  |  v2.1  |  press J to open / close
+local HUB_VER = "v2.1"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -848,15 +848,11 @@ function S.dotsGrip(parent, w, h)
     return b
 end
 
--- grab-and-drop reorder that never moves the list. On pickup the layout is
--- switched off, the holder is pinned to its current height and every other
--- row is frozen on the exact pixel it already sits on, so only the held row
--- and the thin drop line can travel. Nothing re-flows, nothing swaps, and
--- nothing gets pushed to the top or the bottom.
--- grab-and-drop reorder that never moves the list. On pickup the layout is
--- switched off and every other row is pinned on the exact pixel it already
--- sits on, so only the held row and the thin drop line can travel. Nothing
--- re-flows, nothing swaps, and nothing gets pushed to the top or the bottom.
+-- grab-and-drop reorder. On pickup the real layout is switched off and every
+-- other row is pinned on the exact pixel it already sits on, so only the held
+-- row and the thin drop line can travel. Nothing re-flows, nothing swaps, and
+-- nothing gets pushed to the top or the bottom. The scroll position is put
+-- back afterwards so the list can never jump either.
 function S.endRowDrag()
 	local f = S.dragEnd
 	S.dragEnd = nil
@@ -865,61 +861,96 @@ end
 
 function S.startRowDrag(row, getRows, setOrder, onDone)
 	local holder = row.Parent
-	local scroller = holder and holder.Parent
-	if not holder or not scroller then return end
+	if not holder then return end
 	local layout = holder:FindFirstChildOfClass("UIListLayout")
-	if not layout then return end
-	local w, h = row.AbsoluteSize.X, row.AbsoluteSize.Y
-	if w <= 0 or h <= 0 then return end
+	if not layout or not layout.Enabled then return end
+	local rSize = row.AbsoluteSize
+	if rSize.X <= 0 or rSize.Y <= 0 then return end
+
+	local scroller = holder
+	while scroller and scroller.Parent and not scroller:IsA("ScrollingFrame") do
+		scroller = scroller.Parent
+	end
+	if scroller and not scroller:IsA("ScrollingFrame") then scroller = nil end
 
 	local okRows, rows = pcall(getRows)
 	if not okRows or type(rows) ~= "table" then rows = {} end
 
-	local hx, hy = holder.AbsolutePosition.X, holder.AbsolutePosition.Y
-	local hw, hh = holder.AbsoluteSize.X, holder.AbsoluteSize.Y
-	local rowAbs = row.AbsolutePosition
-	local rowX = rowAbs.X - hx
-	local rowY = rowAbs.Y - hy
-	local grabY = UIS:GetMouseLocation().Y - rowAbs.Y
-	local rowAnchor, rowZ = row.AnchorPoint, row.ZIndex
+	local gap = 6
+	pcall(function() gap = layout.Padding.Offset end)
+	if not gap or gap < 2 then gap = 6 end
 
-	local others, bounds = {}, {}
+	-- offsets here are unscaled but AbsoluteSize is not: divide every absolute
+	-- delta by the scale so a UIScale anywhere above can never skew the list
+	local sf = 1
+	if holder.Size.X.Scale == 0 and holder.Size.X.Offset > 0 then
+		sf = holder.AbsoluteSize.X / holder.Size.X.Offset
+		if sf <= 0 then sf = 1 end
+	end
+
+	local hAbs = holder.AbsolutePosition
+	local rAbs = row.AbsolutePosition
+	local rowX = (rAbs.X - hAbs.X) / sf
+	local rowY = (rAbs.Y - hAbs.Y) / sf
+	local rowPos, rowZ = row.Position, row.ZIndex
+	local grabDy = UIS:GetMouseLocation().Y - rAbs.Y
+
+	local others, bounds, mids = {}, {}, {}
 	for _, r in ipairs(rows) do
 		if r and r ~= row and r.Parent == holder then table.insert(others, r) end
 	end
 	table.sort(others, function(a, b) return a.AbsolutePosition.Y < b.AbsolutePosition.Y end)
 
+	local frozen = {}
+	for _, r in ipairs(others) do
+		local ap = r.AbsolutePosition
+		local ry = (ap.Y - hAbs.Y) / sf
+		local rh = r.AbsoluteSize.Y / sf
+		table.insert(frozen, {r = r, pos = r.Position, z = r.ZIndex, x = (ap.X - hAbs.X) / sf, y = ry})
+		table.insert(bounds, ry)
+		table.insert(mids, ry + rh * 0.5)
+	end
+
+	local lastBottom = rowY
+	if #frozen > 0 then
+		local lastRec = frozen[#frozen]
+		lastBottom = lastRec.y + lastRec.r.AbsoluteSize.Y / sf
+	end
+
 	local oldSize, oldAuto = holder.Size, holder.AutomaticSize
+	local oldCanvas = nil
+	if scroller then pcall(function() oldCanvas = scroller.CanvasPosition end) end
 
 	S.dragBusy = true
-	holder.AutomaticSize = Enum.AutomaticSize.None
-	holder.Size = UDim2.fromOffset(hw, hh)
-	layout.Enabled = false
+	S.dragStamp = os.clock()
 
-	-- emergency restore, in case anything below throws: puts the list back so
-	-- it can never stay frozen with the layout switched off
+	-- emergency restore first, so a throw below can never leave the list frozen
 	S.dragEnd = function()
+		for _, rec in ipairs(frozen) do
+			if rec.r and rec.r.Parent == holder then
+				rec.r.Position = rec.pos
+				rec.r.ZIndex = rec.z
+			end
+		end
+		if row.Parent == holder then
+			row.Position = rowPos
+			row.ZIndex = rowZ
+		end
 		holder.Size = oldSize
 		holder.AutomaticSize = oldAuto
 		layout.Enabled = true
 		S.dragBusy = false
 	end
 
-	local frozen = {}
-	for _, r in ipairs(others) do
-		local ap = r.AbsolutePosition
-		table.insert(frozen, {r = r, x = ap.X - hx, y = ap.Y - hy, anchor = r.AnchorPoint, z = r.ZIndex})
-		table.insert(bounds, ap.Y)
-	end
-	local lastBottom = hy + hh
-	if #others > 0 then
-		local lastRow = others[#others]
-		lastBottom = lastRow.AbsolutePosition.Y + lastRow.AbsoluteSize.Y
-	end
+	holder.AutomaticSize = Enum.AutomaticSize.None
+	holder.Size = UDim2.new(oldSize.X.Scale, oldSize.X.Offset, 0, math.ceil(holder.AbsoluteSize.Y / sf))
+	layout.Enabled = false
+
+	-- pins are written only after every position has been read
 	for _, rec in ipairs(frozen) do
-		rec.r.AnchorPoint = Vector2.new(0, 0)
 		rec.r.Position = UDim2.fromOffset(rec.x, rec.y)
 	end
+	row.Position = UDim2.fromOffset(rowX, rowY)
 
 	-- lift the held row (and everything inside it) above its neighbours
 	local raised = {}
@@ -934,11 +965,9 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 	end
 	row.ZIndex = 40
 	bump(row)
-	row.AnchorPoint = Vector2.new(0, 0)
-	row.Position = UDim2.fromOffset(rowX, rowY)
 
-	-- the drop line: the only other thing that moves, at the boundary between
-	-- the two rows the pointer is between
+	-- the drop line: the only other thing that moves, sat in the boundary
+	-- between the two rows the pointer is between
 	local line = Instance.new("Frame")
 	line.Name = "DropLine"
 	line.AnchorPoint = Vector2.new(0, 0.5)
@@ -955,31 +984,66 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 		return true
 	end
 
+	local function placeLine(ti)
+		local ly = rowY
+		if #bounds == 0 then
+			ly = rowY
+		elseif ti <= #bounds then
+			ly = bounds[ti] - gap * 0.5
+		else
+			ly = lastBottom + gap * 0.5
+		end
+		line.Position = UDim2.fromOffset(3, ly)
+	end
+
+	local scrollY = nil
+	if scroller then pcall(function() scrollY = scroller.CanvasPosition.Y end) end
+
 	local active = true
 	local dropAt = 1
 	local finished = false
+	local finish
 
 	task.spawn(function()
+		local spawned = os.clock()
+		local deadline = spawned + 60
 		while active and row.Parent == holder do
-			local mY = UIS:GetMouseLocation().Y
-			local top = mY - grabY
-			row.Position = UDim2.fromOffset(rowX, top - holder.AbsolutePosition.Y)
+			local now = os.clock()
+			if now > deadline then break end
+			local down = true
+			if now - spawned > 0.15 then
+				pcall(function() down = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end)
+			end
+			if not down then break end
 
-			local centre = top + h * 0.5
+			local y = (UIS:GetMouseLocation().Y - grabDy - holder.AbsolutePosition.Y) / sf
+			row.Position = UDim2.fromOffset(rowX, y)
+
+			local centre = y + (rSize.Y / sf) * 0.5
 			local ti = 1
-			for i = 1, #bounds do
-				if centre > bounds[i] then ti = i + 1 end
+			for i = 1, #mids do
+				if centre > mids[i] then ti = i + 1 end
 			end
 			if ti > #others + 1 then ti = #others + 1 end
 			dropAt = ti
-			local ly = (ti <= #others) and bounds[ti] or lastBottom
-			line.Position = UDim2.fromOffset(3, ly - holder.AbsolutePosition.Y)
+			placeLine(ti)
+
+			-- hold the scroll position: any canvas reflow during the drag
+			-- would otherwise slide the whole list under the pointer
+			if scroller and scrollY then
+				pcall(function()
+					if math.abs(scroller.CanvasPosition.Y - scrollY) > 1 then
+						scroller.CanvasPosition = Vector2.new(scroller.CanvasPosition.X, scrollY)
+					end
+				end)
+			end
 
 			RunService.RenderStepped:Wait()
 		end
+		if active and finish then finish() end
 	end)
 
-	local function finish()
+	finish = function()
 		if finished then return end
 		finished = true
 		active = false
@@ -997,10 +1061,11 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 		if #final == #others then table.insert(final, row) end
 
 		pcall(function() line:Destroy() end)
+		S.tints[line] = nil
+
 		for _, rec in ipairs(frozen) do
 			if rec.r and rec.r.Parent == holder then
-				rec.r.AnchorPoint = rec.anchor
-				rec.r.Position = UDim2.fromOffset(0, 0)
+				rec.r.Position = rec.pos
 				rec.r.ZIndex = rec.z
 			end
 		end
@@ -1009,8 +1074,7 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 			if rec.inst and rec.inst.Parent then rec.inst.ZIndex = rec.z end
 		end
 		if row.Parent == holder then
-			row.AnchorPoint = rowAnchor
-			row.Position = UDim2.fromOffset(0, 0)
+			row.Position = rowPos
 			row.ZIndex = rowZ
 		end
 		if holder.Parent then
@@ -1018,6 +1082,17 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 			holder.AutomaticSize = oldAuto
 			layout.Enabled = true
 		end
+		if oldCanvas and scroller then
+			task.defer(function()
+				task.wait()
+				pcall(function()
+					if math.abs(scroller.CanvasPosition.Y - oldCanvas.Y) > 8 then
+						scroller.CanvasPosition = oldCanvas
+					end
+				end)
+			end)
+		end
+
 		for i, r in ipairs(final) do
 			if r and r.Parent then r.LayoutOrder = i end
 		end
@@ -1033,12 +1108,20 @@ function S.startRowDrag(row, getRows, setOrder, onDone)
 			finish()
 		end
 	end)
+	InputEndedConns = InputEndedConns or {}
+	table.insert(InputEndedConns, conn)
 end
 
 function S.rowDrag(grip, row, getRows, setOrder, onDone)
+	if not grip then return end
 	grip.InputBegan:Connect(function(inp)
 		if inp.UserInputType ~= Enum.UserInputType.MouseButton1 and inp.UserInputType ~= Enum.UserInputType.Touch then return end
-		if S.dragBusy then return end
+		if S.dragBusy then
+			-- a drag that never got its release can otherwise block for good
+			if os.clock() - (S.dragStamp or 0) < 20 then return end
+			pcall(S.endRowDrag)
+			S.dragBusy = false
+		end
 		local ok = pcall(S.startRowDrag, row, getRows, setOrder, onDone)
 		if not ok then
 			S.dragBusy = false
