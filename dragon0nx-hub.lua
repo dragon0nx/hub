@@ -96,6 +96,10 @@ function stroke(parent, col, thick)
     local s = Instance.new("UIStroke")
     s.Color = col or CLR.line
     s.Thickness = thick or 1
+    -- always outline the box, never the letters: in the default Contextual
+    -- mode a stroke on a TextButton traces every glyph, which is what made
+    -- the button words look furry and hard to read
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     -- draw the line inside the frame: an outline drawn outside gets sliced
     -- off wherever a scrolling parent clips at its edge
     pcall(function() s.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
@@ -223,8 +227,8 @@ function tabBtn(parent, text)
     b.BorderSizePixel = 0
     b.AutoButtonColor = false
     b.Font = Enum.Font.GothamBold
-    b.TextSize = 13
-    b.TextColor3 = CLR.muted
+    b.TextSize = 14
+    b.TextColor3 = Color3.fromRGB(224, 218, 240)
     b.Text = text
     b.Parent = parent
     corner(b, 7)
@@ -239,7 +243,7 @@ function paintTabs(tbl, current)
             btn.TextColor3 = CLR.txt
         else
             btn.BackgroundColor3 = CLR.card
-            btn.TextColor3 = Color3.fromRGB(210, 204, 228)
+            btn.TextColor3 = Color3.fromRGB(226, 220, 242)
         end
     end
 end
@@ -5211,8 +5215,8 @@ U.pRejoin.BackgroundColor3 = CLR.card
 U.pRejoin.BorderSizePixel = 0
 U.pRejoin.AutoButtonColor = false
 U.pRejoin.Font = Enum.Font.GothamBold
-U.pRejoin.TextSize = 13
-U.pRejoin.TextColor3 = Color3.fromRGB(214, 208, 232)
+U.pRejoin.TextSize = 14
+U.pRejoin.TextColor3 = Color3.fromRGB(240, 236, 248)
 U.pRejoin.Text = "rejoin"
 U.pRejoin.Parent = B.pBar
 corner(U.pRejoin, 7)
@@ -5227,8 +5231,8 @@ U.pRefresh.BackgroundColor3 = CLR.card
 U.pRefresh.BorderSizePixel = 0
 U.pRefresh.AutoButtonColor = false
 U.pRefresh.Font = Enum.Font.GothamBold
-U.pRefresh.TextSize = 13
-U.pRefresh.TextColor3 = Color3.fromRGB(214, 208, 232)
+U.pRefresh.TextSize = 14
+U.pRefresh.TextColor3 = Color3.fromRGB(240, 236, 248)
 U.pRefresh.Text = "refresh"
 U.pRefresh.Parent = B.pBar
 corner(U.pRefresh, 7)
@@ -5733,14 +5737,14 @@ function profFriendRow(id, name, disp)
     lbl.Parent = row
 
     local view = Instance.new("TextButton")
-    view.Size = UDim2.fromOffset(46, 22)
-    view.Position = UDim2.new(1, -52, 0, 8)
+    view.Size = UDim2.fromOffset(50, 24)
+    view.Position = UDim2.new(1, -56, 0, 7)
     view.BackgroundColor3 = CLR.panel
     view.BorderSizePixel = 0
     view.AutoButtonColor = false
     view.Font = Enum.Font.GothamBold
-    view.TextSize = 12
-    view.TextColor3 = CLR.txt
+    view.TextSize = 13
+    view.TextColor3 = Color3.fromRGB(255, 255, 255)
     view.Text = "view"
     view.ZIndex = 43
     view.Parent = row
@@ -5926,7 +5930,7 @@ function playerRow(p, isFriend)
     sub.Position = UDim2.fromOffset(12, 23)
     sub.BackgroundTransparency = 1
     sub.Font = Enum.Font.Gotham
-    sub.TextSize = 12
+    sub.TextSize = 13
     sub.TextXAlignment = Enum.TextXAlignment.Left
     sub.TextColor3 = isFriend and CLR.green or Color3.fromRGB(204, 198, 222)
     sub.TextTruncate = Enum.TextTruncate.AtEnd
@@ -5944,14 +5948,14 @@ function playerRow(p, isFriend)
     hitR.MouseButton1Click:Connect(function() openProfile(p) end)
 
     local view = Instance.new("TextButton")
-    view.Size = UDim2.fromOffset(58, 26)
-    view.Position = UDim2.new(1, -144, 0, 9)
+    view.Size = UDim2.fromOffset(60, 26)
+    view.Position = UDim2.new(1, -146, 0, 9)
     view.BackgroundColor3 = CLR.panel
     view.BorderSizePixel = 0
     view.AutoButtonColor = false
     view.Font = Enum.Font.GothamBold
-    view.TextSize = 13
-    view.TextColor3 = CLR.txt
+    view.TextSize = 14
+    view.TextColor3 = Color3.fromRGB(255, 255, 255)
     view.Text = "view"
     view.ZIndex = 4
     view.Parent = row
@@ -5967,8 +5971,8 @@ function playerRow(p, isFriend)
         go.BorderSizePixel = 0
         go.AutoButtonColor = false
         go.Font = Enum.Font.GothamBold
-        go.TextSize = 13
-        go.TextColor3 = Color3.fromRGB(20, 14, 26)
+        go.TextSize = 14
+        go.TextColor3 = Color3.fromRGB(12, 9, 15)
         go.ZIndex = 4
         go.Parent = row
         corner(go, 7)
@@ -6063,7 +6067,7 @@ buildPlayers = function()
         hint.Size = UDim2.new(1, 0, 0, 34)
         hint.BackgroundTransparency = 1
         hint.Font = Enum.Font.Gotham
-        hint.TextSize = 12
+        hint.TextSize = 13
         hint.TextXAlignment = Enum.TextXAlignment.Left
         hint.TextColor3 = CLR.muted
         hint.Text = hintMsg
@@ -6081,10 +6085,10 @@ U.pSearch.Position = UDim2.fromOffset(0, 32)
 U.pSearch.BackgroundColor3 = CLR.card
 U.pSearch.BackgroundTransparency = 0.05
 U.pSearch.BorderSizePixel = 0
-U.pSearch.Font = Enum.Font.Gotham
-U.pSearch.TextSize = 13
-U.pSearch.TextColor3 = CLR.txt
-U.pSearch.PlaceholderColor3 = Color3.fromRGB(204, 198, 222)
+U.pSearch.Font = Enum.Font.GothamBold
+U.pSearch.TextSize = 14
+U.pSearch.TextColor3 = Color3.fromRGB(255, 255, 255)
+U.pSearch.PlaceholderColor3 = Color3.fromRGB(226, 220, 242)
 U.pSearch.PlaceholderText = "search players by name..."
 U.pSearch.Text = S.pQuery
 U.pSearch.ClearTextOnFocus = false
