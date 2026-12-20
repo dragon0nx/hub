@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.1  |  press J to open / close
-local HUB_VER = "v3.1"
+-- dragon0nx hub  |  v3.2  |  press J to open / close
+local HUB_VER = "v3.2"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1281,11 +1281,14 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     end
 
     if onclick then
-        hit.MouseButton1Click:Connect(opts.onHit or onclick)
+        local handler = opts.onHit or onclick
+        hit.MouseButton1Click:Connect(function()
+            guardLine("card " .. key, handler)
+        end)
         if isValue then
             box:GetPropertyChangedSignal("Text"):Connect(function()
                 if B.firstRun then return end
-                (opts.onType or onclick)()
+                guardLine("card " .. key, opts.onType or onclick)
             end)
         end
     end
@@ -1395,18 +1398,21 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
             if not swRunning then
                 swRunning = true
                 task.spawn(function()
-                    while sw.Parent do
-                        local a = (os.clock() - swT0) / SW_DUR
-                        if a >= 1 then a = 1 end
-                        local e = 1 - (1 - a) * (1 - a) * (1 - a)
-                        swProg = swFrom + (swTarget - swFrom) * e
-                        swApply()
-                        if a >= 1 then break end
-                        RunService.Heartbeat:Wait()
-                    end
+                    local ok = xpcall(function()
+                        while sw.Parent do
+                            local a = (os.clock() - swT0) / SW_DUR
+                            if a >= 1 then a = 1 end
+                            local e = 1 - (1 - a) * (1 - a) * (1 - a)
+                            swProg = swFrom + (swTarget - swFrom) * e
+                            swApply()
+                            if a >= 1 then break end
+                            RunService.Heartbeat:Wait()
+                        end
+                    end, function(m) return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]" end)
                     swRunning = false
                     swProg = swTarget
-                    if sw.Parent then swApply() end
+                    if sw.Parent then pcall(swApply) end
+                    if not ok then say("switch " .. key .. " broke", false) end
                 end)
             end
         end
@@ -1448,7 +1454,7 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
     return row
 end
 
-function mark(row, text, on)
+local function markRaw(row, text, on)
     local bool = stateIsBool(text)
     local lbl = row:FindFirstChild("State")
     if lbl then
@@ -1483,6 +1489,15 @@ function mark(row, text, on)
     end
 end
 
+-- mark is only ever a picture of the state; it is never allowed to throw,
+-- because a throw here used to escape through the card and look like the
+-- cheat itself had failed
+function mark(row, text, on)
+    local ok, err = xpcall(function() markRaw(row, text, on) end,
+        function(m) return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]" end)
+    if not ok then say("mark - " .. tostring(err), false) end
+end
+
 -- status line helpers
 local statusLabel
 function say(msg, good)
@@ -1490,6 +1505,16 @@ function say(msg, good)
         statusLabel.Text = msg
         statusLabel.TextColor3 = good and CLR.green or CLR.red
     end
+end
+
+-- runs fn, and if it throws, puts the reason AND the exact line in the status
+-- line. Nothing in the hub is allowed to die silently in the console again.
+function guardLine(tag, fn)
+    local ok, err = xpcall(fn, function(m)
+        return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]"
+    end)
+    if not ok then say(tostring(tag) .. " - " .. tostring(err), false) end
+    return ok
 end
 
 function valueOf(row)
@@ -2081,12 +2106,19 @@ end
 
 function setInvisible(on)
     B.invisActive = on
+    if type(invisStart) ~= "function" or type(ensureGroups) ~= "function"
+        or type(invisCollide) ~= "function" or type(makePad) ~= "function"
+        or type(groundUnder) ~= "function" or type(makeGhost) ~= "function" then
+        say("invisible: a piece of the script is missing - reload the hub", false)
+    end
     pcall(sinkEnd)
     if not on then
         if invisRow then pcall(mark, invisRow, "OFF", false) end
         return
     end
-    local ok, err = pcall(invisStart)
+    local ok, err = xpcall(invisStart, function(m)
+        return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]"
+    end)
     if not ok then
         pcall(sinkEnd)
         B.invisActive = false
@@ -8208,6 +8240,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.1 loaded  -  press J")
+print("dragon0nx hub v3.2 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
