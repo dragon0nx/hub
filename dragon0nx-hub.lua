@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.3  |  press J to open / close
-local HUB_VER = "v3.3"
+-- dragon0nx hub  |  v3.4  |  press J to open / close
+local HUB_VER = "v3.4"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -2132,6 +2132,8 @@ local function invisStart()
     end
 end
 
+local invisRow
+
 function setInvisible(on)
     if type(invisStart) ~= "function" then
         say("invisible: a piece of the script is missing - reload the hub", false)
@@ -2152,6 +2154,33 @@ function setInvisible(on)
         say("invisible failed - reload the hub", false)
     end
     if invisRow then pcall(mark, invisRow, B.invisActive and "ON" or "OFF", B.invisActive) end
+end
+
+-- the Invisible card's press. it traces every step to the console so a failure
+-- names itself instead of dying silently, and the switch is painted from the
+-- real state afterwards, so it can only ever show the truth
+function invisToggle()
+    print("[dnx] invisible pressed")
+    local row = invisRow
+    if not row then print("[dnx] invisible: the card is gone") return end
+    local on = not (row:GetAttribute("on") == true)
+    row:SetAttribute("on", on)
+    print("[dnx] invisible -> " .. tostring(on))
+    local ok, err = pcall(function()
+        if on and B.shadowTarget then pcall(stopShadow, true) end
+        if not on and B.spyTarget then pcall(stopSpy, false) end
+        setInvisible(on)
+    end)
+    if not ok then print("[dnx] invisible threw: " .. tostring(err)) end
+    local live = B.invisActive and true or false
+    print("[dnx] invisible live = " .. tostring(live))
+    if live ~= on then pcall(function() row:SetAttribute("on", live) end) end
+    pcall(mark, row, live and "ON" or "OFF", live)
+    if not ok then
+        say("invisible failed - " .. tostring(err), false)
+    elseif live then
+        say("invisible - your copy stays above the ground", true)
+    end
 end
 
 
@@ -3541,7 +3570,7 @@ end
 
 local nocRow, ctRow, airRow, dashRow
 local flySpeedRow, speedRow
-local invisRow, ragRow, flyRow, brightRow, espRow, styleRow, roundRow, bubbleRow
+local ragRow, flyRow, brightRow, espRow, styleRow, roundRow, bubbleRow
 
 homeSection("favorites")
 
@@ -3986,23 +4015,7 @@ speedRow = card("Walk Speed", "16 is normal", function()
 end, true, "walkspeed", 16)
 
 U.body = S.bodies.character
-invisRow = card("Invisible", "OFF", function()
-  local okAll, errAll = pcall(function()
-    local on = not invisRow:GetAttribute("on")
-    invisRow:SetAttribute("on", on)
-    local ok, err = pcall(function()
-        if on and B.shadowTarget then stopShadow(true) end
-        if not on and B.spyTarget then stopSpy(false) end
-        setInvisible(on)
-    end)
-    if not ok then say("invisible failed - " .. tostring(err), false) end
-    -- the switch follows the truth, not the click
-    local live = B.invisActive and true or false
-    pcall(mark, invisRow, live and "ON" or "OFF", live)
-    if live then say("invisible - your copy stays above the ground", true) end
-  end)
-  if not okAll then say("invisible: " .. tostring(errAll), false) end
-end)
+invisRow = card("Invisible", "OFF", function() invisToggle() end)
 
 shadowRow = card("Shadow", "locks you at their right side", function()
     if B.shadowTarget then
@@ -8264,6 +8277,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.3 loaded  -  press J")
+print("dragon0nx hub v3.4 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
