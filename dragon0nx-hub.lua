@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.2  |  press J to open / close
-local HUB_VER = "v3.2"
+-- dragon0nx hub  |  v3.3  |  press J to open / close
+local HUB_VER = "v3.3"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1727,6 +1727,7 @@ function makeGhost()
     if not root then return end
 
     local g = c:Clone()
+    if not g then return end
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
@@ -2025,62 +2026,83 @@ function invisCamStep()
     if Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
 end
 
--- the turn-on body, run under pcall so an error can never leave the card
--- looking dead with the body already underground
+-- the turn-on body. every step is guarded on its own so one failure can no
+-- longer abort the rest: the body still sinks, the camera still lifts, and the
+-- switch still goes on. A failing step is named in the status line instead.
 local function invisStart()
-    local depth = B.INV_DEPTH or 12
-    -- invisibility owns the body's height; a me-mover would fight it
-    if B.mvClear then pcall(B.mvClear) end
+    local depth = tonumber(B.INV_DEPTH) or 12
+    B.INV_DEPTH = depth
+    if type(B.mvClear) == "function" then pcall(B.mvClear) end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if not root or not hum then
         B.invisActive = false
-        say("no character")
+        say("no character", false)
         return
     end
-    local gy = groundUnder(root.Position) or (root.Position.Y - (hum.HipHeight or 2) - 2)
-    B.invisGroundY = gy
-    B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
-    B.invisBaseY = gy + B.invisOffset
-    B.invisHoldY = gy - depth + B.invisOffset
-    B.invisScan = os.clock()
-    ensureGroups()
-    invisCollide(false)
-    -- the pad sits one stud under the sunk feet so the body never falls further
-    makePad(root.Position.X, gy - depth - 1, root.Position.Z)
-    B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
-    B.padY = gy - depth - 1
-    -- build the copy FIRST, while the body is still standing above ground, so
-    -- there is never a frame where the eye looks down into an empty hole
-    makeGhost()
-
-    local rot = root.CFrame - root.CFrame.Position
-    root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
-
-    pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
-    -- focus lifted by the exact bury depth: the view stays at standing height
-    pcall(function() hum.CameraOffset = Vector3.new(0, depth, 0) end)
-    if not ghost or not ghostRoot then
-        -- the copy is only the picture the eye sees: the body, the pad, the
-        -- walking and the camera above ground all work without it
-        say("no copy yet - camera still stays above the ground", true)
+    local failed = nil
+    local function step(tag, fn)
+        local ok, err = pcall(fn)
+        if not ok and failed == nil then
+            failed = tostring(tag) .. " - " .. tostring(err)
+        end
+        return ok
     end
-    B.lift = 0
-    B.liftVel = 0
-    -- subject is the real humanoid: the offset above lifts the focus to
-    -- standing height, so the view is above ground while the body is buried
-    if hum then
-        pcall(function() if Camera then Camera.CameraSubject = hum end end)
-        pcall(function() if Camera then Camera.CameraType = Enum.CameraType.Custom end end)
-    end
-    B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
-        if processed then return end
-        if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
-            B.liftVel = 52
+    step("floor", function()
+        local gy = groundUnder(root.Position)
+        if not gy then gy = root.Position.Y - (hum.HipHeight or 2) - 2 end
+        B.invisGroundY = gy
+        B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
+        B.invisBaseY = gy + B.invisOffset
+        B.invisHoldY = gy - depth + B.invisOffset
+        B.invisScan = os.clock()
+    end)
+    step("groups", ensureGroups)
+    step("collide", function() invisCollide(false) end)
+    step("pad", function()
+        local gy = B.invisGroundY or (root.Position.Y - depth)
+        makePad(root.Position.X, gy - depth - 1, root.Position.Z)
+        B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
+        B.padY = gy - depth - 1
+    end)
+    -- the copy is only the picture the eye sees, so it is allowed to fail
+    step("copy", makeGhost)
+    step("sink", function()
+        local rot = root.CFrame - root.CFrame.Position
+        local y = B.invisHoldY or (root.Position.Y - depth)
+        root.CFrame = CFrame.new(root.Position.X, y, root.Position.Z) * rot
+    end)
+    step("name tag", function()
+        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    end)
+    step("focus", function()
+        hum.CameraOffset = Vector3.new(0, depth, 0)
+    end)
+    step("camera", function()
+        local cam = workspace.CurrentCamera
+        if cam then
+            Camera = cam
+            cam.CameraSubject = hum
+            cam.CameraType = Enum.CameraType.Custom
         end
     end)
+
+    B.lift = 0
+    B.liftVel = 0
+    B.invisErrMsg = nil
+    if B.jumpConn then pcall(function() B.jumpConn:Disconnect() end) end
+    B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        local ok = pcall(function()
+            if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
+                B.liftVel = 52
+            end
+        end)
+        if not ok then B.liftVel = 52 end
+    end)
     spinAngle, flipAngle = 0, 0
+    if B.physConn then pcall(function() B.physConn:Disconnect() end) end
     B.physConn = RunService:Heartbeat:Connect(function(dt)
         local sok, serr = pcall(invisStep, dt)
         if not sok then
@@ -2101,33 +2123,35 @@ local function invisStart()
             end)
         end)
     end
+    B.invisActive = true
     if invisRow then pcall(mark, invisRow, "ON", true) end
+    if failed then
+        say("invisible on, but: " .. failed, false)
+    elseif not ghost or not ghostRoot then
+        say("invisible - camera stays above the ground", true)
+    end
 end
 
 function setInvisible(on)
-    B.invisActive = on
-    if type(invisStart) ~= "function" or type(ensureGroups) ~= "function"
-        or type(invisCollide) ~= "function" or type(makePad) ~= "function"
-        or type(groundUnder) ~= "function" or type(makeGhost) ~= "function" then
+    if type(invisStart) ~= "function" then
         say("invisible: a piece of the script is missing - reload the hub", false)
+        return
     end
-    pcall(sinkEnd)
     if not on then
+        B.invisActive = false
+        pcall(sinkEnd)
         if invisRow then pcall(mark, invisRow, "OFF", false) end
         return
     end
-    local ok, err = xpcall(invisStart, function(m)
-        return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]"
-    end)
+    pcall(sinkEnd)
+    B.invisActive = true
+    local ok = pcall(invisStart)
     if not ok then
-        pcall(sinkEnd)
         B.invisActive = false
-        if invisRow then pcall(mark, invisRow, "OFF", false) end
-        say("invisible failed - " .. tostring(err), false)
-    elseif not B.invisActive then
         pcall(sinkEnd)
-        if invisRow then pcall(mark, invisRow, "OFF", false) end
+        say("invisible failed - reload the hub", false)
     end
+    if invisRow then pcall(mark, invisRow, B.invisActive and "ON" or "OFF", B.invisActive) end
 end
 
 
@@ -8240,6 +8264,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.2 loaded  -  press J")
+print("dragon0nx hub v3.3 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
