@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.8  |  press J to open / close
-local HUB_VER = "v2.8"
+-- dragon0nx hub  |  v2.9  |  press J to open / close
+local HUB_VER = "v2.9"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1591,6 +1591,7 @@ BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
 B.groupsReady = false
 B.invisActive = false
 B.invisBound = false
+B.invisCamBound = false
 B.invisBaseY = nil
 B.invisHoldY = nil
 B.physConn = nil
@@ -1862,12 +1863,15 @@ function invisStep(dt)
         if (hum.CameraOffset - want).Magnitude > 0.01 then
             hum.CameraOffset = want
         end
-        if Camera.CameraSubject ~= hum then
-            pcall(function() Camera.CameraSubject = hum end)
-        end
-        if Camera.CameraType ~= Enum.CameraType.Custom then
-            pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
-        end
+        pcall(function()
+            local cam = workspace.CurrentCamera
+            if cam then Camera = cam end
+            if not Camera then return end
+            if Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
+            if Camera.CameraType ~= Enum.CameraType.Custom then
+                Camera.CameraType = Enum.CameraType.Custom
+            end
+        end)
     end
 
     -- the body is standing on the pad far below; never let the humanoid sink
@@ -1880,8 +1884,13 @@ function invisStep(dt)
     end
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
-        B.ghostFor = c
-        makeGhost()
+        -- retry at most twice a second, so a copy that keeps failing cannot
+        -- clone the whole character sixty times a second
+        if os.clock() - (B.ghostTry or 0) > 0.5 then
+            B.ghostTry = os.clock()
+            B.ghostFor = c
+            pcall(makeGhost)
+        end
     end
     if ghost and ghostRoot then
         local showY = base + B.lift
@@ -1922,7 +1931,13 @@ function sinkEnd()
         pcall(function() B.spyConn:Disconnect() end)
         B.spyConn = nil
     end
-    Camera.CameraType = Enum.CameraType.Custom
+    if Camera then
+        pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+    end
+    if B.invisCamBound then
+        pcall(function() RunService:UnbindFromRenderStep("dnxInvisCam") end)
+        B.invisCamBound = false
+    end
     if B.physConn then
         pcall(function() B.physConn:Disconnect() end)
         B.physConn = nil
@@ -1957,13 +1972,27 @@ function sinkEnd()
     B.invisOffset = nil
 end
 
-function setInvisible(on)
-    B.invisActive = on
-    sinkEnd()
-    if not on then
-        if invisRow then mark(invisRow, "OFF", false) end
-        return
+-- the camera guard: runs the frame right AFTER the game's own camera script,
+-- so whatever the game does to the camera, the view cannot be left underground
+function invisCamStep()
+    local cam = workspace.CurrentCamera
+    if cam then Camera = cam end
+    if not Camera then return end
+    if B.spyTarget or B.spyCam then return end
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local want = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
+    if (hum.CameraOffset - want).Magnitude > 0.01 then hum.CameraOffset = want end
+    if Camera.CameraType ~= Enum.CameraType.Custom then
+        Camera.CameraType = Enum.CameraType.Custom
     end
+    if Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
+end
+
+-- the turn-on body, run under pcall so an error can never leave the card
+-- looking dead with the body already underground
+local function invisStart()
     -- invisibility owns the body's height; a me-mover would fight it
     if B.mvClear then B.mvClear() end
     local c = LP.Character
@@ -1997,17 +2026,9 @@ function setInvisible(on)
     -- focus lifted by the exact bury depth: the view stays at standing height
     hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
     if not ghost or not ghostRoot then
-        invisCollide(true)
-        pcall(function()
-            local r2 = root.CFrame - root.CFrame.Position
-            root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * r2
-        end)
-        B.invisBaseY = nil
-        B.invisHoldY = nil
-        B.invisActive = false
-        if invisRow then mark(invisRow, "OFF", false) end
-        say("could not clone your character")
-        return
+        -- the copy is only the picture the eye sees: the body, the pad, the
+        -- walking and the camera above ground all work without it
+        say("no copy yet - camera still stays above the ground", true)
     end
     B.lift = 0
     B.liftVel = 0
@@ -2024,9 +2045,33 @@ function setInvisible(on)
         end
     end)
     spinAngle, flipAngle = 0, 0
-    B.physConn = RunService.Heartbeat:Connect(invisStep)
+    B.physConn = RunService:Heartbeat:Connect(invisStep)
     B.invisBound = true
+    if not B.invisCamBound then
+        B.invisCamBound = true
+        pcall(function()
+            RunService:BindToRenderStep("dnxInvisCam", Enum.RenderPriority.Camera.Value + 1, function(dt)
+                pcall(invisCamStep)
+            end)
+        end)
+    end
     if invisRow then mark(invisRow, "ON", true) end
+end
+
+function setInvisible(on)
+    B.invisActive = on
+    sinkEnd()
+    if not on then
+        if invisRow then mark(invisRow, "OFF", false) end
+        return
+    end
+    local ok, err = pcall(invisStart)
+    if not ok then
+        pcall(sinkEnd)
+        B.invisActive = false
+        if invisRow then mark(invisRow, "OFF", false) end
+        say("invisible failed - " .. tostring(err), false)
+    end
 end
 
 
