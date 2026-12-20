@@ -1,6 +1,7 @@
--- dragon0nx hub  |  v3.5  |  press J to open / close
-local HUB_VER = "v3.5"
+-- dragon0nx hub  |  v3.6  |  press J to open / close
+local HUB_VER = "v3.6"
 local LOADOK, LOADERR = xpcall(function()
+STAGE = "boot start"
 UIS = game:GetService("UserInputService")
 B = {}
 Players = game:GetService("Players")
@@ -14,7 +15,7 @@ if game.CoreGui:FindFirstChild("dragon0nxHub") then
     game.CoreGui.dragon0nxHub:Destroy()
 end
 if _G.dragon0nxKeyConn then
-    _G.dragon0nxKeyConn:Disconnect()
+    pcall(function() _G.dragon0nxKeyConn:Disconnect() end)
 end
 if _G.dragon0nxHotkeyConn then
     pcall(function() _G.dragon0nxHotkeyConn:Disconnect() end)
@@ -257,6 +258,7 @@ B.gui.IgnoreGuiInset = true
 B.gui.DisplayOrder = 999
 B.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 B.gui.Parent = game.CoreGui
+STAGE = "gui parented"
 
 B.glow = Instance.new("ImageLabel")
 B.glow.Name = "Glow"
@@ -4032,6 +4034,7 @@ speedRow = card("Walk Speed", "16 is normal", function()
     end
 end, true, "walkspeed", 16)
 
+STAGE = "character page"
 U.body = S.bodies.character
 invisRow = card("Invisible", "OFF", function() invisToggle() end)
 
@@ -7033,7 +7036,7 @@ U.keyBoxText.Text = "click, then press a key"
 U.keyBoxText.Parent = U.keyBox
 
 function bindToggle(code)
-    if _G.dragon0nxKeyConn then _G.dragon0nxKeyConn:Disconnect() end
+    if _G.dragon0nxKeyConn then pcall(function() _G.dragon0nxKeyConn:Disconnect() end) end
     U.keyBoxText.Text = "hide window: " .. code.Name
     U.keyBoxText.TextColor3 = CLR.pink
     _G.dragon0nxKeyConn = UIS.InputBegan:Connect(function(input, proc)
@@ -8249,8 +8252,10 @@ end
 
 -- boot --------------------------------------------------------------
 function boot()
-    showPage("favorites")
-    rebuildFavorites()
+    if U.win then U.win.Visible = true end
+    STAGE = "boot: favorites"
+    pcall(showPage, "favorites")
+    pcall(rebuildFavorites)
     S.themeIdx = math.clamp(tonumber(S.saved.theme) or 1, 1, #B.ACCENTS)
     applyTheme(S.themeIdx)
     local savedTheme = S.parseHex(S.saved.themehex)
@@ -8271,14 +8276,18 @@ function boot()
     end
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
-    buildPlayers()
-    applyAll()
+    STAGE = "boot: players"
+    pcall(buildPlayers)
+    STAGE = "boot: apply"
+    pcall(applyAll)
+    STAGE = "boot done"
 end
 
 booted, bootErr = pcall(boot)
 if not booted then
-    warn("dragon0nx: startup problem - " .. tostring(bootErr))
+    warn("dragon0nx: startup problem at [" .. tostring(STAGE) .. "] - " .. tostring(bootErr))
 end
+if S.owner and U.win then U.win.Visible = true end
 S.booted = true
 
 LP.CharacterAdded:Connect(function()
@@ -8297,4 +8306,31 @@ end)
 pcall(warn300)
 print("dragon0nx hub v3.5 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
-if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
+if not LOADOK then
+    warn("dragon0nx: LOAD ERROR at [" .. tostring(STAGE) .. "] - " .. tostring(LOADERR))
+    pcall(function()
+        local g = Instance.new("ScreenGui")
+        g.Name = "dragon0nxLoadError"
+        g.ResetOnSpawn = false
+        g.DisplayOrder = 999999
+        g.Parent = game.CoreGui
+        local f = Instance.new("Frame")
+        f.Size = UDim2.fromOffset(440, 170)
+        f.Position = UDim2.fromOffset(24, 24)
+        f.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+        f.BorderSizePixel = 0
+        f.Parent = g
+        local t = Instance.new("TextLabel")
+        t.Size = UDim2.new(1, -20, 1, -20)
+        t.Position = UDim2.fromOffset(10, 10)
+        t.BackgroundTransparency = 1
+        t.Font = Enum.Font.Code
+        t.TextSize = 12
+        t.TextWrapped = true
+        t.TextXAlignment = Enum.TextXAlignment.Left
+        t.TextYAlignment = Enum.TextYAlignment.Top
+        t.TextColor3 = Color3.fromRGB(255, 130, 130)
+        t.Text = "dragon0nx " .. tostring(HUB_VER) .. " failed while: " .. tostring(STAGE) .. "\n\n" .. tostring(LOADERR)
+        t.Parent = f
+    end)
+end
