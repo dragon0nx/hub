@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.4  |  press J to open / close
-local HUB_VER = "v3.4"
+-- dragon0nx hub  |  v3.5  |  press J to open / close
+local HUB_VER = "v3.5"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1469,9 +1469,10 @@ local function markRaw(row, text, on)
         sw.Visible = bool
         if bool and S.tints[sw] then S.tints[sw]() end
     end
-    local list = S.mirrors[string.lower(row.Name)]
+    local list = S.mirrors and S.mirrors[string.lower(row.Name)]
     if list then
         for _, m in ipairs(list) do
+
             local ml = m:FindFirstChild("State")
             if ml then
                 ml.Text = text
@@ -2029,6 +2030,7 @@ end
 -- the turn-on body. every step is guarded on its own so one failure can no
 -- longer abort the rest: the body still sinks, the camera still lifts, and the
 -- switch still goes on. A failing step is named in the status line instead.
+local invisRow
 local function invisStart()
     local depth = tonumber(B.INV_DEPTH) or 12
     B.INV_DEPTH = depth
@@ -2126,13 +2128,13 @@ local function invisStart()
     B.invisActive = true
     if invisRow then pcall(mark, invisRow, "ON", true) end
     if failed then
+        print("[dnx] step failed: " .. tostring(failed))
         say("invisible on, but: " .. failed, false)
     elseif not ghost or not ghostRoot then
         say("invisible - camera stays above the ground", true)
     end
 end
 
-local invisRow
 
 function setInvisible(on)
     if type(invisStart) ~= "function" then
@@ -2160,26 +2162,42 @@ end
 -- names itself instead of dying silently, and the switch is painted from the
 -- real state afterwards, so it can only ever show the truth
 function invisToggle()
-    print("[dnx] invisible pressed")
     local row = invisRow
-    if not row then print("[dnx] invisible: the card is gone") return end
+    print("[dnx] 1 - press reached the invisible card")
+    if not row then print("[dnx] card is gone (invisRow is nil)") return end
     local on = not (row:GetAttribute("on") == true)
-    row:SetAttribute("on", on)
-    print("[dnx] invisible -> " .. tostring(on))
-    local ok, err = pcall(function()
-        if on and B.shadowTarget then pcall(stopShadow, true) end
-        if not on and B.spyTarget then pcall(stopSpy, false) end
-        setInvisible(on)
-    end)
-    if not ok then print("[dnx] invisible threw: " .. tostring(err)) end
+    print("[dnx] 2 - target state = " .. tostring(on))
+    if type(setInvisible) ~= "function" then
+        print("[dnx] setInvisible is " .. type(setInvisible) .. " - the script loaded broken")
+        say("invisible: reload the hub", false)
+        return
+    end
+    print("[dnx] 3 - clearing anything else first")
+    if on then
+        if B.shadowTarget then
+            print("[dnx] 4 - dropping shadow")
+            if type(stopShadow) == "function" then pcall(stopShadow, true) else print("[dnx] stopShadow is " .. type(stopShadow)) end
+        end
+    else
+        if B.spyTarget then
+            print("[dnx] 4 - dropping spy")
+            if type(stopSpy) == "function" then pcall(stopSpy, false) else print("[dnx] stopSpy is " .. type(stopSpy)) end
+        end
+    end
+    print("[dnx] 5 - calling setInvisible")
+    local ok, err = pcall(setInvisible, on)
+    if not ok then print("[dnx] setInvisible threw: " .. tostring(err)) end
     local live = B.invisActive and true or false
-    print("[dnx] invisible live = " .. tostring(live))
+    print("[dnx] 6 - finished, live = " .. tostring(live))
     if live ~= on then pcall(function() row:SetAttribute("on", live) end) end
     pcall(mark, row, live and "ON" or "OFF", live)
     if not ok then
+        print("[dnx] FAILED: " .. tostring(err))
         say("invisible failed - " .. tostring(err), false)
     elseif live then
         say("invisible - your copy stays above the ground", true)
+    else
+        say("invisible off", false)
     end
 end
 
@@ -8277,6 +8295,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.4 loaded  -  press J")
+print("dragon0nx hub v3.5 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
