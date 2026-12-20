@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.6  |  press J to open / close
-local HUB_VER = "v3.6"
+-- dragon0nx hub  |  v3.8  |  press J to open / close
+local HUB_VER = "v3.8"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -81,6 +81,7 @@ S.friendName = {}
 S.friendDisp = {}
 S.presenceById = {}
 
+print("[dnx] step 1 (line 84)")
 function warn300()
     if B.WARNED then return end
     B.WARNED = true
@@ -270,6 +271,7 @@ B.glow.ImageTransparency = 1
 B.glow.Parent = B.gui
 
 U.win = Instance.new("Frame")
+U.win.Visible = true
 U.win.Name = "Window"
 U.win.Size = UDim2.fromOffset(560, 560)
 U.win.Position = UDim2.fromOffset(70, 70)
@@ -402,6 +404,7 @@ function hexEdge(cx, cy, len, deg, host, band)
     table.insert(band.bars, { b = b, x = cx, y = cy })
 end
 
+print("[dnx] step 2 (line 405)")
 function hexCell(cx, cy, r, host, band)
     for k = 1, 3 do
         local i = S.hexSides[k]
@@ -509,7 +512,7 @@ _G.dragon0nxHexThread = task.spawn(function()
         if acc > 0.033 then
             acc = 0
             local t = S.hexClock
-            if U.win.Visible then paintHexBand(S.hexMain, t) end
+            if U.win and U.win.Visible and paintHexBand then paintHexBand(S.hexMain, t) end
             local pg = game.CoreGui:FindFirstChild("dragon0nxProfile")
             if pg and pg.Enabled then paintHexBand(S.hexProf, t) end
         end
@@ -1021,6 +1024,7 @@ S.cardActions = {}
 S.cardMeta = {}
 S.mirrors = {}
 
+print("[dnx] step 3 (line 1024)")
 function stateIsBool(text)
     return text == "ON" or text == "OFF" or text == "Enabled" or text == "Disabled" or text == "rounded" or text == "square"
 end
@@ -1614,6 +1618,7 @@ function setNoclip(on)
     end)
 end
 
+local invisRow
 -- invisible ---------------------------------------------------------
 B.INV_DEPTH = 12
 B.PhysicsService = game:GetService("PhysicsService")
@@ -1622,7 +1627,6 @@ BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
 B.groupsReady = false
 B.invisActive = false
 B.invisBound = false
-B.invisCamBound = false
 B.invisBaseY = nil
 B.invisHoldY = nil
 B.physConn = nil
@@ -1634,16 +1638,11 @@ B.liftVel = 0
 ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
 ghostPairs = {}
 spinAngle, flipAngle = 0, 0
-B.INV_DEPTH = B.INV_DEPTH or 12
 rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 -- the real floor under a point, ignoring the body, the ghost and the pad
 function groundUnder(pos)
-    if not rayParams then
-        rayParams = RaycastParams.new()
-        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    end
     local skip = {}
     if LP.Character then table.insert(skip, LP.Character) end
     if ghost then table.insert(skip, ghost) end
@@ -1730,7 +1729,6 @@ function makeGhost()
     if not root then return end
 
     local g = c:Clone()
-    if not g then return end
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
@@ -1889,28 +1887,6 @@ function invisStep(dt)
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
-    -- the camera stays on the HUMANOID, never on the copy: the copy is only
-    -- the picture the eye sees. CameraOffset lifts the camera's focus by
-    -- exactly the depth the body is buried (plus any jump lift), so the view
-    -- sits above ground at normal standing height with the normal camera -
-    -- mouse look, zoom, right-button and first person all keep working, and
-    -- nothing can leave the view stuck underground
-    if not B.spyTarget and not B.spyCam then
-        local want = Vector3.new(0, (B.INV_DEPTH or 12) + (B.lift or 0), 0)
-        if (hum.CameraOffset - want).Magnitude > 0.01 then
-            hum.CameraOffset = want
-        end
-        pcall(function()
-            local cam = workspace.CurrentCamera
-            if cam then Camera = cam end
-            if not Camera then return end
-            if Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
-            if Camera.CameraType ~= Enum.CameraType.Custom then
-                Camera.CameraType = Enum.CameraType.Custom
-            end
-        end)
-    end
-
     -- the body is standing on the pad far below; never let the humanoid sink
     -- into the falling state down there or it walks with air control
     if B.lift <= 0.02 then
@@ -1921,13 +1897,8 @@ function invisStep(dt)
     end
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
-        -- retry at most twice a second, so a copy that keeps failing cannot
-        -- clone the whole character sixty times a second
-        if os.clock() - (B.ghostTry or 0) > 0.5 then
-            B.ghostTry = os.clock()
-            B.ghostFor = c
-            pcall(makeGhost)
-        end
+        B.ghostFor = c
+        makeGhost()
     end
     if ghost and ghostRoot then
         local showY = base + B.lift
@@ -1956,6 +1927,12 @@ function invisStep(dt)
                 end
             end
         end
+        if not B.spyTarget then
+            local subject = ghostHead or ghostRoot
+            if Camera.CameraSubject ~= subject then
+                Camera.CameraSubject = subject
+            end
+        end
     end
 end
 
@@ -1968,13 +1945,7 @@ function sinkEnd()
         pcall(function() B.spyConn:Disconnect() end)
         B.spyConn = nil
     end
-    if Camera then
-        pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
-    end
-    if B.invisCamBound then
-        pcall(function() RunService:UnbindFromRenderStep("dnxInvisCam") end)
-        B.invisCamBound = false
-    end
+    Camera.CameraType = Enum.CameraType.Custom
     if B.physConn then
         pcall(function() B.physConn:Disconnect() end)
         B.physConn = nil
@@ -1993,216 +1964,106 @@ function sinkEnd()
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
-        pcall(function()
-            hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
-            hum.CameraOffset = Vector3.new(0, 0, 0)
-        end)
-        pcall(function() if Camera then Camera.CameraSubject = hum end end)
+        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+        hum.CameraOffset = Vector3.new(0, 0, 0)
+        Camera.CameraSubject = hum
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
         local rot = root.CFrame - root.CFrame.Position
         pcall(function() root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * rot end)
     end
-    pcall(invisCollide, true)
+    invisCollide(true)
     B.invisBaseY = nil
     B.invisHoldY = nil
     B.invisGroundY = nil
     B.invisOffset = nil
 end
 
--- the camera guard: runs the frame right AFTER the game's own camera script,
--- so whatever the game does to the camera, the view cannot be left underground
-function invisCamStep()
-    local cam = workspace.CurrentCamera
-    if cam then Camera = cam end
-    if not Camera then return end
-    if B.spyTarget or B.spyCam then return end
-    local c = LP.Character
-    local hum = c and c:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    local want = Vector3.new(0, (B.INV_DEPTH or 12) + (B.lift or 0), 0)
-    if (hum.CameraOffset - want).Magnitude > 0.01 then hum.CameraOffset = want end
-    if Camera.CameraType ~= Enum.CameraType.Custom then
-        Camera.CameraType = Enum.CameraType.Custom
+function setInvisible(on)
+    B.invisActive = on
+    sinkEnd()
+    if not on then
+        if invisRow then mark(invisRow, "OFF", false) end
+        return
     end
-    if Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
-end
-
--- the turn-on body. every step is guarded on its own so one failure can no
--- longer abort the rest: the body still sinks, the camera still lifts, and the
--- switch still goes on. A failing step is named in the status line instead.
-local invisRow
-local function invisStart()
-    local depth = tonumber(B.INV_DEPTH) or 12
-    B.INV_DEPTH = depth
-    if type(B.mvClear) == "function" then pcall(B.mvClear) end
+    -- invisibility owns the body's height; a me-mover would fight it
+    if B.mvClear then B.mvClear() end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if not root or not hum then
         B.invisActive = false
-        say("no character", false)
+        say("no character")
         return
     end
-    local failed = nil
-    local function step(tag, fn)
-        local ok, err = pcall(fn)
-        if not ok and failed == nil then
-            failed = tostring(tag) .. " - " .. tostring(err)
-        end
-        return ok
-    end
-    step("floor", function()
-        local gy = groundUnder(root.Position)
-        if not gy then gy = root.Position.Y - (hum.HipHeight or 2) - 2 end
-        B.invisGroundY = gy
-        B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
-        B.invisBaseY = gy + B.invisOffset
-        B.invisHoldY = gy - depth + B.invisOffset
-        B.invisScan = os.clock()
-    end)
-    step("groups", ensureGroups)
-    step("collide", function() invisCollide(false) end)
-    step("pad", function()
-        local gy = B.invisGroundY or (root.Position.Y - depth)
-        makePad(root.Position.X, gy - depth - 1, root.Position.Z)
-        B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
-        B.padY = gy - depth - 1
-    end)
-    -- the copy is only the picture the eye sees, so it is allowed to fail
-    step("copy", makeGhost)
-    step("sink", function()
-        local rot = root.CFrame - root.CFrame.Position
-        local y = B.invisHoldY or (root.Position.Y - depth)
-        root.CFrame = CFrame.new(root.Position.X, y, root.Position.Z) * rot
-    end)
-    step("name tag", function()
-        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    end)
-    step("focus", function()
-        hum.CameraOffset = Vector3.new(0, depth, 0)
-    end)
-    step("camera", function()
-        local cam = workspace.CurrentCamera
-        if cam then
-            Camera = cam
-            cam.CameraSubject = hum
-            cam.CameraType = Enum.CameraType.Custom
-        end
-    end)
+    local gy = groundUnder(root.Position) or (root.Position.Y - (hum.HipHeight or 2) - 2)
+    B.invisGroundY = gy
+    B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
+    B.invisBaseY = gy + B.invisOffset
+    B.invisHoldY = gy - B.INV_DEPTH + B.invisOffset
+    B.invisScan = os.clock()
+    ensureGroups()
+    invisCollide(false)
+    -- the pad sits one stud under the sunk feet so the body never falls further
+    makePad(root.Position.X, gy - B.INV_DEPTH - 1, root.Position.Z)
+    B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
+    B.padY = gy - B.INV_DEPTH - 1
+    local rot = root.CFrame - root.CFrame.Position
+    root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
+    hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    hum.CameraOffset = Vector3.new(0, 0, 0)
+
+    makeGhost()
+    if not ghost or not ghostRoot then
+        invisCollide(true)
+        pcall(function()
+            local r2 = root.CFrame - root.CFrame.Position
+            root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * r2
+        end)
+        B.invisBaseY = nil
+        B.invisHoldY = nil
+        B.invisActive = false
+        if invisRow then mark(invisRow, "OFF", false) end
+        say("could not clone your character")
+        return
+    end
     B.lift = 0
     B.liftVel = 0
-    B.invisErrMsg = nil
-    if B.jumpConn then pcall(function() B.jumpConn:Disconnect() end) end
+    if ghostRoot then Camera.CameraSubject = ghostRoot end
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
-        local ok = pcall(function()
-            if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
-                B.liftVel = 52
-            end
-        end)
-        if not ok then B.liftVel = 52 end
+        if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
+            B.liftVel = 52
+        end
     end)
     spinAngle, flipAngle = 0, 0
-    if B.physConn then pcall(function() B.physConn:Disconnect() end) end
-    B.physConn = RunService:Heartbeat:Connect(function(dt)
-        local sok, serr = pcall(invisStep, dt)
-        if not sok then
-            local msg = tostring(serr)
-            if B.invisErrMsg ~= msg or (os.clock() - (B.invisErrAt or 0)) > 3 then
-                B.invisErrMsg = msg
-                B.invisErrAt = os.clock()
-                say("invis step: " .. msg, false)
-            end
-        end
-    end)
+    B.physConn = RunService.Heartbeat:Connect(invisStep)
     B.invisBound = true
-    if not B.invisCamBound then
-        B.invisCamBound = true
-        pcall(function()
-            RunService:BindToRenderStep("dnxInvisCam", Enum.RenderPriority.Camera.Value + 1, function(dt)
-                pcall(invisCamStep)
-            end)
-        end)
-    end
-    B.invisActive = true
-    if invisRow then pcall(mark, invisRow, "ON", true) end
-    if failed then
-        print("[dnx] step failed: " .. tostring(failed))
-        say("invisible on, but: " .. failed, false)
-    elseif not ghost or not ghostRoot then
-        say("invisible - camera stays above the ground", true)
-    end
+    if invisRow then mark(invisRow, "ON", true) end
 end
 
 
-function setInvisible(on)
-    if type(invisStart) ~= "function" then
-        say("invisible: a piece of the script is missing - reload the hub", false)
-        return
-    end
-    if not on then
-        B.invisActive = false
-        pcall(sinkEnd)
-        if invisRow then pcall(mark, invisRow, "OFF", false) end
-        return
-    end
-    pcall(sinkEnd)
-    B.invisActive = true
-    local ok = pcall(invisStart)
-    if not ok then
-        B.invisActive = false
-        pcall(sinkEnd)
-        say("invisible failed - reload the hub", false)
-    end
-    if invisRow then pcall(mark, invisRow, B.invisActive and "ON" or "OFF", B.invisActive) end
-end
-
--- the Invisible card's press. it traces every step to the console so a failure
--- names itself instead of dying silently, and the switch is painted from the
--- real state afterwards, so it can only ever show the truth
+-- the Invisible card calls this; it paints the switch from the real state
+-- instead of trusting the click, and reports a failure instead of dying mute
 function invisToggle()
     local row = invisRow
-    print("[dnx] 1 - press reached the invisible card")
-    if not row then print("[dnx] card is gone (invisRow is nil)") return end
-    local on = not (row:GetAttribute("on") == true)
-    print("[dnx] 2 - target state = " .. tostring(on))
-    if type(setInvisible) ~= "function" then
-        print("[dnx] setInvisible is " .. type(setInvisible) .. " - the script loaded broken")
-        say("invisible: reload the hub", false)
-        return
-    end
-    print("[dnx] 3 - clearing anything else first")
-    if on then
-        if B.shadowTarget then
-            print("[dnx] 4 - dropping shadow")
-            if type(stopShadow) == "function" then pcall(stopShadow, true) else print("[dnx] stopShadow is " .. type(stopShadow)) end
-        end
-    else
-        if B.spyTarget then
-            print("[dnx] 4 - dropping spy")
-            if type(stopSpy) == "function" then pcall(stopSpy, false) else print("[dnx] stopSpy is " .. type(stopSpy)) end
-        end
-    end
-    print("[dnx] 5 - calling setInvisible")
-    local ok, err = pcall(setInvisible, on)
-    if not ok then print("[dnx] setInvisible threw: " .. tostring(err)) end
+    local want = not B.invisActive
+    local ok, err = pcall(setInvisible, want)
     local live = B.invisActive and true or false
-    print("[dnx] 6 - finished, live = " .. tostring(live))
-    if live ~= on then pcall(function() row:SetAttribute("on", live) end) end
-    pcall(mark, row, live and "ON" or "OFF", live)
+    if row then
+        pcall(mark, row, live and "ON" or "OFF", live)
+        pcall(function() row:SetAttribute("on", live) end)
+    end
     if not ok then
-        print("[dnx] FAILED: " .. tostring(err))
-        say("invisible failed - " .. tostring(err), false)
+        if type(say) == "function" then say("invisible failed - " .. tostring(err), false) end
     elseif live then
-        say("invisible - your copy stays above the ground", true)
+        if type(say) == "function" then say("invisible on", true) end
     else
-        say("invisible off", false)
+        if type(say) == "function" then say("invisible off", false) end
     end
 end
-
 
 -- spy --------------------------------------------------------------
 -- body stays sunk where I stood (invisibility); the camera - and with it the
@@ -2221,6 +2082,7 @@ function spyCamTarget()
     return asPlayerRef(B.spyTarget)
 end
 
+print("[dnx] step 5 (line 2224)")
 function spyCamHead()
     local t = spyCamTarget()
     local c = t and t.Character
@@ -2530,6 +2392,7 @@ function humanoid()
     return c and c:FindFirstChildOfClass("Humanoid")
 end
 
+print("[dnx] step 6 (line 2533)")
 function applySpeed(v)
     local h = humanoid()
     if h then h.WalkSpeed = v end
@@ -2799,6 +2662,7 @@ function shadowStep()
     end)
 end
 
+print("[dnx] step 7 (line 2802)")
 function startShadow(p, quiet)
     if not p then return false end
     if B.shadowTarget == p and B.shadowConn then return true end
@@ -3248,6 +3112,7 @@ function mvNearest()
     return best
 end
 
+print("[dnx] step 8 (line 3251)")
 function mvCardClick(kind, row)
     for p, st in pairs(B.mv) do
         if st.kind == kind then mvDrop(p) return end
@@ -3451,6 +3316,7 @@ if S.owner then table.insert(S.pages, "dev") end
 S.pageViews = {}
 S.navRows = {}
 
+print("[dnx] step 9 (line 3454)")
 function showPage(name)
     for k, view in pairs(S.pageViews) do
         view.Visible = (k == name)
@@ -4108,6 +3974,7 @@ function bubblePaint()
     return true
 end
 
+print("[dnx] step 10 (line 4111)")
 function bubbleDrop()
     if B.bubbleConn then
         pcall(function() B.bubbleConn:Disconnect() end)
@@ -5220,6 +5087,7 @@ function addFriend(set, id, nm, disp)
 end
 
 -- three independent sources, because any one of them can be blocked
+print("[dnx] step 11 (line 5223)")
 function srcPages(set)
     local got = false
     local pages = LP:GetFriendsAsync()
@@ -6048,6 +5916,7 @@ end
 
 local buildPlayers
 
+print("[dnx] step 12 (line 6051)")
 function playerRow(p, isFriend)
     local row = Instance.new("Frame")
     row.Name = "PRow"
@@ -7818,8 +7687,8 @@ Players.PlayerRemoving:Connect(function(plr) S.peers[plr] = nil end)
 task.spawn(function()
     while true do
         if S.owner and U.devBox and U.devBox.Parent and U.devBox.Parent.Visible and U.win.Visible then
-            S.broadcast(".d0nx " .. tostring(LP.UserId))
-            S.rebuildDev()
+            if S.broadcast then pcall(S.broadcast, ".d0nx " .. tostring(LP.UserId)) end
+            if S.rebuildDev then pcall(S.rebuildDev) end
         end
         task.wait(9)
     end
@@ -8241,7 +8110,10 @@ if S.owner then
         while true do
             local vis = U.devBox and U.devBox.Parent and U.devBox.Parent.Visible and U.win.Visible
             if vis then
-                if S.authFetch() then S.authDraw() end
+                if S.authFetch then
+                    local okf, fres = pcall(S.authFetch)
+                    if okf and fres then pcall(S.authDraw) end
+                end
             end
             task.wait(4)
         end
@@ -8304,7 +8176,7 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v3.5 loaded  -  press J")
+print("dragon0nx hub " .. HUB_VER .. " loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then
     warn("dragon0nx: LOAD ERROR at [" .. tostring(STAGE) .. "] - " .. tostring(LOADERR))
