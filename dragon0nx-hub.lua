@@ -1658,7 +1658,10 @@ function ensureGroups()
     if B.groupsReady then return true end
     local ok = pcall(function()
         local have = {}
-        for _, name in ipairs(B.PhysicsService:GetCollisionGroups()) do have[name] = true end
+        for _, g in ipairs(B.PhysicsService:GetCollisionGroups()) do
+            local nm = type(g) == "table" and (g.name or g.Name) or g
+            if nm then have[nm] = true end
+        end
         if not have[BODY_GROUP] then B.PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
         if not have[PAD_GROUP] then B.PhysicsService:RegisterCollisionGroup(PAD_GROUP) end
         B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, "Default", false)
@@ -1730,7 +1733,23 @@ function makeGhost()
     if not root then return end
 
     local cloneOK, g = pcall(function() return c:Clone() end)
-    if not cloneOK or not g then return end
+    if not cloneOK or not g then
+        -- some games make the character un-clonable; build a bare copy instead
+        g = Instance.new("Model")
+        g.Name = "dnxGhost"
+        local r = Instance.new("Part")
+        r.Name = "HumanoidRootPart"
+        r.Size = Vector3.new(2, 2, 1)
+        r.Transparency = 1
+        r.Anchored = true
+        r.CanCollide = false
+        r.CanQuery = false
+        r.CanTouch = false
+        r.Massless = true
+        r.CFrame = root.CFrame
+        r.Parent = g
+        g.PrimaryPart = r
+    end
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
@@ -1811,7 +1830,7 @@ function makeGhost()
             b.Massless = true
             b.Color = Color3.fromRGB(210, 210, 215)
             b.Parent = g
-            table.insert(ghostPairs, { nil, b })
+            table.insert(ghostPairs, { nil, b, gRoot.CFrame:ToObjectSpace(b.CFrame) })
         end
         visible = 1
     end
@@ -1855,7 +1874,7 @@ function invisStep(dt)
     if base == nil or holdY == nil then return end
 
     -- the virtual head is the only thing that ever rises; the body stays pinned
-    if S.flying then
+    if S and S.flying then
         local held = UIS:GetKeysPressed()
         for _, k in ipairs(held) do
             if k.KeyCode == Enum.KeyCode.Space then
@@ -1896,7 +1915,16 @@ function invisStep(dt)
 
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, holdY, pz) * rot
-    root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+    -- down there the humanoid cannot find a floor it trusts, so its own mover
+    -- stalls and the body stands still. MoveDirection still follows WASD, so
+    -- feed that straight into the body's velocity and walking works again.
+    local mv = hum.MoveDirection
+    if mv.Magnitude > 0.01 and not (S and S.flying) then
+        local sp = hum.WalkSpeed
+        root.AssemblyLinearVelocity = Vector3.new(mv.X * sp, 0, mv.Z * sp)
+    else
+        root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+    end
 
     -- the body is standing on the pad far below; never let the humanoid sink
     -- into the falling state down there or it walks with air control
@@ -2033,30 +2061,23 @@ function setInvisible(on)
 
     makeGhost()
     if not ghost or not ghostRoot then
-        invisCollide(true)
-        pcall(function()
-            local r2 = root.CFrame - root.CFrame.Position
-            root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * r2
-        end)
-        B.invisBaseY = nil
-        B.invisHoldY = nil
-        B.invisActive = false
-        if invisRow then mark(invisRow, "OFF", false) end
+        -- no copy could be made: keep the body sunk anyway, the offset camera
+        -- on the humanoid still gives the same view
         say("could not clone your character")
-        return
     end
     B.lift = 0
     B.liftVel = 0
     if ghostRoot then Camera.CameraSubject = ghostRoot end
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
-        if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
+        if B.invisActive and not (S and S.flying) and input.KeyCode == Enum.KeyCode.Space then
             B.liftVel = 52
         end
     end)
     spinAngle, flipAngle = 0, 0
     B.physConn = RunService.Heartbeat:Connect(invisStep)
     B.invisBound = true
+    pcall(invisStep, 0)
     if invisRow then mark(invisRow, "ON", true) end
 end
 
