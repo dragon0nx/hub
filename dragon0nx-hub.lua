@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.9  |  press J to open / close
-local HUB_VER = "v3.9"
+-- dragon0nx hub  |  v4.0  |  press J to open / close
+local HUB_VER = "v4.0"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1619,7 +1619,6 @@ function setNoclip(on)
 end
 
 local invisRow
-local invisRow
 -- invisible ---------------------------------------------------------
 B.INV_DEPTH = 12
 B.PhysicsService = game:GetService("PhysicsService")
@@ -1658,10 +1657,7 @@ function ensureGroups()
     if B.groupsReady then return true end
     local ok = pcall(function()
         local have = {}
-        for _, g in ipairs(B.PhysicsService:GetCollisionGroups()) do
-            local nm = type(g) == "table" and (g.name or g.Name) or g
-            if nm then have[nm] = true end
-        end
+        for _, name in ipairs(B.PhysicsService:GetCollisionGroups()) do have[name] = true end
         if not have[BODY_GROUP] then B.PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
         if not have[PAD_GROUP] then B.PhysicsService:RegisterCollisionGroup(PAD_GROUP) end
         B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, "Default", false)
@@ -1686,7 +1682,7 @@ function invisCollide(on)
                 part.CollisionGroup = "Default"
             else
                 part.CanQuery = false
-                pcall(function() part.CollisionGroup = (B.groupsReady and BODY_GROUP or "Default") end)
+                part.CollisionGroup = B.groupsReady and BODY_GROUP or "Default"
                 part.CanCollide = (part == root) and B.groupsReady
             end
         end
@@ -1724,32 +1720,9 @@ function makePad(x, y, z)
     return pad
 end
 
-function makeGhost()
-    if ghost then ghost:Destroy() end
-    ghost, ghostRoot = nil, nil
-    B.ghostCleared = nil
-    local c = LP.Character
-    local root = c and c:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-
-    local cloneOK, g = pcall(function() return c:Clone() end)
-    if not cloneOK or not g then
-        -- some games make the character un-clonable; build a bare copy instead
-        g = Instance.new("Model")
-        g.Name = "dnxGhost"
-        local r = Instance.new("Part")
-        r.Name = "HumanoidRootPart"
-        r.Size = Vector3.new(2, 2, 1)
-        r.Transparency = 1
-        r.Anchored = true
-        r.CanCollide = false
-        r.CanQuery = false
-        r.CanTouch = false
-        r.Massless = true
-        r.CFrame = root.CFrame
-        r.Parent = g
-        g.PrimaryPart = r
-    end
+function ghostDress(g)
+    local gRoot = g:FindFirstChild("HumanoidRootPart")
+    if not gRoot then return nil end
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
@@ -1759,10 +1732,6 @@ function makeGhost()
         end
     end
     for _, d in ipairs(strip) do d:Destroy() end
-
-    local gRoot = g:FindFirstChild("HumanoidRootPart")
-    if not gRoot then g:Destroy() return end
-
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("BasePart") then
             d.Anchored = true
@@ -1784,8 +1753,12 @@ function makeGhost()
     gRoot.Transparency = 1
     g.Name = "dnxGhost"
     g.PrimaryPart = gRoot
+    return gRoot
+end
 
-    -- pair each real part with its twin in the copy so the copy can be posed
+-- pair each real part with its twin in the copy so the copy walks and hops
+-- with the body, and keep every other part of the copy riding along with it
+function ghostPairUp(g, gRoot, c)
     ghostPairs = {}
     local pool = {}
     for _, d in ipairs(g:GetDescendants()) do
@@ -1807,9 +1780,70 @@ function makeGhost()
             end
         end
     end
+    -- hair, hats and extra mesh have no twin in the body: hold them at their
+    -- resting spot so they travel with the copy instead of staying behind
+    for _, cand in ipairs(pool) do
+        if cand ~= gRoot then
+            table.insert(ghostPairs, { nil, cand, gRoot.CFrame:ToObjectSpace(cand.CFrame) })
+        end
+    end
+end
 
-    -- if the clone produced nothing visible, build a plain stand-in so the
-    -- camera still has a subject and there is still something on screen
+function makeGhost()
+    if ghost then pcall(function() ghost:Destroy() end) end
+    ghost, ghostRoot, ghostHead = nil, nil, nil
+    B.ghostCleared = nil
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local hum = c:FindFirstChildOfClass("Humanoid")
+
+    -- 1. the character's own copy - exact look, clothes and accessories included
+    local g = nil
+    local cloneOK, clone = pcall(function() return c:Clone() end)
+    if cloneOK and clone and clone:FindFirstChild("HumanoidRootPart") then
+        local v = 0
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then v = v + 1 end
+        end
+        if v > 0 then
+            g = clone
+        else
+            pcall(function() clone:Destroy() end)
+        end
+    elseif clone then
+        pcall(function() clone:Destroy() end)
+    end
+
+    -- 2. the copy came back empty - some games keep the visible body outside
+    --    the character model, so build the player's own avatar from their
+    --    account description instead of showing a blank block stand-in
+    if not g then
+        local ok2, dressed = pcall(function()
+            local desc = Players:GetHumanoidDescriptionFromUserId(LP.UserId)
+            local rig = Enum.HumanoidRigType.R15
+            if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+                rig = Enum.HumanoidRigType.R6
+            end
+            return Players:CreateHumanoidModelFromDescription(desc, rig)
+        end)
+        if ok2 and dressed and dressed:FindFirstChild("HumanoidRootPart") then
+            g = dressed
+        elseif dressed then
+            pcall(function() dressed:Destroy() end)
+        end
+    end
+    if not g then return end
+
+    local gRoot = ghostDress(g)
+    if not gRoot then
+        pcall(function() g:Destroy() end)
+        return
+    end
+    ghostPairUp(g, gRoot, c)
+
+    -- 3. last resort: a plain stand-in so the camera still has a subject and
+    --    there is still something on screen
     local visible = 0
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then visible = visible + 1 end
@@ -1830,9 +1864,8 @@ function makeGhost()
             b.Massless = true
             b.Color = Color3.fromRGB(210, 210, 215)
             b.Parent = g
-            table.insert(ghostPairs, { nil, b, gRoot.CFrame:ToObjectSpace(b.CFrame) })
+            table.insert(ghostPairs, { nil, b, CFrame.new(spec[3]) })
         end
-        visible = 1
     end
 
     ghost, ghostRoot = g, gRoot
@@ -1846,7 +1879,6 @@ function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
-    if not B.invisActive or not B.invisBaseY or not B.invisHoldY then return end
     if not root or not hum then return end
 
     if B.invisBaseY == nil or B.invisHoldY == nil then return end
@@ -1874,7 +1906,7 @@ function invisStep(dt)
     if base == nil or holdY == nil then return end
 
     -- the virtual head is the only thing that ever rises; the body stays pinned
-    if S and S.flying then
+    if S.flying then
         local held = UIS:GetKeysPressed()
         for _, k in ipairs(held) do
             if k.KeyCode == Enum.KeyCode.Space then
@@ -1885,11 +1917,15 @@ function invisStep(dt)
         end
         B.liftVel = 0
     else
-        B.liftVel = B.liftVel - 190 * dt
-        B.lift = B.lift + B.liftVel * dt
-        if B.lift <= 0 then
-            B.lift = 0
-            if B.liftVel < 0 then B.liftVel = 0 end
+        -- a real hop: roblox's own gravity and take-off speed, so the copy
+        -- rises and lands the way a normal jump does instead of snapping about
+        if B.lift > 0 or B.liftVel > 0 then
+            B.liftVel = B.liftVel - 196.2 * dt
+            B.lift = B.lift + B.liftVel * dt
+            if B.lift <= 0 then
+                B.lift = 0
+                B.liftVel = 0
+            end
         end
     end
 
@@ -1899,6 +1935,10 @@ function invisStep(dt)
     local wantOff = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
     if (hum.CameraOffset - wantOff).Magnitude > 0.01 then
         hum.CameraOffset = wantOff
+    end
+    if hum.JumpPower ~= 0 then pcall(function() hum.JumpPower = 0 end) end
+    if hum.UseJumpPower == false and hum.JumpHeight ~= 0 then
+        pcall(function() hum.JumpHeight = 0 end)
     end
 
     local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
@@ -1915,16 +1955,7 @@ function invisStep(dt)
 
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, holdY, pz) * rot
-    -- down there the humanoid cannot find a floor it trusts, so its own mover
-    -- stalls and the body stands still. MoveDirection still follows WASD, so
-    -- feed that straight into the body's velocity and walking works again.
-    local mv = hum.MoveDirection
-    if mv.Magnitude > 0.01 and not (S and S.flying) then
-        local sp = hum.WalkSpeed
-        root.AssemblyLinearVelocity = Vector3.new(mv.X * sp, 0, mv.Z * sp)
-    else
-        root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
-    end
+    root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
     -- the body is standing on the pad far below; never let the humanoid sink
     -- into the falling state down there or it walks with air control
@@ -2001,6 +2032,10 @@ function sinkEnd()
         pcall(function() B.jumpConn:Disconnect() end)
         B.jumpConn = nil
     end
+    if B.jumpConn2 then
+        pcall(function() B.jumpConn2:Disconnect() end)
+        B.jumpConn2 = nil
+    end
     killGhost()
     B.lift = 0
     B.liftVel = 0
@@ -2010,6 +2045,14 @@ function sinkEnd()
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
         hum.CameraOffset = Vector3.new(0, 0, 0)
         Camera.CameraSubject = hum
+        if B.jumpPower0 ~= nil then
+            pcall(function()
+                hum.JumpPower = B.jumpPower0
+                if B.jumpHeight0 ~= nil then hum.JumpHeight = B.jumpHeight0 end
+                if B.useJumpPower0 ~= nil then hum.UseJumpPower = B.useJumpPower0 end
+            end)
+        end
+        B.jumpPower0, B.jumpHeight0, B.useJumpPower0 = nil, nil, nil
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
@@ -2023,6 +2066,14 @@ function sinkEnd()
     B.invisOffset = nil
 end
 
+-- one hop per press: the copy up top jumps, the body down the hole only walks
+function invisHop()
+    if not B.invisActive or S.flying then return end
+    if B.lift > 0.05 then return end
+    B.lift = 0.05
+    B.liftVel = 50
+end
+
 function setInvisible(on)
     B.invisActive = on
     sinkEnd()
@@ -2031,7 +2082,7 @@ function setInvisible(on)
         return
     end
     -- invisibility owns the body's height; a me-mover would fight it
-    if type(B.mvClear) == "function" then pcall(B.mvClear) end
+    if B.mvClear then B.mvClear() end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -2059,25 +2110,43 @@ function setInvisible(on)
     hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
     Camera.CameraSubject = hum
 
+    -- the buried body only walks: switching its own jump off means space hops
+    -- the copy above ground instead of kicking the real body about
+    B.jumpPower0 = hum.JumpPower
+    B.jumpHeight0 = hum.JumpHeight
+    B.useJumpPower0 = hum.UseJumpPower
+    pcall(function()
+        hum.JumpPower = 0
+        hum.JumpHeight = 0
+    end)
+
     makeGhost()
     if not ghost or not ghostRoot then
-        -- no copy could be made: keep the body sunk anyway, the offset camera
-        -- on the humanoid still gives the same view
+        invisCollide(true)
+        pcall(function()
+            local r2 = root.CFrame - root.CFrame.Position
+            root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * r2
+        end)
+        B.invisBaseY = nil
+        B.invisHoldY = nil
+        B.invisActive = false
+        if invisRow then mark(invisRow, "OFF", false) end
         say("could not clone your character")
+        return
     end
     B.lift = 0
     B.liftVel = 0
     if ghostRoot then Camera.CameraSubject = ghostRoot end
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
-        if B.invisActive and not (S and S.flying) and input.KeyCode == Enum.KeyCode.Space then
-            B.liftVel = 52
-        end
+        if input.KeyCode == Enum.KeyCode.Space then invisHop() end
     end)
+    -- JumpRequest still fires when the game has swallowed the space key itself
+    local jok, jconn = pcall(function() return UIS.JumpRequest:Connect(function() invisHop() end) end)
+    if jok then B.jumpConn2 = jconn end
     spinAngle, flipAngle = 0, 0
     B.physConn = RunService.Heartbeat:Connect(invisStep)
     B.invisBound = true
-    pcall(invisStep, 0)
     if invisRow then mark(invisRow, "ON", true) end
 end
 
@@ -2396,7 +2465,7 @@ end
 function startSpy(p)
     B.spyHeld = true
     if B.shadowTarget then stopShadow(true) end
-    if type(B.mvClear) == "function" then pcall(B.mvClear) end
+    if B.mvClear then B.mvClear() end
     stopSpy()
     local spStood = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if spStood then
@@ -2712,7 +2781,7 @@ function startShadow(p, quiet)
     end
     stopShadow(true)
     -- one body, one owner: anything throwing ME around has to let go
-    if type(B.mvClear) == "function" then pcall(B.mvClear) end
+    if B.mvClear then B.mvClear() end
     -- invisibility pins the body to its own recorded floor; one at a time
     if B.spyTarget then stopSpy(true) end
     if B.invisActive then setInvisible(false) end
