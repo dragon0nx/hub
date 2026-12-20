@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.9  |  press J to open / close
-local HUB_VER = "v2.9"
+-- dragon0nx hub  |  v3.0  |  press J to open / close
+local HUB_VER = "v3.0"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1414,6 +1414,9 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
         return true
     end
     S.tints[sw] = paintSwitch
+    pcall(function()
+        row:GetAttributeChangedSignal("on"):Connect(function() pcall(paintSwitch) end)
+    end)
     S.switchPaint = S.switchPaint or {}
     table.insert(S.switchPaint, paintSwitch)
 
@@ -1603,6 +1606,7 @@ B.liftVel = 0
 ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
 ghostPairs = {}
 spinAngle, flipAngle = 0, 0
+B.INV_DEPTH = B.INV_DEPTH or 12
 rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -1859,7 +1863,7 @@ function invisStep(dt)
     -- mouse look, zoom, right-button and first person all keep working, and
     -- nothing can leave the view stuck underground
     if not B.spyTarget and not B.spyCam then
-        local want = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
+        local want = Vector3.new(0, (B.INV_DEPTH or 12) + (B.lift or 0), 0)
         if (hum.CameraOffset - want).Magnitude > 0.01 then
             hum.CameraOffset = want
         end
@@ -1956,16 +1960,18 @@ function sinkEnd()
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
-        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
-        hum.CameraOffset = Vector3.new(0, 0, 0)
-        pcall(function() Camera.CameraSubject = hum end)
+        pcall(function()
+            hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+            hum.CameraOffset = Vector3.new(0, 0, 0)
+        end)
+        pcall(function() if Camera then Camera.CameraSubject = hum end end)
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
         local rot = root.CFrame - root.CFrame.Position
         pcall(function() root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * rot end)
     end
-    invisCollide(true)
+    pcall(invisCollide, true)
     B.invisBaseY = nil
     B.invisHoldY = nil
     B.invisGroundY = nil
@@ -1982,7 +1988,7 @@ function invisCamStep()
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if not hum then return end
-    local want = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
+    local want = Vector3.new(0, (B.INV_DEPTH or 12) + (B.lift or 0), 0)
     if (hum.CameraOffset - want).Magnitude > 0.01 then hum.CameraOffset = want end
     if Camera.CameraType ~= Enum.CameraType.Custom then
         Camera.CameraType = Enum.CameraType.Custom
@@ -1993,8 +1999,9 @@ end
 -- the turn-on body, run under pcall so an error can never leave the card
 -- looking dead with the body already underground
 local function invisStart()
+    local depth = B.INV_DEPTH or 12
     -- invisibility owns the body's height; a me-mover would fight it
-    if B.mvClear then B.mvClear() end
+    if B.mvClear then pcall(B.mvClear) end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -2007,14 +2014,14 @@ local function invisStart()
     B.invisGroundY = gy
     B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
     B.invisBaseY = gy + B.invisOffset
-    B.invisHoldY = gy - B.INV_DEPTH + B.invisOffset
+    B.invisHoldY = gy - depth + B.invisOffset
     B.invisScan = os.clock()
     ensureGroups()
     invisCollide(false)
     -- the pad sits one stud under the sunk feet so the body never falls further
-    makePad(root.Position.X, gy - B.INV_DEPTH - 1, root.Position.Z)
+    makePad(root.Position.X, gy - depth - 1, root.Position.Z)
     B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
-    B.padY = gy - B.INV_DEPTH - 1
+    B.padY = gy - depth - 1
     -- build the copy FIRST, while the body is still standing above ground, so
     -- there is never a frame where the eye looks down into an empty hole
     makeGhost()
@@ -2022,9 +2029,9 @@ local function invisStart()
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
-    hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
     -- focus lifted by the exact bury depth: the view stays at standing height
-    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+    pcall(function() hum.CameraOffset = Vector3.new(0, depth, 0) end)
     if not ghost or not ghostRoot then
         -- the copy is only the picture the eye sees: the body, the pad, the
         -- walking and the camera above ground all work without it
@@ -2035,8 +2042,8 @@ local function invisStart()
     -- subject is the real humanoid: the offset above lifts the focus to
     -- standing height, so the view is above ground while the body is buried
     if hum then
-        pcall(function() Camera.CameraSubject = hum end)
-        pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+        pcall(function() if Camera then Camera.CameraSubject = hum end end)
+        pcall(function() if Camera then Camera.CameraType = Enum.CameraType.Custom end end)
     end
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
@@ -2055,22 +2062,25 @@ local function invisStart()
             end)
         end)
     end
-    if invisRow then mark(invisRow, "ON", true) end
+    if invisRow then pcall(mark, invisRow, "ON", true) end
 end
 
 function setInvisible(on)
     B.invisActive = on
-    sinkEnd()
+    pcall(sinkEnd)
     if not on then
-        if invisRow then mark(invisRow, "OFF", false) end
+        if invisRow then pcall(mark, invisRow, "OFF", false) end
         return
     end
     local ok, err = pcall(invisStart)
     if not ok then
         pcall(sinkEnd)
         B.invisActive = false
-        if invisRow then mark(invisRow, "OFF", false) end
+        if invisRow then pcall(mark, invisRow, "OFF", false) end
         say("invisible failed - " .. tostring(err), false)
+    elseif not B.invisActive then
+        pcall(sinkEnd)
+        if invisRow then pcall(mark, invisRow, "OFF", false) end
     end
 end
 
@@ -2378,7 +2388,7 @@ function startSpy(p)
     B.spyTarget = p
     pcall(function()
         if not B.invisActive then setInvisible(true) end
-        if invisRow then mark(invisRow, "ON", true) end
+        if invisRow then pcall(mark, invisRow, "ON", true) end
     end)
     spyCamOn()
     task.delay(1, function()
@@ -3907,14 +3917,18 @@ end, true, "walkspeed", 16)
 
 U.body = S.bodies.character
 invisRow = card("Invisible", "OFF", function()
-    local on = invisRow:GetAttribute("on")
-    on = not on
+    local on = not invisRow:GetAttribute("on")
     invisRow:SetAttribute("on", on)
-    if on and B.shadowTarget then stopShadow(true) end
-    if not on and B.spyTarget then stopSpy(false) end
-    setInvisible(on)
-    mark(invisRow, on and "ON" or "OFF", on)
-    say(on and "invisible - your copy stays above the ground" or "invisible off", on)
+    local ok, err = pcall(function()
+        if on and B.shadowTarget then stopShadow(true) end
+        if not on and B.spyTarget then stopSpy(false) end
+        setInvisible(on)
+    end)
+    if not ok then say("invisible failed - " .. tostring(err), false) end
+    -- the switch follows the truth, not the click
+    local live = B.invisActive and true or false
+    pcall(mark, invisRow, live and "ON" or "OFF", live)
+    if live then say("invisible - your copy stays above the ground", true) end
 end)
 
 shadowRow = card("Shadow", "locks you at their right side", function()
