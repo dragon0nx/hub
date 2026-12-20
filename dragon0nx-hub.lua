@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.8  |  press J to open / close
-local HUB_VER = "v3.8"
+-- dragon0nx hub  |  v3.9  |  press J to open / close
+local HUB_VER = "v3.9"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1619,6 +1619,7 @@ function setNoclip(on)
 end
 
 local invisRow
+local invisRow
 -- invisible ---------------------------------------------------------
 B.INV_DEPTH = 12
 B.PhysicsService = game:GetService("PhysicsService")
@@ -1728,7 +1729,8 @@ function makeGhost()
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
 
-    local g = c:Clone()
+    local cloneOK, g = pcall(function() return c:Clone() end)
+    if not cloneOK or not g then return end
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
@@ -1871,6 +1873,14 @@ function invisStep(dt)
         end
     end
 
+    -- re-assert the focus lift every frame; a game camera script that writes
+    -- the subject back to the humanoid gets the same view as the copy, and the
+    -- hop rides along so jumping still looks like jumping
+    local wantOff = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
+    if (hum.CameraOffset - wantOff).Magnitude > 0.01 then
+        hum.CameraOffset = wantOff
+    end
+
     local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
     -- the pad is 600 studs wide, so only shove it when the body has actually
     -- travelled far enough to matter - rewriting a huge anchored part's CFrame
@@ -1917,9 +1927,13 @@ function invisStep(dt)
         end
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
             B.ghostCleared = os.clock()
-            local ltm = 0
+            local hideHead = false
+            if ghostHead and ghostHead.Parent and Camera then
+                hideHead = (Camera.CFrame.Position - ghostHead.Position).Magnitude < 1.25
+            end
             for _, d in ipairs(ghost:GetDescendants()) do
                 if d:IsA("BasePart") then
+                    local ltm = (hideHead and d == ghostHead) and 1 or 0
                     if d.LocalTransparencyModifier ~= ltm then d.LocalTransparencyModifier = ltm end
                     if d.Transparency ~= 0 and d.Name ~= "HumanoidRootPart" and d.Transparency > 0.05 then
                         d.Transparency = 0
@@ -2013,7 +2027,8 @@ function setInvisible(on)
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
     hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    hum.CameraOffset = Vector3.new(0, 0, 0)
+    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+    Camera.CameraSubject = hum
 
     makeGhost()
     if not ghost or not ghostRoot then
