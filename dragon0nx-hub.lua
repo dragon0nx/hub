@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v3.0  |  press J to open / close
-local HUB_VER = "v3.0"
+-- dragon0nx hub  |  v3.1  |  press J to open / close
+local HUB_VER = "v3.1"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1612,6 +1612,10 @@ rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 -- the real floor under a point, ignoring the body, the ghost and the pad
 function groundUnder(pos)
+    if not rayParams then
+        rayParams = RaycastParams.new()
+        rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    end
     local skip = {}
     if LP.Character then table.insert(skip, LP.Character) end
     if ghost then table.insert(skip, ghost) end
@@ -2052,7 +2056,17 @@ local function invisStart()
         end
     end)
     spinAngle, flipAngle = 0, 0
-    B.physConn = RunService:Heartbeat:Connect(invisStep)
+    B.physConn = RunService:Heartbeat:Connect(function(dt)
+        local sok, serr = pcall(invisStep, dt)
+        if not sok then
+            local msg = tostring(serr)
+            if B.invisErrMsg ~= msg or (os.clock() - (B.invisErrAt or 0)) > 3 then
+                B.invisErrMsg = msg
+                B.invisErrAt = os.clock()
+                say("invis step: " .. msg, false)
+            end
+        end
+    end)
     B.invisBound = true
     if not B.invisCamBound then
         B.invisCamBound = true
@@ -3917,6 +3931,7 @@ end, true, "walkspeed", 16)
 
 U.body = S.bodies.character
 invisRow = card("Invisible", "OFF", function()
+  local okAll, errAll = pcall(function()
     local on = not invisRow:GetAttribute("on")
     invisRow:SetAttribute("on", on)
     local ok, err = pcall(function()
@@ -3929,6 +3944,8 @@ invisRow = card("Invisible", "OFF", function()
     local live = B.invisActive and true or false
     pcall(mark, invisRow, live and "ON" or "OFF", live)
     if live then say("invisible - your copy stays above the ground", true) end
+  end)
+  if not okAll then say("invisible: " .. tostring(errAll), false) end
 end)
 
 shadowRow = card("Shadow", "locks you at their right side", function()
@@ -8191,6 +8208,6 @@ Players.PlayerRemoving:Connect(function()
 end)
 
 pcall(warn300)
-print("dragon0nx hub v4.2 loaded  -  press J")
+print("dragon0nx hub v3.1 loaded  -  press J")
 end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
 if not LOADOK then warn("dragon0nx: LOAD ERROR - " .. tostring(LOADERR)) end
