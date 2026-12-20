@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v2.7  |  press J to open / close
-local HUB_VER = "v2.7"
+-- dragon0nx hub  |  v2.8  |  press J to open / close
+local HUB_VER = "v2.8"
 local LOADOK, LOADERR = xpcall(function()
 UIS = game:GetService("UserInputService")
 B = {}
@@ -1851,6 +1851,25 @@ function invisStep(dt)
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
+    -- the camera stays on the HUMANOID, never on the copy: the copy is only
+    -- the picture the eye sees. CameraOffset lifts the camera's focus by
+    -- exactly the depth the body is buried (plus any jump lift), so the view
+    -- sits above ground at normal standing height with the normal camera -
+    -- mouse look, zoom, right-button and first person all keep working, and
+    -- nothing can leave the view stuck underground
+    if not B.spyTarget and not B.spyCam then
+        local want = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
+        if (hum.CameraOffset - want).Magnitude > 0.01 then
+            hum.CameraOffset = want
+        end
+        if Camera.CameraSubject ~= hum then
+            pcall(function() Camera.CameraSubject = hum end)
+        end
+        if Camera.CameraType ~= Enum.CameraType.Custom then
+            pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+        end
+    end
+
     -- the body is standing on the pad far below; never let the humanoid sink
     -- into the falling state down there or it walks with air control
     if B.lift <= 0.02 then
@@ -1891,12 +1910,6 @@ function invisStep(dt)
                 end
             end
         end
-        if not B.spyTarget then
-            local subject = ghostHead or ghostRoot
-            if Camera.CameraSubject ~= subject then
-                Camera.CameraSubject = subject
-            end
-        end
     end
 end
 
@@ -1930,7 +1943,7 @@ function sinkEnd()
     if hum then
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
         hum.CameraOffset = Vector3.new(0, 0, 0)
-        Camera.CameraSubject = hum
+        pcall(function() Camera.CameraSubject = hum end)
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and B.invisBaseY then
@@ -1973,13 +1986,16 @@ function setInvisible(on)
     makePad(root.Position.X, gy - B.INV_DEPTH - 1, root.Position.Z)
     B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
     B.padY = gy - B.INV_DEPTH - 1
+    -- build the copy FIRST, while the body is still standing above ground, so
+    -- there is never a frame where the eye looks down into an empty hole
+    makeGhost()
+
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
     hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    hum.CameraOffset = Vector3.new(0, 0, 0)
-
-    makeGhost()
+    -- focus lifted by the exact bury depth: the view stays at standing height
+    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
     if not ghost or not ghostRoot then
         invisCollide(true)
         pcall(function()
@@ -1995,7 +2011,12 @@ function setInvisible(on)
     end
     B.lift = 0
     B.liftVel = 0
-    if ghostRoot then Camera.CameraSubject = ghostRoot end
+    -- subject is the real humanoid: the offset above lifts the focus to
+    -- standing height, so the view is above ground while the body is buried
+    if hum then
+        pcall(function() Camera.CameraSubject = hum end)
+        pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+    end
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
         if B.invisActive and not S.flying and input.KeyCode == Enum.KeyCode.Space then
