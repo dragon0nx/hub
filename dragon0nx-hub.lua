@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v4.0  |  press J to open / close
-local HUB_VER = "v4.0"
+-- dragon0nx hub  |  v4.1  |  press J to open / close
+local HUB_VER = "v4.1"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1635,7 +1635,7 @@ B.spyTarget = nil
 B.spyCam = nil
 B.lift = 0
 B.liftVel = 0
-ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
+ghost, ghostRoot, ghostHead, ghostPad, ghostLid = nil, nil, nil, nil, nil
 ghostPairs = {}
 spinAngle, flipAngle = 0, 0
 rayParams = RaycastParams.new()
@@ -1647,6 +1647,7 @@ function groundUnder(pos)
     if LP.Character then table.insert(skip, LP.Character) end
     if ghost then table.insert(skip, ghost) end
     if ghostPad then table.insert(skip, ghostPad) end
+    if ghostLid then table.insert(skip, ghostLid) end
     rayParams.FilterDescendantsInstances = skip
     local hit = workspace:Raycast(Vector3.new(pos.X, pos.Y + 4, pos.Z), Vector3.new(0, -500, 0), rayParams)
     if hit then return hit.Position.Y end
@@ -1692,7 +1693,8 @@ end
 function killGhost()
     if ghost then pcall(function() ghost:Destroy() end) end
     if ghostPad then pcall(function() ghostPad:Destroy() end) end
-    ghost, ghostRoot, ghostHead, ghostPad = nil, nil, nil, nil
+    if ghostLid then pcall(function() ghostLid:Destroy() end) end
+    ghost, ghostRoot, ghostHead, ghostPad, ghostLid = nil, nil, nil, nil, nil
     ghostPairs = {}
 end
 
@@ -1720,6 +1722,30 @@ function makePad(x, y, z)
     return pad
 end
 
+-- an invisible ceiling just over the buried body's head: it only collides with
+-- the body, so the hidden humanoid cannot hop up out of the floor even if the
+-- game springs a jump of its own
+function makeLid(x, y, z)
+    if ghostLid and ghostLid.Parent then
+        ghostLid.CFrame = CFrame.new(x, y, z)
+        return ghostLid
+    end
+    local lid = Instance.new("Part")
+    lid.Name = "dnxLid"
+    lid.Size = Vector3.new(600, 2, 600)
+    lid.Anchored = true
+    lid.CanCollide = true
+    lid.CanQuery = false
+    lid.CanTouch = false
+    lid.CastShadow = false
+    lid.Transparency = 1
+    if B.groupsReady then lid.CollisionGroup = PAD_GROUP end
+    lid.CFrame = CFrame.new(x, y, z)
+    lid.Parent = workspace
+    ghostLid = lid
+    return lid
+end
+
 function ghostDress(g)
     local gRoot = g:FindFirstChild("HumanoidRootPart")
     if not gRoot then return nil end
@@ -1739,7 +1765,8 @@ function ghostDress(g)
             d.CanQuery = false
             d.CanTouch = false
             d.Massless = true
-            d.Transparency = 0
+            -- keep whatever transparency the part already has, so helper boxes
+            -- the game leaves invisible stay invisible on the copy
             -- roblox fades your own body out in first person; the copy is not
             -- your body as far as it is concerned, so this makes it show anyway
             d.LocalTransparencyModifier = 0
@@ -1798,19 +1825,33 @@ function makeGhost()
     if not root then return end
     local hum = c:FindFirstChildOfClass("Humanoid")
 
-    -- 1. the character's own copy - exact look, clothes and accessories included
+    -- 1. the character's own copy - exact look, clothes, tail and accessories
+    --    included. lots of games mark the character not-archivable so Clone()
+    --    hands back nothing; flip that on just for the copy and put it straight
+    --    back, so the ghost is the real in-game avatar and not a blank rig
     local g = nil
-    local cloneOK, clone = pcall(function() return c:Clone() end)
-    if cloneOK and clone and clone:FindFirstChild("HumanoidRootPart") then
+    local function visibleParts(model)
         local v = 0
-        for _, d in ipairs(clone:GetDescendants()) do
-            if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then v = v + 1 end
+        for _, d in ipairs(model:GetDescendants()) do
+            if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart"
+                and d.Transparency < 0.98
+                and d.Size.X > 0 and d.Size.Y > 0 and d.Size.Z > 0 then
+                v = v + 1
+            end
         end
-        if v > 0 then
-            g = clone
-        else
-            pcall(function() clone:Destroy() end)
-        end
+        return v
+    end
+    local function cloneChar()
+        local arch
+        pcall(function() arch = c.Archivable end)
+        if arch == false then pcall(function() c.Archivable = true end) end
+        local ok, clone = pcall(function() return c:Clone() end)
+        if arch == false then pcall(function() c.Archivable = false end) end
+        return ok and clone or nil
+    end
+    local clone = cloneChar()
+    if clone and clone:FindFirstChild("HumanoidRootPart") and visibleParts(clone) > 0 then
+        g = clone
     elseif clone then
         pcall(function() clone:Destroy() end)
     end
@@ -1953,17 +1994,28 @@ function invisStep(dt)
         makePad(px, floorY, pz)
     end
 
+    -- the lid: an invisible ceiling a hair above the buried body's head, moved
+    -- with the floor so it rides stairs and never lets the body rise out
+    local lidY = holdY + (root.Size.Y * 0.5) + 1.15
+    if not ghostLid or not ghostLid.Parent or not B.lidAt
+        or (Vector3.new(px, 0, pz) - B.lidAt).Magnitude > 60
+        or math.abs(lidY - (B.lidY or lidY)) > 0.05 then
+        B.lidAt = Vector3.new(px, 0, pz)
+        B.lidY = lidY
+        makeLid(px, lidY, pz)
+    end
+
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(px, holdY, pz) * rot
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
 
     -- the body is standing on the pad far below; never let the humanoid sink
-    -- into the falling state down there or it walks with air control
-    if B.lift <= 0.02 then
-        local st = hum:GetState()
-        if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown then
-            hum:ChangeState(Enum.HumanoidStateType.Running)
-        end
+    -- into the falling state down there or it walks with air control, and put
+    -- it straight back to Running if anything ever starts a jump down there
+    local st = hum:GetState()
+    if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown
+        or st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Landed then
+        hum:ChangeState(Enum.HumanoidStateType.Running)
     end
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
@@ -1995,9 +2047,6 @@ function invisStep(dt)
                 if d:IsA("BasePart") then
                     local ltm = (hideHead and d == ghostHead) and 1 or 0
                     if d.LocalTransparencyModifier ~= ltm then d.LocalTransparencyModifier = ltm end
-                    if d.Transparency ~= 0 and d.Name ~= "HumanoidRootPart" and d.Transparency > 0.05 then
-                        d.Transparency = 0
-                    end
                 end
             end
         end
@@ -2064,14 +2113,29 @@ function sinkEnd()
     B.invisHoldY = nil
     B.invisGroundY = nil
     B.invisOffset = nil
+    B.lidAt, B.lidY = nil, nil
 end
 
--- one hop per press: the copy up top jumps, the body down the hole only walks
+-- one hop per press: the copy up top jumps like a normal jump, the body down
+-- the hole only walks (and has a lid over its head so it stays down there)
 function invisHop()
     if not B.invisActive or S.flying then return end
     if B.lift > 0.05 then return end
+    -- take-off speed is the humanoid's own JumpPower, or worked out from
+    -- JumpHeight when the game uses that instead, so the hop reaches exactly
+    -- the height a normal jump does and stairs and ledges are as climbable
+    local v = 50
+    if B.useJumpPower0 == false then
+        local jh = tonumber(B.jumpHeight0) or 0
+        if jh > 0 then v = math.sqrt(2 * 196.2 * jh) end
+    else
+        local jp = tonumber(B.jumpPower0) or 0
+        if jp > 0 then v = jp end
+    end
+    if v < 20 then v = 20 end
+    if v > 140 then v = 140 end
     B.lift = 0.05
-    B.liftVel = 50
+    B.liftVel = v
 end
 
 function setInvisible(on)
@@ -2103,6 +2167,10 @@ function setInvisible(on)
     makePad(root.Position.X, gy - B.INV_DEPTH - 1, root.Position.Z)
     B.padAt = Vector3.new(root.Position.X, 0, root.Position.Z)
     B.padY = gy - B.INV_DEPTH - 1
+    local lidY0 = B.invisHoldY + (root.Size.Y * 0.5) + 1.15
+    makeLid(root.Position.X, lidY0, root.Position.Z)
+    B.lidAt = Vector3.new(root.Position.X, 0, root.Position.Z)
+    B.lidY = lidY0
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
 
