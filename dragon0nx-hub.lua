@@ -1683,7 +1683,7 @@ function invisCollide(on)
                 part.CollisionGroup = "Default"
             else
                 part.CanQuery = false
-                part.CollisionGroup = B.groupsReady and BODY_GROUP or "Default"
+                pcall(function() part.CollisionGroup = (B.groupsReady and BODY_GROUP or "Default") end)
                 part.CanCollide = (part == root) and B.groupsReady
             end
         end
@@ -1827,6 +1827,7 @@ function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not B.invisActive or not B.invisBaseY or not B.invisHoldY then return end
     if not root or not hum then return end
 
     if B.invisBaseY == nil or B.invisHoldY == nil then return end
@@ -2002,7 +2003,7 @@ function setInvisible(on)
         return
     end
     -- invisibility owns the body's height; a me-mover would fight it
-    if B.mvClear then B.mvClear() end
+    if type(B.mvClear) == "function" then pcall(B.mvClear) end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -2374,7 +2375,7 @@ end
 function startSpy(p)
     B.spyHeld = true
     if B.shadowTarget then stopShadow(true) end
-    if B.mvClear then B.mvClear() end
+    if type(B.mvClear) == "function" then pcall(B.mvClear) end
     stopSpy()
     local spStood = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
     if spStood then
@@ -2690,7 +2691,7 @@ function startShadow(p, quiet)
     end
     stopShadow(true)
     -- one body, one owner: anything throwing ME around has to let go
-    if B.mvClear then B.mvClear() end
+    if type(B.mvClear) == "function" then pcall(B.mvClear) end
     -- invisibility pins the body to its own recorded floor; one at a time
     if B.spyTarget then stopSpy(true) end
     if B.invisActive then setInvisible(false) end
