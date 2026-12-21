@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.0  |  press J to open / close
-local HUB_VER = "v5.0"
+-- dragon0nx hub  |  v5.1  |  press J to open / close
+local HUB_VER = "v5.1"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4481,55 +4481,177 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
 end)
 
 -- Ragdoll ------------------------------------------------------------
--- flops your own character onto the floor and stands it back up again.
--- Tap the card, tap its ... keybind button and press any key, or click
--- the card itself. Only ever touches your own body.
+-- Blocky Ragdoll : flops your own character flat on the floor as one
+-- rigid body and keeps it lying there until you turn the switch off.
+-- Floppy Ragdoll : the same flop, but both arms come loose instead of
+-- being solid - ball joints at the shoulders, elbows and wrists and no
+-- collision on the arm parts - so they swing and flop around on the
+-- ground until you turn the switch off.
+-- Tap a card, or tap its ... keybind button and press any key.
+-- Only ever touches your own body.
 B.ragdollOn = false
+B.floppyOn = false
+B.ragConn = nil
+B.flopSaved = nil
 
-function applyRagdoll()
+local FLOP_ARM_JOINTS = {
+    LeftShoulder = true, RightShoulder = true,
+    LeftElbow = true, RightElbow = true,
+    LeftWrist = true, RightWrist = true,
+    ["Left Shoulder"] = true, ["Right Shoulder"] = true,
+    ["Left Elbow"] = true, ["Right Elbow"] = true,
+    ["Left Wrist"] = true, ["Right Wrist"] = true,
+}
+
+local function ragParts()
     local mc = LP.Character
-    if not mc then return end
-    local hum = mc:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    if B.ragdollOn then
+    local hum = mc and mc:FindFirstChildOfClass("Humanoid")
+    return mc, hum
+end
+
+-- straight back out of the physics state and up on your feet again
+local function ragStandUp(hum)
+    pcall(function()
+        if hum.PlatformStand then hum.PlatformStand = false end
+        local st = hum:GetState()
+        if st == Enum.HumanoidStateType.Physics or st == Enum.HumanoidStateType.GettingUp then
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
+    end)
+end
+
+-- put every arm joint back exactly the way the game made it
+function flopRestoreArms()
+    local data = B.flopSaved
+    if not data then return end
+    B.flopSaved = nil
+    for _, rec in ipairs(data.joints) do
+        pcall(function()
+            if rec.bs then rec.bs:Destroy() end
+            if rec.a0 then rec.a0:Destroy() end
+            if rec.a1 then rec.a1:Destroy() end
+            if rec.motor and rec.motor.Parent then
+                rec.motor.Part0 = rec.p0
+                rec.motor.Part1 = rec.p1
+                rec.motor.C0 = rec.c0
+                rec.motor.C1 = rec.c1
+            end
+        end)
+    end
+    for _, rec in ipairs(data.parts) do
+        pcall(function()
+            if rec.part and rec.part.Parent then rec.part.CanCollide = rec.collide end
+        end)
+    end
+end
+
+-- let both arms go loose: the solid shoulder/elbow/wrist motors are
+-- unhooked and replaced with ball joints, and the arm parts stop colliding
+-- so they hang straight through the floor and the body instead of propping
+function flopArms(mc)
+    if B.flopSaved and B.flopSaved.char == mc then return end
+    flopRestoreArms()
+    local data = { char = mc, joints = {}, parts = {}, seen = {} }
+    B.flopSaved = data
+    for _, d in ipairs(mc:GetDescendants()) do
+        if d:IsA("Motor6D") and FLOP_ARM_JOINTS[d.Name] and d.Part0 and d.Part1 then
+            local p0, p1 = d.Part0, d.Part1
+            local c0, c1 = d.C0, d.C1
+            local a0 = Instance.new("Attachment")
+            a0.Name = "dragon0nxFlop0"
+            a0.CFrame = c0
+            a0.Parent = p0
+            local a1 = Instance.new("Attachment")
+            a1.Name = "dragon0nxFlop1"
+            a1.CFrame = c1
+            a1.Parent = p1
+            local bs = Instance.new("BallSocketConstraint")
+            bs.Name = "dragon0nxFlop"
+            bs.Attachment0 = a0
+            bs.Attachment1 = a1
+            bs.LimitsEnabled = true
+            bs.UpperAngle = 100
+            bs.TwistLimitsEnabled = true
+            bs.TwistLowerAngle = -60
+            bs.TwistUpperAngle = 60
+            bs.Restitution = 0.1
+            bs.Parent = d
+            table.insert(data.joints, {
+                motor = d, p0 = p0, p1 = p1, c0 = c0, c1 = c1,
+                a0 = a0, a1 = a1, bs = bs,
+            })
+            d.Part0 = nil
+            d.Part1 = nil
+            if not data.seen[p1] then
+                data.seen[p1] = true
+                table.insert(data.parts, { part = p1, collide = p1.CanCollide })
+                pcall(function() p1.CanCollide = false end)
+            end
+        end
+    end
+end
+
+-- keeps you down. the game stands the humanoid back up whenever it likes,
+-- so the flop is simply put back on again every single frame while a
+-- ragdoll switch is on - it is not allowed to wear off.
+function applyRagdoll()
+    local mc, hum = ragParts()
+    if not mc or not hum then return end
+    if B.ragdollOn or B.floppyOn then
+        if not B.ragConn then
+            B.ragConn = RunService.Heartbeat:Connect(function()
+                if B.ragdollOn or B.floppyOn then pcall(applyRagdoll) end
+            end)
+        end
         if B.invisActive then return end
         pcall(function()
-            hum.PlatformStand = true
+            if B.floppyOn then
+                if not B.flopSaved or B.flopSaved.char ~= mc then flopArms(mc) end
+            else
+                flopRestoreArms()
+            end
+            if hum.PlatformStand ~= true then hum.PlatformStand = true end
             if hum:GetState() ~= Enum.HumanoidStateType.Physics then
                 hum:ChangeState(Enum.HumanoidStateType.Physics)
             end
         end)
     else
-        pcall(function()
-            if hum.PlatformStand then hum.PlatformStand = false end
-            local st = hum:GetState()
-            if st == Enum.HumanoidStateType.Physics then
-                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-            end
-        end)
+        if B.ragConn then B.ragConn:Disconnect() B.ragConn = nil end
+        pcall(flopRestoreArms)
+        ragStandUp(hum)
     end
 end
 
 function setRagdoll(on)
     B.ragdollOn = on and true or false
-    if ragdollRow then mark(ragdollRow, B.ragdollOn and "ON" or "OFF", B.ragdollOn) end
-    if B.ragConn then B.ragConn:Disconnect() B.ragConn = nil end
-    if B.ragdollOn then
-        -- the game can force the humanoid back upright whenever it likes,
-        -- so keep putting the flop back on while the switch is on
-        B.ragConn = RunService.Heartbeat:Connect(function()
-            local now = os.clock()
-            if now - B.ragTick < 0.2 then return end
-            B.ragTick = now
-            pcall(applyRagdoll)
-        end)
+    if B.ragdollOn and B.floppyOn then
+        B.floppyOn = false
+        if floppyRow then mark(floppyRow, "OFF", false) end
     end
+    if ragdollRow then mark(ragdollRow, B.ragdollOn and "ON" or "OFF", B.ragdollOn) end
     pcall(applyRagdoll)
 end
 
-ragdollRow = card("Ragdoll", "OFF", function()
+function setFloppy(on)
+    B.floppyOn = on and true or false
+    if B.floppyOn and B.ragdollOn then
+        B.ragdollOn = false
+        if ragdollRow then mark(ragdollRow, "OFF", false) end
+    end
+    if floppyRow then mark(floppyRow, B.floppyOn and "ON" or "OFF", B.floppyOn) end
+    pcall(applyRagdoll)
+end
+
+ragdollRow = card("Blocky Ragdoll", "OFF", function()
     setRagdoll(not B.ragdollOn)
-    say(B.ragdollOn and "ragdoll on" or "ragdoll off", true)
+    say(B.ragdollOn and "blocky ragdoll on - stays down till you turn it off"
+        or "blocky ragdoll off", true)
+end)
+
+floppyRow = card("Floppy Ragdoll", "OFF", function()
+    setFloppy(not B.floppyOn)
+    say(B.floppyOn and "floppy ragdoll on - arms loose, stays down till you turn it off"
+        or "floppy ragdoll off", true)
 end)
 
 -- name bubble -------------------------------------------------------
