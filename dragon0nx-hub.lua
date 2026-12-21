@@ -5473,7 +5473,7 @@ B.profGui = Instance.new("ScreenGui")
 B.profGui.Name = "dragon0nxProfile"
 B.profGui.ResetOnSpawn = false
 B.profGui.IgnoreGuiInset = true
-B.profGui.DisplayOrder = 90
+B.profGui.DisplayOrder = 1001
 B.profGui.Parent = game.CoreGui
 
 profPanel = Instance.new("Frame")
@@ -6202,8 +6202,9 @@ function playerRow(p, isFriend)
         go.ZIndex = 4
         go.Parent = row
         corner(go, 7)
-        local gid = (not p.Character) and S.presenceById[p.UserId]
-        if gid then
+        local isHere = (typeof(p) == "Instance") and p:IsA("Player")
+        local gid = (not isHere) and S.presenceById[p.UserId]
+        if gid and not isHere then
             go.Text = "join"
             go.MouseButton1Click:Connect(function() B.joinFriend(gid) end)
         else
