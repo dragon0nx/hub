@@ -1,5 +1,5 @@
 -- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.1"
+local HUB_VER = "v4.2"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7745,33 +7745,53 @@ if S.owner then
                 corner(row, 7)
                 stroke(row, CLR.line, 1)
                 local nm = Instance.new("TextLabel")
-                nm.Size = UDim2.new(1, -86, 1, 0)
+                nm.Size = UDim2.new(1, -134, 1, 0)
                 nm.Position = UDim2.fromOffset(10, 0)
                 nm.BackgroundTransparency = 1
                 nm.Font = Enum.Font.GothamBold
-                nm.TextSize = 11
+                nm.TextSize = 12
                 nm.TextXAlignment = Enum.TextXAlignment.Left
                 nm.TextColor3 = CLR.txt
                 nm.TextTruncate = Enum.TextTruncate.AtEnd
                 nm.Text = plr.DisplayName .. " (@" .. plr.Name .. ")"
                 nm.Parent = row
-                local kill = Instance.new("TextButton")
-                kill.Size = UDim2.fromOffset(72, 32)
-                kill.Position = UDim2.new(1, -74, 0, 0)
-                kill.BackgroundTransparency = 1
-                kill.BorderSizePixel = 0
-                kill.AutoButtonColor = false
-                kill.Font = Enum.Font.GothamBold
-                kill.TextSize = 11
-                kill.TextColor3 = CLR.pink
-                kill.Text = "disable"
-                kill.Parent = row
-                kill.MouseButton1Click:Connect(function()
-                    S.broadcast(".d0nxoff " .. tostring(plr.UserId))
-                    kill.Text = "sent"
-                    task.delay(2, function()
-                        if kill.Parent then kill.Text = "disable" end
-                    end)
+                local yn = Instance.new("TextButton")
+                yn.Size = UDim2.fromOffset(70, 24)
+                yn.Position = UDim2.new(1, -74, 0, 4)
+                yn.BackgroundColor3 = CLR.green
+                yn.BackgroundTransparency = 0.1
+                yn.BorderSizePixel = 0
+                yn.AutoButtonColor = false
+                yn.Font = Enum.Font.GothamBold
+                yn.TextSize = 12
+                yn.TextColor3 = CLR.bg
+                yn.Text = "✓ let in"
+                yn.Parent = row
+                corner(yn, 6)
+                local nn = Instance.new("TextButton")
+                nn.Size = UDim2.fromOffset(42, 24)
+                nn.Position = UDim2.new(1, -120, 0, 4)
+                nn.BackgroundColor3 = CLR.red
+                nn.BackgroundTransparency = 0.1
+                nn.BorderSizePixel = 0
+                nn.AutoButtonColor = false
+                nn.Font = Enum.Font.GothamBold
+                nn.TextSize = 12
+                nn.TextColor3 = CLR.bg
+                nn.Text = "✗ no"
+                nn.Parent = row
+                corner(nn, 6)
+                yn.MouseButton1Click:Connect(function()
+                    if S.broadcast then pcall(S.broadcast, ".d0nxok " .. tostring(plr.UserId)) end
+                    if S.broadcast then pcall(S.broadcast, ".d0nxon " .. tostring(plr.UserId)) end
+                    if S.authPush then pcall(S.authPush, tostring(plr.UserId), "o") end
+                    pcall(say, "let " .. tostring(plr.DisplayName) .. " in", true)
+                end)
+                nn.MouseButton1Click:Connect(function()
+                    if S.broadcast then pcall(S.broadcast, ".d0nxno " .. tostring(plr.UserId)) end
+                    if S.broadcast then pcall(S.broadcast, ".d0nxoff " .. tostring(plr.UserId)) end
+                    if S.authPush then pcall(S.authPush, tostring(plr.UserId), "x") end
+                    pcall(say, "blocked " .. tostring(plr.DisplayName), false)
                 end)
                 table.insert(S.peerRows, row)
             end
@@ -7837,13 +7857,32 @@ S.onChat = function(plr, msg)
         if id == tostring(LP.UserId) and not S.owner then
             S.locked = true
             U.win.Visible = false
+            if S.authDeny then pcall(S.authDeny) end
             say("disabled by dev")
+        end
+        return
+    end
+    if string.sub(m, 1, 7) == ".d0nxok" then
+        local id = string.sub(m, 8)
+        if id == tostring(LP.UserId) and not S.owner then
+            S.locked = false
+            if S.authGrant then pcall(S.authGrant) end
+        end
+        return
+    end
+    if string.sub(m, 1, 7) == ".d0nxno" then
+        local id = string.sub(m, 8)
+        if id == tostring(LP.UserId) and not S.owner then
+            if S.authDeny then pcall(S.authDeny) end
         end
         return
     end
     if string.sub(m, 1, 7) == ".d0nxon" then
         local id = string.sub(m, 8)
-        if id == tostring(LP.UserId) then S.locked = false end
+        if id == tostring(LP.UserId) and not S.owner then
+            S.locked = false
+            if S.authGrant then pcall(S.authGrant) end
+        end
         return
     end
     if string.sub(m, 1, 5) ~= ".d0nx" then return end
@@ -8039,11 +8078,11 @@ S.authPoll = function()
     local st = d[tostring(LP.UserId)]
     if st == "o" then
         if not S.authOK then
-            S.authOK = true
-            if S.lockFrame then S.lockFrame.Visible = false end
-            if U.win then U.win.Visible = true end
-            pcall(say, "approved - welcome", true)
-            print("dragon0nx: approved - the menu is open")
+            if S.authGrant then pcall(S.authGrant) else
+                S.authOK = true
+                if S.lockFrame then S.lockFrame.Visible = false end
+                if U.win then U.win.Visible = true end
+            end
         end
     elseif st == "x" then
         if S.authOK then
@@ -8062,22 +8101,48 @@ S.authPoll = function()
     end
 end
 
+S.authGrant = function()
+    local first = not S.authOK
+    S.authOK = true
+    S.locked = false
+    if S.lockFrame then S.lockFrame.Visible = false end
+    if U.win then U.win.Visible = true end
+    if first then
+        pcall(say, "approved - welcome", true)
+        print("dragon0nx: approved - the menu is open")
+    end
+end
+
+S.authDeny = function()
+    S.authOK = false
+    S.locked = true
+    if U.win then U.win.Visible = false end
+    if not S.lockFrame then
+        if S.authBuildLock then pcall(S.authBuildLock) end
+    end
+    if S.lockFrame then S.lockFrame.Visible = true end
+    S.authFace("not accepted", "dragon0nx has not let you in - still watching for the check mark", CLR.red)
+end
+
 S.authStart = function()
     if S.owner then return end
     S.authBuildLock()
     if U.win then U.win.Visible = false end
     task.spawn(function()
         S.authBeat()
+        if S.broadcast then pcall(S.broadcast, ".d0nx " .. tostring(LP.UserId)) end
         S.authPoll()
         local n = 0
         while true do
             n = n + 1
             if S.authOK then
                 task.wait(25)
+                if S.broadcast then pcall(S.broadcast, ".d0nx " .. tostring(LP.UserId)) end
                 if n % 2 == 0 then S.authBeat() end
                 S.authPoll()
             else
                 task.wait(n <= 10 and 5 or 15)
+                if S.broadcast then pcall(S.broadcast, ".d0nx " .. tostring(LP.UserId)) end
                 if n % 2 == 0 then S.authBeat() end
                 S.authPoll()
             end
