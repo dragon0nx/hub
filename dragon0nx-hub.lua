@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.3  |  press J to open / close
-local HUB_VER = "v5.3"
+-- dragon0nx hub  |  v5.4  |  press J to open / close
+local HUB_VER = "v5.4"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1696,9 +1696,11 @@ function invisCollide(on)
                 -- switch's own setting back right after this
                 part.CollisionGroup = "Default"
             else
+                -- full noclip while invisible: nothing down there can block it
                 part.CanQuery = false
+                part.CanTouch = false
                 part.CollisionGroup = B.groupsReady and BODY_GROUP or "Default"
-                part.CanCollide = (part == root) and B.groupsReady
+                part.CanCollide = false
             end
         end
     end
@@ -2354,51 +2356,134 @@ function invisStep(dt)
 
     if B.invisBaseY == nil or B.invisHoldY == nil then return end
 
-    -- the body sinks where I stand, exactly like invisible; nothing about it
-    -- leaves my spot - only the camera travels to the person being spied on
-    local watch = root.Position
-    local px, pz = watch.X, watch.Z
-    -- re-read the floor from ABOVE the surface, never from the sunken body: a ray
-    -- cast from 12 studs underground starts inside the floor part and misses it,
-    -- so the base crept downwards and took the copy and the camera with it
-    if os.clock() - (B.invisScan or 0) > 0.25 then
-        B.invisScan = os.clock()
-        local from = (B.invisGroundY or B.invisBaseY or watch.Y) + 2
-        local gy = groundUnder(Vector3.new(px, from, pz))
-        if gy and math.abs(gy - (B.invisGroundY or gy)) < 40 then
-            B.invisGroundY = gy
-            B.invisBaseY = gy + (B.invisOffset or 3)
-            B.invisHoldY = gy - B.INV_DEPTH + (B.invisOffset or 3)
-            B.padAt = nil
+    local off = B.invisOffset or 3
+
+    -- rays for the copy above ground ignore the buried body, the copy itself
+    -- and the two helper bricks under the floor
+    local skip = {}
+    if LP.Character then table.insert(skip, LP.Character) end
+    if ghost then table.insert(skip, ghost) end
+    if ghostPad then table.insert(skip, ghostPad) end
+    if ghostLid then table.insert(skip, ghostLid) end
+    -- people: solid to the copy only while the Hitbox card is on
+    if not B.hitboxOn then
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= LP and pl.Character then table.insert(skip, pl.Character) end
         end
     end
-    local base = B.invisBaseY
-    local holdY = B.invisHoldY
-    if base == nil or holdY == nil then return end
+    rayParams.FilterDescendantsInstances = skip
 
-    -- the virtual head is the only thing that ever rises; the body stays pinned
+    local function floorBelow(x, z, fromY, dist)
+        local hit = workspace:Raycast(Vector3.new(x, fromY, z), Vector3.new(0, -dist, 0), rayParams)
+        if hit then return hit.Position.Y end
+        return nil
+    end
+
+    -- how far the copy can walk in a straight line before a wall stops it:
+    -- checked a little above a stair step and at chest height, so small steps
+    -- are walked up but walls, railings and furniture block it like a player
+    local function clearMove(fx, fz, dx, dz, feetY)
+        local d = math.sqrt(dx * dx + dz * dz)
+        if d < 0.0001 then return 0 end
+        local dir = Vector3.new(dx / d, 0, dz / d)
+        local best = d
+        local rad = 1.1
+        local heights = { feetY + 2.25, feetY + 3.6, feetY + off * 2 - 0.3 }
+        for _, hy in ipairs(heights) do
+            local org = Vector3.new(fx, hy, fz) + dir * 0.05
+            local hit = workspace:Raycast(org, dir * (d + rad), rayParams)
+            if hit then
+                local free = hit.Distance - rad + 0.05
+                if free < 0 then free = 0 end
+                if free < best then best = free end
+            end
+        end
+        return best
+    end
+
+    -- the walk sim starts where the body stands the first time it goes under
+    if not B.gInit then
+        B.gInit = true
+        B.gx, B.gz = root.Position.X, root.Position.Z
+        B.gFeet = B.invisGroundY or (B.invisBaseY - off)
+        B.gVy = 0
+        B.gGrounded = true
+        B.gYaw = nil
+        B.gJumpYaw = nil
+    end
+
+    local gx, gz = B.gx, B.gz
+    local feet = B.gFeet
+    local vy = B.gVy or 0
+    local grounded = B.gGrounded and true or false
+
+    -- the humanoid's own move signal: the game's controls already turned the
+    -- keys into a camera-relative direction, so walking feels the same
+    local mv = hum.MoveDirection
+    local mx, mz = mv.X, mv.Z
+    local ml = math.sqrt(mx * mx + mz * mz)
+    if ml > 0.001 and not S.flying then
+        local spd = tonumber(hum.WalkSpeed) or 16
+        if spd > 0 then
+            local stepX = mx / ml * spd * dt
+            local stepZ = mz / ml * spd * dt
+            local okX = clearMove(gx, gz, stepX, 0, feet)
+            gx = gx + ((stepX >= 0) and okX or -okX)
+            local okZ = clearMove(gx, gz, 0, stepZ, feet)
+            gz = gz + ((stepZ >= 0) and okZ or -okZ)
+        end
+    end
+
+    local gy
     if S.flying then
+        -- the Fly card still raises the copy while space is held
         local held = UIS:GetKeysPressed()
         for _, k in ipairs(held) do
             if k.KeyCode == Enum.KeyCode.Space then
-                B.lift = B.lift + B.flySpeed * dt
+                B.lift = (B.lift or 0) + B.flySpeed * dt
             elseif k.KeyCode == Enum.KeyCode.LeftControl then
-                B.lift = math.max(0, B.lift - B.flySpeed * dt)
+                B.lift = math.max(0, (B.lift or 0) - B.flySpeed * dt)
             end
         end
         B.liftVel = 0
+        gy = floorBelow(gx, gz, feet + 200, 400) or B.invisGroundY or feet
+        feet = gy + (B.lift or 0)
+        vy = 0
+        grounded = true
     else
-        -- a real hop: roblox's own gravity and take-off speed, so the copy
-        -- rises and lands the way a normal jump does instead of snapping about
-        if B.lift > 0 or B.liftVel > 0 then
-            B.liftVel = B.liftVel - 196.2 * dt
-            B.lift = B.lift + B.liftVel * dt
-            if B.lift <= 0 then
-                B.lift = 0
-                B.liftVel = 0
+        -- ground under the copy: a stair step is anything up to 2 studs,
+        -- anything lower than that is a ledge and the copy falls off it
+        local fBel = floorBelow(gx, gz, feet + 2.1, 2.9)
+        if grounded then
+            if fBel and fBel >= feet - 0.7 then
+                feet = fBel
+            else
+                grounded = false
+                vy = 0
             end
         end
+        if not grounded then
+            vy = vy - 196.2 * dt
+            local nextFeet = feet + vy * dt
+            local f2 = floorBelow(gx, gz, feet + 2.1, 400)
+            if vy <= 0 and f2 and nextFeet <= f2 then
+                nextFeet = f2
+                vy = 0
+                grounded = true
+            end
+            feet = nextFeet
+        end
+        gy = floorBelow(gx, gz, feet + 2.1, 400) or B.invisGroundY or feet
     end
+
+    B.gx, B.gz, B.gFeet, B.gVy, B.gGrounded = gx, gz, feet, vy, grounded
+    B.invisGroundY = gy
+    local base = gy + off
+    local holdY = gy - B.INV_DEPTH + off
+    B.invisBaseY = base
+    B.invisHoldY = holdY
+    B.lift = math.max(0, feet - gy)
+    B.liftVel = vy
 
     -- re-assert the focus lift every frame; a game camera script that writes
     -- the subject back to the humanoid gets the same view as the copy, and the
@@ -2412,51 +2497,51 @@ function invisStep(dt)
         pcall(function() hum.JumpHeight = 0 end)
     end
 
-    local floorY = (B.invisGroundY or (holdY - 4)) - B.INV_DEPTH - 1
-    -- the pad is 600 studs wide, so only shove it when the body has actually
-    -- travelled far enough to matter - rewriting a huge anchored part's CFrame
-    -- sixty times a second is what made walking feel heavy
+    local floorY = gy - B.INV_DEPTH - 1
     if not ghostPad or not ghostPad.Parent or not B.padAt
-        or (Vector3.new(px, 0, pz) - B.padAt).Magnitude > 60
+        or (Vector3.new(gx, 0, gz) - B.padAt).Magnitude > 60
         or math.abs(floorY - (B.padY or floorY)) > 3 then
-        B.padAt = Vector3.new(px, 0, pz)
+        B.padAt = Vector3.new(gx, 0, gz)
         B.padY = floorY
-        makePad(px, floorY, pz)
+        makePad(gx, floorY, gz)
     end
 
-    -- the lid: an invisible ceiling a hair above the buried body's head, moved
-    -- with the floor so it rides stairs and never lets the body rise out
     local lidY = holdY + (root.Size.Y * 0.5) + 1.15
     if not ghostLid or not ghostLid.Parent or not B.lidAt
-        or (Vector3.new(px, 0, pz) - B.lidAt).Magnitude > 60
+        or (Vector3.new(gx, 0, gz) - B.lidAt).Magnitude > 60
         or math.abs(lidY - (B.lidY or lidY)) > 0.05 then
-        B.lidAt = Vector3.new(px, 0, pz)
+        B.lidAt = Vector3.new(gx, 0, gz)
         B.lidY = lidY
-        makeLid(px, lidY, pz)
+        makeLid(gx, lidY, gz)
     end
 
-    -- keep the buried body bolt upright: only its facing (yaw) is kept, so it
-    -- can never tip, roll or spin down there and the copy above ground can
-    -- never copy a fallen-over pose
-    local look = root.CFrame.LookVector
-    -- shift lock: the buried body - and the copy above ground with it - turns
-    -- to face where the camera is looking, exactly like a normal shift lock
-    if B.invisShift and Camera then
-        local cl = Camera.CFrame.LookVector
-        if cl.X * cl.X + cl.Z * cl.Z > 0.0001 then look = cl end
+    -- facing: the body's own facing on the ground, or the camera's in shift
+    -- lock. in the air the take-off facing is held, so a jump can never spin
+    -- the copy around
+    local airborne = (not grounded) or (B.lift > 0.02)
+    local yaw = B.gYaw or 0
+    if airborne and B.gJumpYaw then
+        yaw = B.gJumpYaw
+    else
+        local look = root.CFrame.LookVector
+        if B.invisShift and Camera then
+            local cl = Camera.CFrame.LookVector
+            if cl.X * cl.X + cl.Z * cl.Z > 0.04 then look = cl end
+        end
+        if look.X * look.X + look.Z * look.Z > 0.0001 then
+            yaw = math.atan2(-look.X, -look.Z)
+        end
+        if grounded and B.lift <= 0.02 then B.gJumpYaw = yaw end
     end
-    local yaw = 0
-    if look.X * look.X + look.Z * look.Z > 0.0001 then
-        yaw = math.atan2(-look.X, -look.Z)
-    end
-    local upright = CFrame.new(px, holdY, pz) * CFrame.Angles(0, yaw, 0)
+    B.gYaw = yaw
+
+    local upright = CFrame.new(gx, holdY, gz) * CFrame.Angles(0, yaw, 0)
     root.CFrame = upright
-    root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+    root.AssemblyLinearVelocity = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
 
-    -- the body is standing on the pad far below; never let the humanoid sink
-    -- into the falling state down there or it walks with air control, and put
-    -- it straight back to Running if anything ever starts a jump down there
+    -- the buried body is full noclip down there; put the humanoid straight
+    -- back to Running so it keeps walking and never sinks into a falling state
     local st = hum:GetState()
     if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown
         or st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Landed then
@@ -2468,13 +2553,12 @@ function invisStep(dt)
         makeGhost()
     end
     if ghost and ghostRoot then
-        local showY = base + B.lift
-        local gRootCF = CFrame.new(px, showY, pz) * CFrame.Angles(0, yaw, 0)
+        local showY = feet + off
+        local gRootCF = CFrame.new(gx, showY, gz) * CFrame.Angles(0, yaw, 0)
         ghostRoot.CFrame = gRootCF
         -- in the air the copy keeps the exact pose it took off with and just
         -- rises and falls; only while standing on the ground does it copy the
         -- walking pose, so a jump can never flip or crumple it
-        local airborne = (B.lift > 0.02) or (B.liftVel > 0.02)
         for i = 1, #ghostPairs do
             local pair = ghostPairs[i]
             local real, twin = pair[1], pair[2]
@@ -2482,8 +2566,8 @@ function invisStep(dt)
                 if not airborne and real and real.Parent then
                     pair[3] = root.CFrame:ToObjectSpace(real.CFrame)
                 end
-                local off = pair[3]
-                if off then twin.CFrame = gRootCF * off end
+                local poff = pair[3]
+                if poff then twin.CFrame = gRootCF * poff end
             end
         end
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
@@ -2549,6 +2633,10 @@ function sinkEnd()
     killGhost()
     B.lift = 0
     B.liftVel = 0
+    B.gInit = nil
+    B.gVy = 0
+    B.gGrounded = nil
+    B.gJumpYaw = nil
     local c = LP.Character
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
@@ -2598,6 +2686,7 @@ end
 function invisHop()
     if not B.invisActive or S.flying then return end
     if B.lift > 0.05 then return end
+    if B.gInit and B.gGrounded == false then return end
     -- take-off speed is the humanoid's own JumpPower, or worked out from
     -- JumpHeight when the game uses that instead, so the hop reaches exactly
     -- the height a normal jump does and stairs and ledges are as climbable
@@ -2611,6 +2700,9 @@ function invisHop()
     end
     if v < 20 then v = 20 end
     if v > 140 then v = 140 end
+    B.gJumpYaw = B.gYaw
+    B.gVy = v
+    B.gGrounded = false
     B.lift = 0.05
     B.liftVel = v
 end
@@ -2638,6 +2730,12 @@ function setInvisible(on)
     B.invisBaseY = gy + B.invisOffset
     B.invisHoldY = gy - B.INV_DEPTH + B.invisOffset
     B.invisScan = os.clock()
+    -- the walk sim starts fresh: the copy above ground walks the real map
+    B.gInit = nil
+    B.gVy = 0
+    B.gGrounded = true
+    B.gJumpYaw = nil
+    B.gYaw = nil
     ensureGroups()
     invisCollide(false)
     -- the pad sits one stud under the sunk feet so the body never falls further
