@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.4  |  press J to open / close
-local HUB_VER = "v5.4"
+-- dragon0nx hub  |  v5.5  |  press J to open / close
+local HUB_VER = "v5.5"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2479,7 +2479,14 @@ function invisStep(dt)
     B.gx, B.gz, B.gFeet, B.gVy, B.gGrounded = gx, gz, feet, vy, grounded
     B.invisGroundY = gy
     local base = gy + off
-    local holdY = gy - B.INV_DEPTH + off
+    -- the buried body holds the exact height it was switched on at: however
+    -- high the copy above ground climbs, the body underneath never rides up
+    -- or down - it only follows side to side, so it can never poke through
+    -- the floor and be seen
+    if B.invisHoldY0 == nil then
+        B.invisHoldY0 = B.invisHoldY or (gy - B.INV_DEPTH + off)
+    end
+    local holdY = B.invisHoldY0
     B.invisBaseY = base
     B.invisHoldY = holdY
     B.lift = math.max(0, feet - gy)
@@ -2488,7 +2495,7 @@ function invisStep(dt)
     -- re-assert the focus lift every frame; a game camera script that writes
     -- the subject back to the humanoid gets the same view as the copy, and the
     -- hop rides along so jumping still looks like jumping
-    local wantOff = Vector3.new(0, B.INV_DEPTH + B.lift, 0)
+    local wantOff = Vector3.new(0, (feet + off) - holdY, 0)
     if (hum.CameraOffset - wantOff).Magnitude > 0.01 then
         hum.CameraOffset = wantOff
     end
@@ -2497,7 +2504,7 @@ function invisStep(dt)
         pcall(function() hum.JumpHeight = 0 end)
     end
 
-    local floorY = gy - B.INV_DEPTH - 1
+    local floorY = holdY - off - 1
     if not ghostPad or not ghostPad.Parent or not B.padAt
         or (Vector3.new(gx, 0, gz) - B.padAt).Magnitude > 60
         or math.abs(floorY - (B.padY or floorY)) > 3 then
@@ -2543,8 +2550,8 @@ function invisStep(dt)
     -- the buried body is full noclip down there; put the humanoid straight
     -- back to Running so it keeps walking and never sinks into a falling state
     local st = hum:GetState()
-    if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown
-        or st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Landed then
+    if st ~= Enum.HumanoidStateType.Running and st ~= Enum.HumanoidStateType.Seated
+        and st ~= Enum.HumanoidStateType.Dead and st ~= Enum.HumanoidStateType.Climbing then
         hum:ChangeState(Enum.HumanoidStateType.Running)
     end
 
@@ -2653,7 +2660,12 @@ function sinkEnd()
         B.jumpPower0, B.jumpHeight0, B.useJumpPower0 = nil, nil, nil
     end
     if hum then
-        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true) end)
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
+        end)
     end
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and (dropPos or B.invisBaseY) then
@@ -2676,6 +2688,7 @@ function sinkEnd()
     pcall(applyHitbox)
     B.invisBaseY = nil
     B.invisHoldY = nil
+    B.invisHoldY0 = nil
     B.invisGroundY = nil
     B.invisOffset = nil
     B.lidAt, B.lidY = nil, nil
@@ -2729,6 +2742,9 @@ function setInvisible(on)
     B.invisOffset = math.max(root.Position.Y - gy, hum.HipHeight or 2)
     B.invisBaseY = gy + B.invisOffset
     B.invisHoldY = gy - B.INV_DEPTH + B.invisOffset
+    -- the height the buried body stays at for the whole session: the copy
+    -- above ground may climb as high as it likes, this number never changes
+    B.invisHoldY0 = B.invisHoldY
     B.invisScan = os.clock()
     -- the walk sim starts fresh: the copy above ground walks the real map
     B.gInit = nil
@@ -2764,6 +2780,16 @@ function setInvisible(on)
         -- no jump state at all down there: space only lifts the copy above
         -- ground, the buried body never kicks, tips or hops
         hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+        -- and no falling states: a body with every part non-collidable looks
+        -- airborne to the humanoid, so it kept flickering between Freefall
+        -- and Running every frame - that restarted the animation nonstop
+        -- (the outfit's idle never played and the limbs flapped about)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
+        if hum:GetState() ~= Enum.HumanoidStateType.Running then
+            hum:ChangeState(Enum.HumanoidStateType.Running)
+        end
     end)
 
     makeGhost()
@@ -2781,6 +2807,9 @@ function setInvisible(on)
             hum.JumpHeight = B.jumpHeight0 or hum.JumpHeight
             hum.UseJumpPower = (B.useJumpPower0 == nil) and hum.UseJumpPower or B.useJumpPower0
             hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
         end)
         B.invisBaseY = nil
         B.invisHoldY = nil
