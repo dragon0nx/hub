@@ -1,5 +1,5 @@
 -- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.3"
+local HUB_VER = "v4.4"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7766,77 +7766,142 @@ if S.owner then
     S.devNote.Text = "scanning this server..."
     S.devNote.Parent = devBox
 
+    S.devList = Instance.new("Frame")
+    S.devList.Size = UDim2.new(1, 0, 0, 0)
+    S.devList.AutomaticSize = Enum.AutomaticSize.Y
+    S.devList.BackgroundTransparency = 1
+    S.devList.BorderSizePixel = 0
+    S.devList.Parent = devBox
+    list(S.devList, 6)
+
+    S.devVerdict = {}
+
+    -- an answer is repeated a few times, because one chat line can be missed
+    S.devTell = function(plr, tag)
+        task.spawn(function()
+            for _ = 1, 3 do
+                if S.broadcast then pcall(S.broadcast, tag .. tostring(plr.UserId)) end
+                task.wait(1.5)
+            end
+        end)
+    end
+
+    S.devLetIn = function(plr)
+        local id = tostring(plr.UserId)
+        S.devVerdict[id] = "o"
+        S.authStatus = S.authStatus or {}
+        S.authStatus[id] = "o"
+        S.devTell(plr, ".d0nxok ")
+        S.devTell(plr, ".d0nxon ")
+        if S.authPush then pcall(S.authPush, id, "o") end
+        pcall(say, "let " .. tostring(plr.DisplayName) .. " in", true)
+        if S.rebuildDev then pcall(S.rebuildDev) end
+    end
+
+    S.devBlock = function(plr)
+        local id = tostring(plr.UserId)
+        S.devVerdict[id] = "x"
+        S.authStatus = S.authStatus or {}
+        S.authStatus[id] = "x"
+        S.devTell(plr, ".d0nxno ")
+        if S.authPush then pcall(S.authPush, id, "x") end
+        pcall(say, "blocked " .. tostring(plr.DisplayName), false)
+        if S.rebuildDev then pcall(S.rebuildDev) end
+    end
+
     S.rebuildDev = function()
         for _, r in ipairs(S.peerRows) do pcall(function() r:Destroy() end) end
         S.peerRows = {}
-        local n = 0
-        for plr in pairs(S.peers) do
-            if plr and plr.Parent then
-                n = n + 1
-                local row = Instance.new("Frame")
-                row.Size = UDim2.new(1, 0, 0, 32)
-                row.BackgroundColor3 = CLR.card
-                row.BackgroundTransparency = 0.15
-                row.BorderSizePixel = 0
-                row.Parent = devBox
-                corner(row, 7)
-                stroke(row, CLR.line, 1)
-                local nm = Instance.new("TextLabel")
-                nm.Size = UDim2.new(1, -134, 1, 0)
-                nm.Position = UDim2.fromOffset(10, 0)
-                nm.BackgroundTransparency = 1
-                nm.Font = Enum.Font.GothamBold
-                nm.TextSize = 12
-                nm.TextXAlignment = Enum.TextXAlignment.Left
-                nm.TextColor3 = CLR.txt
-                nm.TextTruncate = Enum.TextTruncate.AtEnd
-                nm.Text = plr.DisplayName .. " (@" .. plr.Name .. ")"
-                nm.Parent = row
-                local yn = Instance.new("TextButton")
-                yn.Size = UDim2.fromOffset(70, 24)
-                yn.Position = UDim2.new(1, -74, 0, 4)
-                yn.BackgroundColor3 = CLR.green
-                yn.BackgroundTransparency = 0.1
-                yn.BorderSizePixel = 0
-                yn.AutoButtonColor = false
-                yn.Font = Enum.Font.GothamBold
-                yn.TextSize = 12
-                yn.TextColor3 = CLR.bg
-                yn.Text = "✓ let in"
-                yn.Parent = row
-                corner(yn, 6)
-                local nn = Instance.new("TextButton")
-                nn.Size = UDim2.fromOffset(42, 24)
-                nn.Position = UDim2.new(1, -120, 0, 4)
-                nn.BackgroundColor3 = CLR.red
-                nn.BackgroundTransparency = 0.1
-                nn.BorderSizePixel = 0
-                nn.AutoButtonColor = false
-                nn.Font = Enum.Font.GothamBold
-                nn.TextSize = 12
-                nn.TextColor3 = CLR.bg
-                nn.Text = "✗ no"
-                nn.Parent = row
-                corner(nn, 6)
-                yn.MouseButton1Click:Connect(function()
-                    if S.broadcast then pcall(S.broadcast, ".d0nxok " .. tostring(plr.UserId)) end
-                    if S.broadcast then pcall(S.broadcast, ".d0nxon " .. tostring(plr.UserId)) end
-                    if S.authPush then pcall(S.authPush, tostring(plr.UserId), "o") end
-                    pcall(say, "let " .. tostring(plr.DisplayName) .. " in", true)
-                end)
-                nn.MouseButton1Click:Connect(function()
-                    if S.broadcast then pcall(S.broadcast, ".d0nxno " .. tostring(plr.UserId)) end
-                    if S.broadcast then pcall(S.broadcast, ".d0nxoff " .. tostring(plr.UserId)) end
-                    if S.authPush then pcall(S.authPush, tostring(plr.UserId), "x") end
-                    pcall(say, "blocked " .. tostring(plr.DisplayName), false)
-                end)
-                table.insert(S.peerRows, row)
-            end
+        local found = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP then table.insert(found, plr) end
         end
-        if n == 0 then
-            S.devNote.Text = "nobody else is answering yet"
+        table.sort(found, function(a, b)
+            local av = S.devVerdict[tostring(a.UserId)]
+            local bv = S.devVerdict[tostring(b.UserId)]
+            if av ~= bv then return av == "o" end
+            return string.lower(a.Name) < string.lower(b.Name)
+        end)
+        for _, plr in ipairs(found) do
+            local id = tostring(plr.UserId)
+            local v = S.devVerdict[id]
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, 0, 0, 40)
+            row.BackgroundColor3 = CLR.card
+            row.BackgroundTransparency = 0.15
+            row.BorderSizePixel = 0
+            row.Parent = S.devList
+            corner(row, 7)
+            if v == "o" then stroke(row, CLR.green, 1) else stroke(row, CLR.line, 1) end
+            table.insert(S.peerRows, row)
+
+            local nm = Instance.new("TextLabel")
+            nm.Size = UDim2.new(1, -172, 0, 15)
+            nm.Position = UDim2.fromOffset(10, 4)
+            nm.BackgroundTransparency = 1
+            nm.Font = Enum.Font.GothamBold
+            nm.TextSize = 12
+            nm.TextXAlignment = Enum.TextXAlignment.Left
+            nm.TextTruncate = Enum.TextTruncate.AtEnd
+            nm.TextColor3 = CLR.txt
+            nm.Text = tostring(plr.DisplayName) .. "  (@" .. tostring(plr.Name) .. ")"
+            nm.Parent = row
+
+            local sub = Instance.new("TextLabel")
+            sub.Size = UDim2.new(1, -172, 0, 12)
+            sub.Position = UDim2.fromOffset(10, 21)
+            sub.BackgroundTransparency = 1
+            sub.Font = Enum.Font.Gotham
+            sub.TextSize = 11
+            sub.TextXAlignment = Enum.TextXAlignment.Left
+            sub.TextTruncate = Enum.TextTruncate.AtEnd
+            sub.Parent = row
+            if v == "o" then
+                sub.Text = "✓ allowed - can use the script"
+                sub.TextColor3 = CLR.green
+            elseif v == "x" then
+                sub.Text = "✗ blocked - waiting box stays shut"
+                sub.TextColor3 = CLR.red
+            elseif S.peers[plr] then
+                sub.Text = "hub is running - waiting for your answer"
+                sub.TextColor3 = CLR.txt
+            else
+                sub.Text = "in this server - running the hub?"
+                sub.TextColor3 = CLR.muted
+            end
+
+            local function devBtn(txt, w, off, col, fn)
+                local b = Instance.new("TextButton")
+                b.Size = UDim2.fromOffset(w, 26)
+                b.Position = UDim2.new(1, off, 0, 7)
+                b.BackgroundColor3 = CLR.card
+                b.BackgroundTransparency = 0.35
+                b.BorderSizePixel = 0
+                b.AutoButtonColor = false
+                b.Font = Enum.Font.GothamBold
+                b.TextSize = 12
+                b.TextColor3 = col
+                b.Text = txt
+                b.Parent = row
+                corner(b, 6)
+                stroke(b, CLR.line, 1)
+                b.MouseButton1Click:Connect(fn)
+                return b
+            end
+
+            devBtn("view", 42, -164, CLR.txt, function() openProfile(plr) end)
+            devBtn("✓", 30, -118, CLR.green, function() S.devLetIn(plr) end)
+            devBtn("✗", 30, -84, CLR.red, function() S.devBlock(plr) end)
+        end
+        if #found == 0 then
+            S.devNote.Text = "you are alone in this server"
         else
-            S.devNote.Text = n .. " hub user(s) found in this server"
+            local nAllowed, nBlocked = 0, 0
+            for _, plr in ipairs(found) do
+                local v = S.devVerdict[tostring(plr.UserId)]
+                if v == "o" then nAllowed = nAllowed + 1 elseif v == "x" then nBlocked = nBlocked + 1 end
+            end
+            S.devNote.Text = #found .. " other player(s) here  -  " .. nAllowed .. " let in  -  " .. nBlocked .. " blocked"
         end
     end
 
@@ -7856,6 +7921,13 @@ if S.owner then
     U.devRefresh.MouseButton1Click:Connect(function()
         if S.broadcast then S.broadcast(".d0nx " .. tostring(LP.UserId)) end
         if S.rebuildDev then S.rebuildDev() end
+        task.spawn(function()
+            if S.authFetch then
+                local okf, fres = pcall(S.authFetch)
+                if okf and fres and S.authDraw then pcall(S.authDraw) end
+            end
+            if S.rebuildDev then pcall(S.rebuildDev) end
+        end)
     end)
 
     heading("restore everyone", devBox)
@@ -7931,8 +8003,14 @@ end
 for _, plr in ipairs(Players:GetPlayers()) do
     plr.Chatted:Connect(S.onChat)
 end
-Players.PlayerAdded:Connect(function(plr) plr.Chatted:Connect(S.onChat) end)
-Players.PlayerRemoving:Connect(function(plr) S.peers[plr] = nil end)
+Players.PlayerAdded:Connect(function(plr)
+    plr.Chatted:Connect(S.onChat)
+    if S.rebuildDev then pcall(S.rebuildDev) end
+end)
+Players.PlayerRemoving:Connect(function(plr)
+    S.peers[plr] = nil
+    if S.rebuildDev then pcall(S.rebuildDev) end
+end)
 
 task.spawn(function()
     while true do
@@ -8198,6 +8276,8 @@ S.authPush = function(id, v)
 end
 
 S.authMark = function(id, v)
+    if S.devVerdict then S.devVerdict[tostring(id)] = v end
+    if S.rebuildDev then pcall(S.rebuildDev) end
     for _, u in ipairs(S.authUsers or {}) do
         if u.id == id then u.s = v end
     end
