@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v4.8  |  press J to open / close
-local HUB_VER = "v4.8"
+-- dragon0nx hub  |  v4.9  |  press J to open / close
+local HUB_VER = "v4.9"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2182,6 +2182,12 @@ function makeGhost()
 
     if not g then return end
 
+    local gRoot = g:FindFirstChild("HumanoidRootPart")
+    if not gRoot then
+        pcall(function() g:Destroy() end)
+        return
+    end
+
     -- 3. last resort: a plain stand-in so the camera still has a subject and
     --    there is still something on screen
     local visible = 0
@@ -2208,6 +2214,9 @@ function makeGhost()
         end
     end
 
+    local dressed = ghostDress(g)
+    if dressed then gRoot = dressed end
+    ghostPairUp(g, gRoot, c)
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
     B.ghostFor = LP.Character
@@ -2531,6 +2540,15 @@ function setInvisible(on)
         pcall(function()
             local r2 = root.CFrame - root.CFrame.Position
             root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * r2
+        end)
+        pcall(function()
+            hum.CameraOffset = Vector3.zero
+            Camera.CameraSubject = hum
+            hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+            hum.JumpPower = B.jumpPower0 or hum.JumpPower
+            hum.JumpHeight = B.jumpHeight0 or hum.JumpHeight
+            hum.UseJumpPower = (B.useJumpPower0 == nil) and hum.UseJumpPower or B.useJumpPower0
+            hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
         end)
         B.invisBaseY = nil
         B.invisHoldY = nil
