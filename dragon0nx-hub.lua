@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.7"
+-- dragon0nx hub  |  v4.8  |  press J to open / close
+local HUB_VER = "v4.8"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1871,15 +1871,30 @@ end
 function ghostDress(g)
     local gRoot = g:FindFirstChild("HumanoidRootPart")
     if not gRoot then return nil end
+    local keepHum = g:FindFirstChildOfClass("Humanoid")
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
-        if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Humanoid") or d:IsA("Animator")
+        if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Animator")
             or d:IsA("BodyPosition") or d:IsA("BodyVelocity") or d:IsA("BodyGyro")
             or d:IsA("BodyAngularVelocity") or d:IsA("AlignPosition") or d:IsA("AlignOrientation") then
             table.insert(strip, d)
         end
     end
     for _, d in ipairs(strip) do d:Destroy() end
+    -- the Humanoid stays: roblox only paints a Shirt / Pants / face decal onto
+    -- a model that has one. a humanoid on anchored parts just stands there
+    if keepHum then
+        pcall(function()
+            keepHum.WalkSpeed = 0
+            keepHum.JumpPower = 0
+            keepHum.JumpHeight = 0
+            keepHum.PlatformStand = true
+            keepHum.AutoRotate = false
+            keepHum.BreakJointsOnDeath = false
+            keepHum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+            keepHum.HealthDisplayType = Enum.HumanoidHealthDisplayType.Never
+        end)
+    end
     for _, d in ipairs(g:GetDescendants()) do
         if d:IsA("BasePart") then
             d.Anchored = true
@@ -1893,8 +1908,10 @@ function ghostDress(g)
             -- your body as far as it is concerned, so this makes it show anyway
             d.LocalTransparencyModifier = 0
             d.CastShadow = false
-        elseif d:IsA("Decal") then
-            d.Transparency = 0
+        elseif d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") then
+            pcall(function() d.Transparency = 0 end)
+        elseif d:IsA("Decal") or d:IsA("Texture") then
+            pcall(function() d.Transparency = 0 end)
         elseif d:IsA("BillboardGui") or d:IsA("TextLabel") then
             pcall(function() d.Enabled = false end)
         end
@@ -1947,11 +1964,21 @@ function makeGhost()
     if not root then return end
     local hum = c:FindFirstChildOfClass("Humanoid")
 
-    -- 1. the character's own copy - exact look, clothes, tail and accessories
-    --    included. lots of games mark the character not-archivable so Clone()
-    --    hands back nothing; flip that on just for the copy and put it straight
-    --    back, so the ghost is the real in-game avatar and not a blank rig
-    local g = nil
+    -- what the body is actually wearing right now. the copy has to match this,
+    -- not a blank account rig
+    local bodyShirt = c:FindFirstChildOfClass("Shirt")
+    local bodyPants = c:FindFirstChildOfClass("Pants")
+    local bodyGraphic = c:FindFirstChildOfClass("ShirtGraphic")
+    local needClothes = false
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic")
+            or d:IsA("Accessory") or d:IsA("Accoutrement")
+            or ((d:IsA("Decal") or d:IsA("Texture")) and d.Transparency < 1) then
+            needClothes = true
+            break
+        end
+    end
+
     local function visibleParts(model)
         local v = 0
         for _, d in ipairs(model:GetDescendants()) do
@@ -1963,6 +1990,108 @@ function makeGhost()
         end
         return v
     end
+    local function clothesCount(model)
+        local n = 0
+        for _, d in ipairs(model:GetDescendants()) do
+            if d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic")
+                or d:IsA("Accessory") or d:IsA("Accoutrement")
+                or ((d:IsA("Decal") or d:IsA("Texture")) and d.Transparency < 1) then
+                n = n + 1
+            end
+        end
+        return n
+    end
+    local function hasRoot(model)
+        return model ~= nil and model:FindFirstChild("HumanoidRootPart") ~= nil
+    end
+    -- R6 and R15 name the same body part differently, so match by family
+    local FAMILY = {
+        Torso = "torso", UpperTorso = "torso", LowerTorso = "torso",
+        Head = "head",
+        ["Left Arm"] = "larm", LeftUpperArm = "larm", LeftLowerArm = "larm", ["Left Hand"] = "larm",
+        ["Right Arm"] = "rarm", RightUpperArm = "rarm", RightLowerArm = "rarm", ["Right Hand"] = "rarm",
+        ["Left Leg"] = "lleg", LeftUpperLeg = "lleg", LeftLowerLeg = "lleg", ["Left Foot"] = "lleg",
+        ["Right Leg"] = "rleg", RightUpperLeg = "rleg", RightLowerLeg = "rleg", ["Right Foot"] = "rleg"
+    }
+    local function findPart(m, name)
+        local p = m:FindFirstChild(name, true)
+        if p and p:IsA("BasePart") then return p end
+        local fam = FAMILY[name]
+        if fam then
+            for _, d in ipairs(m:GetDescendants()) do
+                if d:IsA("BasePart") and FAMILY[d.Name] == fam then return d end
+            end
+        end
+        return nil
+    end
+    local function idFrom(t)
+        if type(t) ~= "string" or t == "" then return nil end
+        local n = tonumber(t:match("(%d+)"))
+        if n and n > 0 then return n end
+        return nil
+    end
+    -- copy the real outfit onto the copy instance by instance: works whatever
+    -- way the game dressed you, and keeps the exact game textures
+    local function copyClothes(g)
+        if not g then return end
+        pcall(function()
+            local srcs = { { bodyShirt, "Shirt" }, { bodyPants, "Pants" }, { bodyGraphic, "ShirtGraphic" } }
+            for _, spec in ipairs(srcs) do
+                local src = spec[1]
+                if src and src.Parent == c then
+                    local tmpl
+                    if src:IsA("Shirt") then tmpl = src.ShirtTemplate
+                    elseif src:IsA("Pants") then tmpl = src.PantsTemplate
+                    elseif src:IsA("ShirtGraphic") then tmpl = src.Graphic end
+                    if tmpl and tmpl ~= "" then
+                        local old = g:FindFirstChildOfClass(spec[2])
+                        if old then old:Destroy() end
+                        local cp = src:Clone()
+                        if cp then
+                            pcall(function() cp.Transparency = 0 end)
+                            cp.Parent = g
+                        end
+                    end
+                end
+            end
+            local bc = c:FindFirstChildOfClass("BodyColors")
+            if bc and not g:FindFirstChildOfClass("BodyColors") then
+                local cp = bc:Clone()
+                if cp then cp.Parent = g end
+            end
+            for _, d in ipairs(c:GetDescendants()) do
+                if d:IsA("Decal") or d:IsA("Texture") then
+                    local hostName = d.Parent and d.Parent.Name
+                    local host = hostName and findPart(g, hostName)
+                    if host and host:IsA("BasePart") then
+                        local dup = false
+                        for _, ch in ipairs(host:GetChildren()) do
+                            if ch.ClassName == d.ClassName and ch.Name == d.Name then dup = true end
+                        end
+                        if not dup then
+                            local cp = d:Clone()
+                            if cp then
+                                pcall(function() cp.Transparency = 0 end)
+                                cp.Parent = host
+                            end
+                        end
+                    end
+                elseif d:IsA("Accessory") or d:IsA("Accoutrement") then
+                    local dup = false
+                    for _, ch in ipairs(g:GetDescendants()) do
+                        if ch.ClassName == d.ClassName and ch.Name == d.Name then
+                            dup = true
+                            break
+                        end
+                    end
+                    if not dup then
+                        local cp = d:Clone()
+                        if cp then cp.Parent = g end
+                    end
+                end
+            end
+        end)
+    end
     local function cloneChar()
         local arch
         pcall(function() arch = c.Archivable end)
@@ -1971,114 +2100,87 @@ function makeGhost()
         if arch == false then pcall(function() c.Archivable = false end) end
         return ok and clone or nil
     end
+
+    local g = nil
+
+    -- 1. the character's own copy - exact look, clothes, tail and accessories
+    --    included. lots of games mark the character not-archivable so Clone()
+    --    hands back nothing; flip that on just for the copy and put it straight
+    --    back, so the ghost is the real in-game avatar and not a blank rig
     local clone = cloneChar()
-    if clone and clone:FindFirstChild("HumanoidRootPart") and visibleParts(clone) > 0 then
+    if hasRoot(clone) and visibleParts(clone) > 0 then
         g = clone
     elseif clone then
         pcall(function() clone:Destroy() end)
     end
-
-    -- 2. the copy came back empty - some games keep the visible body outside
-    --    the character model, so build the player's own avatar instead of
-    --    showing a blank block stand-in. the outfit the game has actually put
-    --    on you comes first, then your account avatar, then the full look
-    if not g then
-        local rig = Enum.HumanoidRigType.R15
-        if hum and hum.RigType == Enum.HumanoidRigType.R6 then
-            rig = Enum.HumanoidRigType.R6
+    if g then
+        copyClothes(g)
+        -- a copy that came back with no outfit is worse than the next option
+        if needClothes and clothesCount(g) == 0 then
+            pcall(function() g:Destroy() end)
+            g = nil
         end
-        local function fromDesc(desc)
-            if not desc then return nil end
-            local ok2, dressed = pcall(function()
-                return Players:CreateHumanoidModelFromDescription(desc, rig)
+    end
+
+    -- 2. build the player's own avatar instead, dressed with the ids of the
+    --    outfit the game has actually put on the body right now
+    local rig = Enum.HumanoidRigType.R15
+    if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+        rig = Enum.HumanoidRigType.R6
+    end
+    local function fromDesc(desc)
+        if not desc then return nil end
+        local ok2, dressed = pcall(function()
+            return Players:CreateHumanoidModelFromDescription(desc, rig)
+        end)
+        if ok2 and dressed and dressed:FindFirstChild("HumanoidRootPart") then
+            return dressed
+        end
+        if dressed then pcall(function() dressed:Destroy() end) end
+        return nil
+    end
+    local function useDesc(desc)
+        local built = fromDesc(desc)
+        if not built then return end
+        copyClothes(built)
+        if needClothes and clothesCount(built) == 0 then
+            pcall(function() built:Destroy() end)
+            return
+        end
+        g = built
+    end
+
+    if not g and hum then
+        local okA, ad = pcall(function() return hum:GetAppliedDescription() end)
+        if okA and ad then
+            pcall(function()
+                local sid = idFrom(bodyShirt and bodyShirt.ShirtTemplate)
+                if sid then ad.Shirt = sid end
+                local pid = idFrom(bodyPants and bodyPants.PantsTemplate)
+                if pid then ad.Pants = pid end
+                local gid = idFrom(bodyGraphic and bodyGraphic.Graphic)
+                if gid then ad.GraphicTShirt = gid end
             end)
-            if ok2 and dressed and dressed:FindFirstChild("HumanoidRootPart") then
-                return dressed
-            end
-            if dressed then pcall(function() dressed:Destroy() end) end
-            return nil
-        end
-        -- 2a. what your body is wearing right now in this server
-        if hum then
-            local okA, ad = pcall(function() return hum:GetAppliedDescription() end)
-            if okA and ad then
-                local has = false
-                pcall(function()
-                    if (tonumber(ad.Shirt) or 0) > 0 or (tonumber(ad.Pants) or 0) > 0
-                        or (tonumber(ad.GraphicTShirt) or 0) > 0 then has = true end
-                    for _, f in ipairs({ "HairAccessory", "FaceAccessory", "NeckAccessory",
-                        "ShoulderAccessory", "FrontAccessory", "BackAccessory", "WaistAccessory",
-                        "HatAccessory", "TorsoAccessory" }) do
-                        local t = ad[f]
-                        if type(t) == "table" and next(t) then has = true end
-                    end
-                end)
-                if has then g = fromDesc(ad) end
-            end
-        end
-        -- 2b. your account's own avatar and clothes
-        if not g then
-            local okU, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
-            if okU then g = fromDesc(desc) end
-        end
-        -- 2c. the full appearance model roblox builds for the account
-        if not g then
-            local ok3, model = pcall(function() return Players:GetCharacterAppearanceAsync(LP.UserId) end)
-            if ok3 and model and model:FindFirstChild("HumanoidRootPart") then g = model end
+            useDesc(ad)
         end
     end
+
+    -- 2b. your account's own avatar and clothes
+    if not g then
+        local okU, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+        if okU and desc then useDesc(desc) end
+    end
+
+    -- 2c. the full appearance model roblox builds for the account
+    if not g then
+        local ok3, model = pcall(function() return Players:GetCharacterAppearanceAsync(LP.UserId) end)
+        if ok3 and model and hasRoot(model) then
+            copyClothes(model)
+            g = model
+        end
+    end
+
     if not g then return end
-
-    -- 2d. put the clothes your body is wearing onto the copy as plain
-    --     instances - games swap outfits by adding Shirt / Pants / Decals to
-    --     the character, and those never end up in a description
-    pcall(function()
-        for _, d in ipairs(c:GetDescendants()) do
-            if d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") then
-                local old = g:FindFirstChildOfClass(d.ClassName)
-                if old then old:Destroy() end
-                local cp = d:Clone()
-                if cp then cp.Parent = g end
-            elseif d:IsA("BodyColors") then
-                if not g:FindFirstChildOfClass("BodyColors") then
-                    local cp = d:Clone()
-                    if cp then cp.Parent = g end
-                end
-            end
-        end
-        for _, d in ipairs(c:GetDescendants()) do
-            if d:IsA("Decal") or d:IsA("Texture") then
-                local hostName = d.Parent and d.Parent.Name
-                local host = hostName and g:FindFirstChild(hostName, true)
-                if host and host:IsA("BasePart") then
-                    local dup = false
-                    for _, ch in ipairs(host:GetChildren()) do
-                        if ch.ClassName == d.ClassName and ch.Name == d.Name then dup = true end
-                    end
-                    if not dup then
-                        local cp = d:Clone()
-                        if cp then cp.Parent = host end
-                    end
-                end
-            elseif d:IsA("Accessory") or d:IsA("Accoutrement") then
-                local dup = false
-                for _, ch in ipairs(g:GetChildren()) do
-                    if ch.ClassName == d.ClassName and ch.Name == d.Name then dup = true end
-                end
-                if not dup then
-                    local cp = d:Clone()
-                    if cp then cp.Parent = g end
-                end
-            end
-        end
-    end)
-
-    local gRoot = ghostDress(g)
-    if not gRoot then
-        pcall(function() g:Destroy() end)
-        return
-    end
-    ghostPairUp(g, gRoot, c)
 
     -- 3. last resort: a plain stand-in so the camera still has a subject and
     --    there is still something on screen
