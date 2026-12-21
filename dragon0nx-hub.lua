@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.5  |  press J to open / close
-local HUB_VER = "v5.5"
+-- dragon0nx hub  |  v5.6  |  press J to open / close
+local HUB_VER = "v5.6"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2530,12 +2530,20 @@ function invisStep(dt)
     if airborne and B.gJumpYaw then
         yaw = B.gJumpYaw
     else
-        local look = root.CFrame.LookVector
+        -- facing comes from the direction the body is trying to walk (or the
+        -- camera while shift locked), never from the root the hub rewrites
+        -- itself every frame - reading that back fed its own rotation round
+        -- and round, which spun the copy on the spot
+        local look = nil
         if B.invisShift and Camera then
             local cl = Camera.CFrame.LookVector
             if cl.X * cl.X + cl.Z * cl.Z > 0.04 then look = cl end
         end
-        if look.X * look.X + look.Z * look.Z > 0.0001 then
+        if not look then
+            local md = hum.MoveDirection
+            if md.X * md.X + md.Z * md.Z > 0.01 then look = md end
+        end
+        if look then
             yaw = math.atan2(-look.X, -look.Z)
         end
         if grounded and B.lift <= 0.02 then B.gJumpYaw = yaw end
@@ -2547,12 +2555,18 @@ function invisStep(dt)
     root.AssemblyLinearVelocity = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
 
-    -- the buried body is full noclip down there; put the humanoid straight
-    -- back to Running so it keeps walking and never sinks into a falling state
+    -- the buried body is full noclip down there; put the humanoid back to
+    -- Running if it ever drifts off it - but only every half second: every
+    -- ChangeState makes the Animate script restart the animation from frame
+    -- zero, so calling it every frame held the idle frozen
     local st = hum:GetState()
     if st ~= Enum.HumanoidStateType.Running and st ~= Enum.HumanoidStateType.Seated
         and st ~= Enum.HumanoidStateType.Dead and st ~= Enum.HumanoidStateType.Climbing then
-        hum:ChangeState(Enum.HumanoidStateType.Running)
+        local nw = os.clock()
+        if nw - (B.invisStFix or 0) > 0.5 then
+            B.invisStFix = nw
+            hum:ChangeState(Enum.HumanoidStateType.Running)
+        end
     end
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
@@ -2764,6 +2778,13 @@ function setInvisible(on)
     B.lidY = lidY0
     local rot = root.CFrame - root.CFrame.Position
     root.CFrame = CFrame.new(root.Position.X, B.invisHoldY, root.Position.Z) * rot
+    -- start the copy facing exactly the way the body was already facing
+    do
+        local lk = rot.LookVector
+        if lk.X * lk.X + lk.Z * lk.Z > 0.0001 then
+            B.gYaw = math.atan2(-lk.X, -lk.Z)
+        end
+    end
 
     hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
     hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
