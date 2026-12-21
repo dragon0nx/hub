@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v4.9  |  press J to open / close
-local HUB_VER = "v4.9"
+-- dragon0nx hub  |  v5.0  |  press J to open / close
+local HUB_VER = "v5.0"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4478,6 +4478,58 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
     on = not on
     ragRow:SetAttribute("on", on)
     mark(ragRow, on and "Enabled" or "Disabled", on)
+end)
+
+-- Ragdoll ------------------------------------------------------------
+-- flops your own character onto the floor and stands it back up again.
+-- Tap the card, tap its ... keybind button and press any key, or click
+-- the card itself. Only ever touches your own body.
+B.ragdollOn = false
+
+function applyRagdoll()
+    local mc = LP.Character
+    if not mc then return end
+    local hum = mc:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    if B.ragdollOn then
+        if B.invisActive then return end
+        pcall(function()
+            hum.PlatformStand = true
+            if hum:GetState() ~= Enum.HumanoidStateType.Physics then
+                hum:ChangeState(Enum.HumanoidStateType.Physics)
+            end
+        end)
+    else
+        pcall(function()
+            if hum.PlatformStand then hum.PlatformStand = false end
+            local st = hum:GetState()
+            if st == Enum.HumanoidStateType.Physics then
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end
+        end)
+    end
+end
+
+function setRagdoll(on)
+    B.ragdollOn = on and true or false
+    if ragdollRow then mark(ragdollRow, B.ragdollOn and "ON" or "OFF", B.ragdollOn) end
+    if B.ragConn then B.ragConn:Disconnect() B.ragConn = nil end
+    if B.ragdollOn then
+        -- the game can force the humanoid back upright whenever it likes,
+        -- so keep putting the flop back on while the switch is on
+        B.ragConn = RunService.Heartbeat:Connect(function()
+            local now = os.clock()
+            if now - B.ragTick < 0.2 then return end
+            B.ragTick = now
+            pcall(applyRagdoll)
+        end)
+    end
+    pcall(applyRagdoll)
+end
+
+ragdollRow = card("Ragdoll", "OFF", function()
+    setRagdoll(not B.ragdollOn)
+    say(B.ragdollOn and "ragdoll on" or "ragdoll off", true)
 end)
 
 -- name bubble -------------------------------------------------------
