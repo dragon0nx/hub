@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.2  |  press J to open / close
-local HUB_VER = "v5.2"
+-- dragon0nx hub  |  v5.3  |  press J to open / close
+local HUB_VER = "v5.3"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2224,6 +2224,128 @@ function makeGhost()
 end
 
 -- runs AFTER physics, so nothing gets a chance to push the body back up
+-- shift lock while invisible ----------------------------------------
+-- Roblox's own shift lock pivots the camera around the buried body's root,
+-- 12 studs underground, so the screen jumps off its spot and never locks
+-- over the shoulder. These let the shift key keep working while invisible:
+-- the camera orbits the copy above ground, the mouse still turns the view,
+-- and the buried body turns to face the camera with it.
+
+function shiftLockOn()
+    local now = os.clock()
+    local cams = B.slCams
+    if not cams and now - (B.slLook or 0) > 1 then
+        B.slLook = now
+        local ok, found = pcall(function()
+            local pm = LP.PlayerScripts:FindFirstChild("PlayerModule")
+            if not pm then return nil end
+            local mod = require(pm)
+            if type(mod) ~= "table" or type(mod.GetCameras) ~= "function" then return nil end
+            return mod:GetCameras()
+        end)
+        if ok and found then
+            B.slCams = found
+            cams = found
+        end
+    end
+    if cams then
+        local ok, v = pcall(function()
+            local fn = cams.GetShiftLockEnabled
+            if type(fn) == "function" then
+                local a, b = pcall(fn, cams)
+                if a and b ~= nil then return b end
+            end
+            local slc = rawget(cams, "shiftLockController")
+            if type(slc) == "table" and slc.enabled ~= nil then return slc.enabled end
+            local acc = rawget(cams, "activeCameraController")
+            if type(acc) == "table" then
+                local f2 = acc.GetShiftLockEnabled
+                if type(f2) == "function" then
+                    local a, b = pcall(f2, acc)
+                    if a and b ~= nil then return b end
+                end
+                if acc.isMouseLocked ~= nil then return acc.isMouseLocked end
+                local s2 = rawget(acc, "shiftLockController")
+                if type(s2) == "table" and s2.enabled ~= nil then return s2.enabled end
+            end
+            return nil
+        end)
+        if ok and v ~= nil then return v and true or false end
+    end
+    -- backup: roblox locks the cursor to the middle of the screen for shift lock
+    local ok2, mb = pcall(function() return UIS.MouseBehavior end)
+    return ok2 and mb == Enum.MouseBehavior.LockCenter
+end
+
+function invisZoomDist()
+    local d = nil
+    local ok, v = pcall(function()
+        local cams = B.slCams
+        if not cams then return nil end
+        local fn = cams.GetZoom
+        if type(fn) == "function" then
+            local a, b = pcall(fn, cams)
+            if a and type(b) == "number" then return b end
+        end
+        return nil
+    end)
+    if ok and type(v) == "number" and v > 0 then d = v end
+    if not d then d = 12.5 end
+    return math.clamp(d, 0.5, 40)
+end
+
+-- runs straight after Roblox's own camera update every frame
+function invisShiftStep()
+    if not B.invisActive or B.spyCam then
+        B.invisShift = false
+        return
+    end
+    if not shiftLockOn() then
+        B.invisShift = false
+        return
+    end
+    if not (ghost and ghostRoot and ghostRoot.Parent) then return end
+    -- the body turns to face the camera while this is set
+    B.invisShift = true
+    if Camera.CameraType ~= Enum.CameraType.Custom then return end
+    local camCF = Camera.CFrame
+    local look = camCF.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.0001 then return end
+    flat = flat.Unit
+    -- the copy's head pushed 1.75 studs to its right - the point a normal
+    -- shift lock orbits, which puts the copy on the left of the screen
+    local focus = (ghostHead and ghostHead.Parent and ghostHead.Position)
+        or (ghostRoot.Position + Vector3.new(0, 1.5, 0))
+    local right = Vector3.new(-flat.Z, 0, flat.X)
+    local dist = invisZoomDist()
+    local pos = focus + right * 1.75 - look * dist
+    Camera.CFrame = CFrame.new(pos) * (camCF - camCF.Position)
+end
+
+-- runs before physics as well as after it: nothing can lift the buried body
+function invisPinStep()
+    if not B.invisActive or B.invisHoldY == nil then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local p = root.Position
+    if math.abs(p.Y - B.invisHoldY) > 0.001 then
+        local look = root.CFrame.LookVector
+        local yaw = 0
+        if look.X * look.X + look.Z * look.Z > 0.0001 then
+            yaw = math.atan2(-look.X, -look.Z)
+        end
+        pcall(function()
+            root.CFrame = CFrame.new(p.X, B.invisHoldY, p.Z) * CFrame.Angles(0, yaw, 0)
+        end)
+    end
+    local v = root.AssemblyLinearVelocity
+    if math.abs(v.Y) > 0.01 then
+        pcall(function() root.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z) end)
+    end
+end
+
 function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -2317,6 +2439,12 @@ function invisStep(dt)
     -- can never tip, roll or spin down there and the copy above ground can
     -- never copy a fallen-over pose
     local look = root.CFrame.LookVector
+    -- shift lock: the buried body - and the copy above ground with it - turns
+    -- to face where the camera is looking, exactly like a normal shift lock
+    if B.invisShift and Camera then
+        local cl = Camera.CFrame.LookVector
+        if cl.X * cl.X + cl.Z * cl.Z > 0.0001 then look = cl end
+    end
     local yaw = 0
     if look.X * look.X + look.Z * look.Z > 0.0001 then
         yaw = math.atan2(-look.X, -look.Z)
@@ -2397,6 +2525,12 @@ function sinkEnd()
     if B.invisBound then
         pcall(function() RunService:UnbindFromRenderStep("dnxInvis") end)
         B.invisBound = false
+    end
+    B.invisShift = false
+    pcall(function() RunService:UnbindFromRenderStep("dnxInvisCam") end)
+    if B.pinConn then
+        pcall(function() B.pinConn:Disconnect() end)
+        B.pinConn = nil
     end
     if B.jumpConn then
         pcall(function() B.jumpConn:Disconnect() end)
@@ -2569,6 +2703,15 @@ function setInvisible(on)
     if jok then B.jumpConn2 = jconn end
     spinAngle, flipAngle = 0, 0
     B.physConn = RunService.Heartbeat:Connect(invisStep)
+    -- shift lock view on the copy: runs right after Roblox's camera update
+    -- every frame, so the game camera has already had its say
+    pcall(function()
+        RunService:UnbindFromRenderStep("dnxInvisCam")
+        RunService:BindToRenderStep("dnxInvisCam", Enum.RenderPriority.Camera.Value + 1, invisShiftStep)
+    end)
+    -- and a pin before physics too, so the buried body can never ride up
+    if B.pinConn then pcall(function() B.pinConn:Disconnect() end) end
+    B.pinConn = RunService.Stepped:Connect(invisPinStep)
     B.invisBound = true
     if invisRow then mark(invisRow, "ON", true) end
 end
