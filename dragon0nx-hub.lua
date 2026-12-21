@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.1  |  press J to open / close
-local HUB_VER = "v5.1"
+-- dragon0nx hub  |  v5.2  |  press J to open / close
+local HUB_VER = "v5.2"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4481,26 +4481,27 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
 end)
 
 -- Ragdoll ------------------------------------------------------------
--- Blocky Ragdoll : flops your own character flat on the floor as one
--- rigid body and keeps it lying there until you turn the switch off.
--- Floppy Ragdoll : the same flop, but both arms come loose instead of
--- being solid - ball joints at the shoulders, elbows and wrists and no
--- collision on the arm parts - so they swing and flop around on the
--- ground until you turn the switch off.
+-- Blocky Ragdoll : your body drops flat and every limb is locked stiff -
+-- it falls to the floor like one solid block and then freezes dead still
+-- there - no swinging, no sliding, no standing back up - until you turn
+-- the switch off.
+-- Floppy Ragdoll : every joint goes loose - neck, waist, shoulders,
+-- elbows, wrists, hips, knees, ankles - so your head, torso and every
+-- limb fall to the ground under their own weight and flop out there
+-- until you turn the switch off.
 -- Tap a card, or tap its ... keybind button and press any key.
 -- Only ever touches your own body.
 B.ragdollOn = false
 B.floppyOn = false
 B.ragConn = nil
 B.flopSaved = nil
+B.blockSaved = nil
 
-local FLOP_ARM_JOINTS = {
-    LeftShoulder = true, RightShoulder = true,
-    LeftElbow = true, RightElbow = true,
-    LeftWrist = true, RightWrist = true,
-    ["Left Shoulder"] = true, ["Right Shoulder"] = true,
-    ["Left Elbow"] = true, ["Right Elbow"] = true,
-    ["Left Wrist"] = true, ["Right Wrist"] = true,
+-- the joint that pins your invisible root part to the torso is left alone
+-- so the body still moves as one piece from the waist up
+local FLOP_KEEP_RIGID = {
+    RootJoint = true,
+    rootjoint = true,
 }
 
 local function ragParts()
@@ -4520,8 +4521,95 @@ local function ragStandUp(hum)
     end)
 end
 
--- put every arm joint back exactly the way the game made it
-function flopRestoreArms()
+-- Blocky ragdoll -----------------------------------------------------
+-- every Motor6D in the body is remembered exactly the way the game made
+-- it, so a limb that comes unhooked can be put straight back and nothing
+-- is ever allowed to swing.
+local function blockSave(mc)
+    if B.blockSaved and B.blockSaved.char == mc then return B.blockSaved end
+    local data = { char = mc, joints = {}, restFor = 0, anchored = false }
+    for _, d in ipairs(mc:GetDescendants()) do
+        if d:IsA("Motor6D") and d.Part0 and d.Part1 then
+            table.insert(data.joints, {
+                motor = d, p0 = d.Part0, p1 = d.Part1, c0 = d.C0, c1 = d.C1,
+            })
+        end
+    end
+    B.blockSaved = data
+    return data
+end
+
+function blockRestore()
+    local data = B.blockSaved
+    if not data then return end
+    B.blockSaved = nil
+    if data.root then
+        pcall(function() data.root.Anchored = data.rootAnchored end)
+        data.root = nil
+    end
+    for _, rec in ipairs(data.joints) do
+        pcall(function()
+            if rec.motor and rec.motor.Parent then
+                if rec.motor.Part0 ~= rec.p0 then rec.motor.Part0 = rec.p0 end
+                if rec.motor.Part1 ~= rec.p1 then rec.motor.Part1 = rec.p1 end
+                rec.motor.C0 = rec.c0
+                rec.motor.C1 = rec.c1
+                rec.motor.Transform = CFrame.new()
+                if rec.motor.Enabled == false then rec.motor.Enabled = true end
+            end
+        end)
+    end
+end
+
+local function blockApply(mc)
+    local data = blockSave(mc)
+    -- limbs stay frozen: anything the game unhooked or loosened is put
+    -- straight back, so no arm or leg can flap about
+    for _, rec in ipairs(data.joints) do
+        pcall(function()
+            if rec.motor and rec.motor.Parent then
+                if rec.motor.Part0 ~= rec.p0 then rec.motor.Part0 = rec.p0 end
+                if rec.motor.Part1 ~= rec.p1 then rec.motor.Part1 = rec.p1 end
+                if rec.motor.C0 ~= rec.c0 then rec.motor.C0 = rec.c0 end
+                if rec.motor.C1 ~= rec.c1 then rec.motor.C1 = rec.c1 end
+                rec.motor.Transform = CFrame.new()
+                if rec.motor.Enabled == false then rec.motor.Enabled = true end
+            end
+        end)
+    end
+    -- any floppy joint the game dropped into the body is thrown away
+    for _, d in ipairs(mc:GetDescendants()) do
+        if (d:IsA("BallSocketConstraint") or d:IsA("HingeConstraint")) then
+            local mine = false
+            pcall(function() mine = d:GetAttribute("dragon0nxFlop") == true end)
+            if not mine then
+                pcall(function() d:Destroy() end)
+            end
+        end
+    end
+    if data.anchored then return end
+    local root = mc:FindFirstChild("HumanoidRootPart") or mc.PrimaryPart
+    if not root then return end
+    local speed = 99
+    pcall(function() speed = root.AssemblyLinearVelocity.Magnitude end)
+    if speed < 0.8 then
+        data.restFor = (data.restFor or 0) + 1
+    else
+        data.restFor = 0
+    end
+    -- once it has landed and stopped tumbling, pin it: from here nothing
+    -- of yours moves a millimetre until the switch goes off
+    if data.restFor >= 15 then
+        data.root = root
+        data.rootAnchored = root.Anchored
+        pcall(function() root.Anchored = true end)
+        data.anchored = true
+    end
+end
+
+-- Floppy ragdoll -----------------------------------------------------
+-- put every joint in the body back exactly the way the game made it
+function flopRestore()
     local data = B.flopSaved
     if not data then return end
     B.flopSaved = nil
@@ -4530,31 +4618,36 @@ function flopRestoreArms()
             if rec.bs then rec.bs:Destroy() end
             if rec.a0 then rec.a0:Destroy() end
             if rec.a1 then rec.a1:Destroy() end
-            if rec.motor and rec.motor.Parent then
+            if rec.motor then
                 rec.motor.Part0 = rec.p0
                 rec.motor.Part1 = rec.p1
                 rec.motor.C0 = rec.c0
                 rec.motor.C1 = rec.c1
+                if rec.motor.Enabled == false then rec.motor.Enabled = true end
             end
         end)
     end
     for _, rec in ipairs(data.parts) do
         pcall(function()
-            if rec.part and rec.part.Parent then rec.part.CanCollide = rec.collide end
+            if rec.part and rec.part.Parent then
+                rec.part.CanCollide = rec.collide
+                rec.part.Massless = rec.massless
+            end
         end)
     end
 end
 
--- let both arms go loose: the solid shoulder/elbow/wrist motors are
--- unhooked and replaced with ball joints, and the arm parts stop colliding
--- so they hang straight through the floor and the body instead of propping
-function flopArms(mc)
+-- let the whole body go: every joint is swapped for a loose ball socket and
+-- every part of the body is given weight and collision, so head, torso and
+-- limbs all fall to the floor under gravity instead of hanging in the air
+local function flopLoose(mc)
     if B.flopSaved and B.flopSaved.char == mc then return end
-    flopRestoreArms()
-    local data = { char = mc, joints = {}, parts = {}, seen = {} }
+    flopRestore()
+    local data = { char = mc, joints = {}, parts = {} }
     B.flopSaved = data
+    local body, order = {}, {}
     for _, d in ipairs(mc:GetDescendants()) do
-        if d:IsA("Motor6D") and FLOP_ARM_JOINTS[d.Name] and d.Part0 and d.Part1 then
+        if d:IsA("Motor6D") and not FLOP_KEEP_RIGID[d.Name] and d.Part0 and d.Part1 then
             local p0, p1 = d.Part0, d.Part1
             local c0, c1 = d.C0, d.C1
             local a0 = Instance.new("Attachment")
@@ -4570,30 +4663,72 @@ function flopArms(mc)
             bs.Attachment0 = a0
             bs.Attachment1 = a1
             bs.LimitsEnabled = true
-            bs.UpperAngle = 100
+            bs.UpperAngle = 170
             bs.TwistLimitsEnabled = true
-            bs.TwistLowerAngle = -60
-            bs.TwistUpperAngle = 60
-            bs.Restitution = 0.1
+            bs.TwistLowerAngle = -170
+            bs.TwistUpperAngle = 170
+            bs.Restitution = 0
+            pcall(function() bs:SetAttribute("dragon0nxFlop", true) end)
             bs.Parent = d
             table.insert(data.joints, {
                 motor = d, p0 = p0, p1 = p1, c0 = c0, c1 = c1,
                 a0 = a0, a1 = a1, bs = bs,
             })
+            for _, p in ipairs({ p0, p1 }) do
+                if not body[p] then
+                    body[p] = true
+                    table.insert(order, p)
+                end
+            end
             d.Part0 = nil
             d.Part1 = nil
-            if not data.seen[p1] then
-                data.seen[p1] = true
-                table.insert(data.parts, { part = p1, collide = p1.CanCollide })
-                pcall(function() p1.CanCollide = false end)
-            end
         end
+    end
+    -- head and torso are in the list through their own neck/waist joints;
+    -- add them anyway for rigs that attach them differently
+    for _, name in ipairs({ "Head", "Torso", "UpperTorso", "LowerTorso" }) do
+        local p = mc:FindFirstChild(name)
+        if p and p:IsA("BasePart") and not body[p] then
+            body[p] = true
+            table.insert(order, p)
+        end
+    end
+    for _, p in ipairs(order) do
+        table.insert(data.parts, {
+            part = p, collide = p.CanCollide, massless = p.Massless,
+        })
+        pcall(function()
+            p.CanCollide = true
+            p.Massless = false
+        end)
     end
 end
 
--- keeps you down. the game stands the humanoid back up whenever it likes,
--- so the flop is simply put back on again every single frame while a
--- ragdoll switch is on - it is not allowed to wear off.
+local function flopApply(mc)
+    local data = B.flopSaved
+    if not data or data.char ~= mc then return end
+    -- joints stay loose even if the game hooks its solid ones back up
+    for _, rec in ipairs(data.joints) do
+        pcall(function()
+            if rec.motor and rec.motor.Parent then
+                if rec.motor.Part0 ~= nil then rec.motor.Part0 = nil end
+                if rec.motor.Part1 ~= nil then rec.motor.Part1 = nil end
+            end
+        end)
+    end
+    for _, rec in ipairs(data.parts) do
+        pcall(function()
+            if rec.part and rec.part.Parent then
+                if rec.part.CanCollide ~= true then rec.part.CanCollide = true end
+                if rec.part.Massless then rec.part.Massless = false end
+            end
+        end)
+    end
+end
+
+-- keeps you down. the game stands the humanoid back up and hooks its own
+-- joints whenever it likes, so the flop is put back on again every single
+-- frame while a ragdoll switch is on - it is never allowed to wear off.
 function applyRagdoll()
     local mc, hum = ragParts()
     if not mc or not hum then return end
@@ -4606,9 +4741,12 @@ function applyRagdoll()
         if B.invisActive then return end
         pcall(function()
             if B.floppyOn then
-                if not B.flopSaved or B.flopSaved.char ~= mc then flopArms(mc) end
+                blockRestore()
+                if not B.flopSaved or B.flopSaved.char ~= mc then flopLoose(mc) end
+                flopApply(mc)
             else
-                flopRestoreArms()
+                flopRestore()
+                blockApply(mc)
             end
             if hum.PlatformStand ~= true then hum.PlatformStand = true end
             if hum:GetState() ~= Enum.HumanoidStateType.Physics then
@@ -4617,7 +4755,8 @@ function applyRagdoll()
         end)
     else
         if B.ragConn then B.ragConn:Disconnect() B.ragConn = nil end
-        pcall(flopRestoreArms)
+        pcall(flopRestore)
+        pcall(blockRestore)
         ragStandUp(hum)
     end
 end
@@ -4644,15 +4783,16 @@ end
 
 ragdollRow = card("Blocky Ragdoll", "OFF", function()
     setRagdoll(not B.ragdollOn)
-    say(B.ragdollOn and "blocky ragdoll on - stays down till you turn it off"
+    say(B.ragdollOn and "blocky ragdoll on - limbs locked, frozen till you turn it off"
         or "blocky ragdoll off", true)
 end)
 
 floppyRow = card("Floppy Ragdoll", "OFF", function()
     setFloppy(not B.floppyOn)
-    say(B.floppyOn and "floppy ragdoll on - arms loose, stays down till you turn it off"
+    say(B.floppyOn and "floppy ragdoll on - every part drops, stays down till you turn it off"
         or "floppy ragdoll off", true)
 end)
+
 
 -- name bubble -------------------------------------------------------
 -- a little pill above your own head with your display name on it,
