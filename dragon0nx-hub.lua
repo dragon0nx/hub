@@ -1,5 +1,5 @@
 -- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.4"
+local HUB_VER = "v4.5"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1624,6 +1624,8 @@ B.INV_DEPTH = 12
 B.PhysicsService = game:GetService("PhysicsService")
 B.ContentProvider = game:GetService("ContentProvider")
 BODY_GROUP, PAD_GROUP = "dnxBody", "dnxPad"
+NOHIT_GROUP, OTHER_GROUP = "dnxNoHit", "dnxOther"
+local hitboxRow
 B.groupsReady = false
 B.invisActive = false
 B.invisBound = false
@@ -1661,9 +1663,18 @@ function ensureGroups()
         for _, name in ipairs(B.PhysicsService:GetCollisionGroups()) do have[name] = true end
         if not have[BODY_GROUP] then B.PhysicsService:RegisterCollisionGroup(BODY_GROUP) end
         if not have[PAD_GROUP] then B.PhysicsService:RegisterCollisionGroup(PAD_GROUP) end
+        if not have[NOHIT_GROUP] then B.PhysicsService:RegisterCollisionGroup(NOHIT_GROUP) end
+        if not have[OTHER_GROUP] then B.PhysicsService:RegisterCollisionGroup(OTHER_GROUP) end
         B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, "Default", false)
         B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, PAD_GROUP, true)
         B.PhysicsService:CollisionGroupSetCollidable(PAD_GROUP, "Default", false)
+        -- no-hitbox pair: you still stand on the map, but nothing you or another
+        -- player is standing on can bump into each other
+        B.PhysicsService:CollisionGroupSetCollidable(NOHIT_GROUP, "Default", true)
+        B.PhysicsService:CollisionGroupSetCollidable(NOHIT_GROUP, OTHER_GROUP, false)
+        B.PhysicsService:CollisionGroupSetCollidable(NOHIT_GROUP, BODY_GROUP, false)
+        B.PhysicsService:CollisionGroupSetCollidable(OTHER_GROUP, "Default", true)
+        B.PhysicsService:CollisionGroupSetCollidable(OTHER_GROUP, NOHIT_GROUP, false)
     end)
     B.groupsReady = ok
     return ok
@@ -1688,6 +1699,67 @@ function invisCollide(on)
             end
         end
     end
+end
+
+-- hitbox -------------------------------------------------------------
+-- off = no hitbox: other players walk straight through you and cannot shove
+-- you around. on = a normal solid hitbox, same as everybody else.
+B.hitboxOn = false
+B.hitboxConn = nil
+B.hitboxTick = 0
+
+local function setGroup(list, group)
+    for _, part in ipairs(list) do
+        if part:IsA("BasePart") and part.CollisionGroup ~= group then
+            pcall(function() part.CollisionGroup = group end)
+        end
+    end
+end
+
+function hitboxOthers(group)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            setGroup(plr.Character:GetDescendants(), group)
+        end
+    end
+end
+
+function applyHitbox()
+    local c = LP.Character
+    if not c then return end
+    if B.invisActive then return end
+    if not ensureGroups() then return end
+    if B.hitboxOn then
+        setGroup(c:GetDescendants(), "Default")
+        hitboxOthers("Default")
+    else
+        setGroup(c:GetDescendants(), NOHIT_GROUP)
+        hitboxOthers(OTHER_GROUP)
+    end
+end
+
+function setHitbox(on)
+    B.hitboxOn = on
+    if hitboxRow then mark(hitboxRow, on and "ON" or "OFF", on) end
+    if B.hitboxConn then B.hitboxConn:Disconnect() B.hitboxConn = nil end
+    if not on then
+        -- keep re-stamping it: new players, respawns and the game itself can
+        -- all put the old groups back
+        B.hitboxConn = RunService.Heartbeat:Connect(function()
+            local now = os.clock()
+            if now - B.hitboxTick < 0.35 then return end
+            B.hitboxTick = now
+            if B.hitboxOn or B.invisActive then return end
+            pcall(function()
+                local c = LP.Character
+                if not c then return end
+                if not ensureGroups() then return end
+                setGroup(c:GetDescendants(), NOHIT_GROUP)
+                hitboxOthers(OTHER_GROUP)
+            end)
+        end)
+    end
+    pcall(applyHitbox)
 end
 
 function killGhost()
@@ -2142,6 +2214,7 @@ function sinkEnd()
         end)
     end
     invisCollide(true)
+    pcall(applyHitbox)
     B.invisBaseY = nil
     B.invisHoldY = nil
     B.invisGroundY = nil
@@ -2635,6 +2708,7 @@ LP.CharacterAdded:Connect(function(c)
     c:WaitForChild("Humanoid")
     task.wait(0.4)
     applyAll()
+    pcall(applyHitbox)
     if B.invisActive then setInvisible(true) end
     if B.flyOn then buildPad() end
     if B.bubbleOn then pcall(buildBubble) end
@@ -4147,6 +4221,11 @@ B.cardMv.scare = scareRow
 
 packRow = card("Backpack", "clings to their back, facing away", function() mvCardClick("pack", packRow) end)
 B.cardMv.pack = packRow
+
+hitboxRow = card("Hitbox", "OFF", function()
+    setHitbox(not B.hitboxOn)
+    say(B.hitboxOn and "hitbox on" or "hitbox off - nobody can push you", true)
+end)
 
 ragRow = card("Anti Ragdoll", "Disabled", function()
     local on = ragRow:GetAttribute("on")
@@ -8517,10 +8596,12 @@ if not booted then
 end
 if S.owner and U.win then U.win.Visible = true end
 S.booted = true
+pcall(applyHitbox)
 
 LP.CharacterAdded:Connect(function()
     task.wait(1.2)
     pcall(applyAll)
+    pcall(applyHitbox)
     if NOFLY then pcall(stopFly) end
     if S.booted and S.saveSettings then pcall(S.saveSettings) end
 end)
