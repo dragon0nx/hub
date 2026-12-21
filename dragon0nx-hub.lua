@@ -1,5 +1,5 @@
 -- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.6"
+local HUB_VER = "v4.7"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1692,8 +1692,9 @@ function invisCollide(on)
             part.CanTouch = true
             if on then
                 part.CanCollide = true
-                -- back to the Hitbox switch: off stays un-pushable
-                part.CollisionGroup = ((not B.hitboxOn) and B.groupsReady) and NOHIT_GROUP or "Default"
+                -- back to plain collisions; applyHitbox puts the Hitbox
+                -- switch's own setting back right after this
+                part.CollisionGroup = "Default"
             else
                 part.CanQuery = false
                 part.CollisionGroup = B.groupsReady and BODY_GROUP or "Default"
@@ -1705,10 +1706,16 @@ end
 
 -- hitbox -------------------------------------------------------------
 -- off = no hitbox: other players walk straight through you and cannot shove
--- you around. on = a normal solid hitbox, same as everybody else.
+-- you around. on = a solid hitbox, the same as everybody else.
+--
+-- This works by switching other players' body parts on and off directly
+-- (CanCollide). Collision groups alone do nothing in games that give every
+-- character their own physics setup, which is why the old version seemed to
+-- do nothing at all.
 B.hitboxOn = false
 B.hitboxConn = nil
 B.hitboxTick = 0
+B.hbOrig = setmetatable({}, { __mode = "k" })
 
 local function setGroup(list, group)
     for _, part in ipairs(list) do
@@ -1718,11 +1725,60 @@ local function setGroup(list, group)
     end
 end
 
-function hitboxOthers(group)
+-- your own body's collision group (a second layer; harmless if the game
+-- ignores collision groups completely)
+local function hbOwnGroup(group)
+    local c = LP.Character
+    if c then setGroup(c:GetDescendants(), group) end
+end
+
+-- everyone else's body: solid = bump into them like normal people,
+-- not solid = walk straight through them
+local function hbOthers(solid)
     for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LP and plr.Character then
-            setGroup(plr.Character:GetDescendants(), group)
+        if plr ~= LP then
+            local oc = plr.Character
+            if oc then
+                for _, part in ipairs(oc:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        if solid then
+                            local was = B.hbOrig[part]
+                            if was ~= nil then
+                                B.hbOrig[part] = nil
+                                if part.CanCollide ~= was then
+                                    pcall(function() part.CanCollide = was end)
+                                end
+                            end
+                            -- the torso box stays solid while Hitbox is on, even
+                            -- in games that switch everybody's collisions off
+                            if part.Name == "HumanoidRootPart" and not part.CanCollide then
+                                pcall(function() part.CanCollide = true end)
+                            end
+                            if part.CollisionGroup ~= "Default" then
+                                pcall(function() part.CollisionGroup = "Default" end)
+                            end
+                        else
+                            if B.hbOrig[part] == nil then B.hbOrig[part] = part.CanCollide end
+                            if part.CanCollide then
+                                pcall(function() part.CanCollide = false end)
+                            end
+                            if part.CollisionGroup ~= OTHER_GROUP then
+                                pcall(function() part.CollisionGroup = OTHER_GROUP end)
+                            end
+                        end
+                    end
+                end
+            end
         end
+    end
+end
+
+-- kept so anything that still asks for it by collision group name works
+function hitboxOthers(group)
+    if group == OTHER_GROUP or group == NOHIT_GROUP then
+        hbOthers(false)
+    else
+        hbOthers(true)
     end
 end
 
@@ -1730,13 +1786,13 @@ function applyHitbox()
     local c = LP.Character
     if not c then return end
     if B.invisActive then return end
-    if not ensureGroups() then return end
+    local haveGroups = ensureGroups()
     if B.hitboxOn then
-        setGroup(c:GetDescendants(), "Default")
-        hitboxOthers("Default")
+        if haveGroups then hbOwnGroup("Default") end
+        hbOthers(true)
     else
-        setGroup(c:GetDescendants(), NOHIT_GROUP)
-        hitboxOthers(OTHER_GROUP)
+        if haveGroups then hbOwnGroup(NOHIT_GROUP) end
+        hbOthers(false)
     end
 end
 
@@ -1744,23 +1800,15 @@ function setHitbox(on)
     B.hitboxOn = on
     if hitboxRow then mark(hitboxRow, on and "ON" or "OFF", on) end
     if B.hitboxConn then B.hitboxConn:Disconnect() B.hitboxConn = nil end
-    if not on then
-        -- keep re-stamping it: new players, respawns and the game itself can
-        -- all put the old groups back
-        B.hitboxConn = RunService.Heartbeat:Connect(function()
-            local now = os.clock()
-            if now - B.hitboxTick < 0.35 then return end
-            B.hitboxTick = now
-            if B.hitboxOn or B.invisActive then return end
-            pcall(function()
-                local c = LP.Character
-                if not c then return end
-                if not ensureGroups() then return end
-                setGroup(c:GetDescendants(), NOHIT_GROUP)
-                hitboxOthers(OTHER_GROUP)
-            end)
-        end)
-    end
+    -- keep re-stamping whichever way the switch is set: new players, respawns
+    -- and the game itself can all put the old collisions back
+    B.hitboxConn = RunService.Heartbeat:Connect(function()
+        local now = os.clock()
+        if now - B.hitboxTick < 0.35 then return end
+        B.hitboxTick = now
+        if B.invisActive then return end
+        pcall(applyHitbox)
+    end)
     pcall(applyHitbox)
 end
 
