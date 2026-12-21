@@ -1,5 +1,5 @@
 -- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.5"
+local HUB_VER = "v4.6"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1675,6 +1675,7 @@ function ensureGroups()
         B.PhysicsService:CollisionGroupSetCollidable(NOHIT_GROUP, BODY_GROUP, false)
         B.PhysicsService:CollisionGroupSetCollidable(OTHER_GROUP, "Default", true)
         B.PhysicsService:CollisionGroupSetCollidable(OTHER_GROUP, NOHIT_GROUP, false)
+        B.PhysicsService:CollisionGroupSetCollidable(BODY_GROUP, OTHER_GROUP, false)
     end)
     B.groupsReady = ok
     return ok
@@ -1691,7 +1692,8 @@ function invisCollide(on)
             part.CanTouch = true
             if on then
                 part.CanCollide = true
-                part.CollisionGroup = "Default"
+                -- back to the Hitbox switch: off stays un-pushable
+                part.CollisionGroup = ((not B.hitboxOn) and B.groupsReady) and NOHIT_GROUP or "Default"
             else
                 part.CanQuery = false
                 part.CollisionGroup = B.groupsReady and BODY_GROUP or "Default"
@@ -1929,24 +1931,99 @@ function makeGhost()
     end
 
     -- 2. the copy came back empty - some games keep the visible body outside
-    --    the character model, so build the player's own avatar from their
-    --    account description instead of showing a blank block stand-in
+    --    the character model, so build the player's own avatar instead of
+    --    showing a blank block stand-in. the outfit the game has actually put
+    --    on you comes first, then your account avatar, then the full look
     if not g then
-        local ok2, dressed = pcall(function()
-            local desc = Players:GetHumanoidDescriptionFromUserId(LP.UserId)
-            local rig = Enum.HumanoidRigType.R15
-            if hum and hum.RigType == Enum.HumanoidRigType.R6 then
-                rig = Enum.HumanoidRigType.R6
+        local rig = Enum.HumanoidRigType.R15
+        if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+            rig = Enum.HumanoidRigType.R6
+        end
+        local function fromDesc(desc)
+            if not desc then return nil end
+            local ok2, dressed = pcall(function()
+                return Players:CreateHumanoidModelFromDescription(desc, rig)
+            end)
+            if ok2 and dressed and dressed:FindFirstChild("HumanoidRootPart") then
+                return dressed
             end
-            return Players:CreateHumanoidModelFromDescription(desc, rig)
-        end)
-        if ok2 and dressed and dressed:FindFirstChild("HumanoidRootPart") then
-            g = dressed
-        elseif dressed then
-            pcall(function() dressed:Destroy() end)
+            if dressed then pcall(function() dressed:Destroy() end) end
+            return nil
+        end
+        -- 2a. what your body is wearing right now in this server
+        if hum then
+            local okA, ad = pcall(function() return hum:GetAppliedDescription() end)
+            if okA and ad then
+                local has = false
+                pcall(function()
+                    if (tonumber(ad.Shirt) or 0) > 0 or (tonumber(ad.Pants) or 0) > 0
+                        or (tonumber(ad.GraphicTShirt) or 0) > 0 then has = true end
+                    for _, f in ipairs({ "HairAccessory", "FaceAccessory", "NeckAccessory",
+                        "ShoulderAccessory", "FrontAccessory", "BackAccessory", "WaistAccessory",
+                        "HatAccessory", "TorsoAccessory" }) do
+                        local t = ad[f]
+                        if type(t) == "table" and next(t) then has = true end
+                    end
+                end)
+                if has then g = fromDesc(ad) end
+            end
+        end
+        -- 2b. your account's own avatar and clothes
+        if not g then
+            local okU, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+            if okU then g = fromDesc(desc) end
+        end
+        -- 2c. the full appearance model roblox builds for the account
+        if not g then
+            local ok3, model = pcall(function() return Players:GetCharacterAppearanceAsync(LP.UserId) end)
+            if ok3 and model and model:FindFirstChild("HumanoidRootPart") then g = model end
         end
     end
     if not g then return end
+
+    -- 2d. put the clothes your body is wearing onto the copy as plain
+    --     instances - games swap outfits by adding Shirt / Pants / Decals to
+    --     the character, and those never end up in a description
+    pcall(function()
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic") then
+                local old = g:FindFirstChildOfClass(d.ClassName)
+                if old then old:Destroy() end
+                local cp = d:Clone()
+                if cp then cp.Parent = g end
+            elseif d:IsA("BodyColors") then
+                if not g:FindFirstChildOfClass("BodyColors") then
+                    local cp = d:Clone()
+                    if cp then cp.Parent = g end
+                end
+            end
+        end
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("Decal") or d:IsA("Texture") then
+                local hostName = d.Parent and d.Parent.Name
+                local host = hostName and g:FindFirstChild(hostName, true)
+                if host and host:IsA("BasePart") then
+                    local dup = false
+                    for _, ch in ipairs(host:GetChildren()) do
+                        if ch.ClassName == d.ClassName and ch.Name == d.Name then dup = true end
+                    end
+                    if not dup then
+                        local cp = d:Clone()
+                        if cp then cp.Parent = host end
+                    end
+                end
+            elseif d:IsA("Accessory") or d:IsA("Accoutrement") then
+                local dup = false
+                for _, ch in ipairs(g:GetChildren()) do
+                    if ch.ClassName == d.ClassName and ch.Name == d.Name then dup = true end
+                end
+                if not dup then
+                    local cp = d:Clone()
+                    if cp then cp.Parent = g end
+                end
+            end
+        end
+    end)
 
     local gRoot = ghostDress(g)
     if not gRoot then
@@ -2214,6 +2291,7 @@ function sinkEnd()
         end)
     end
     invisCollide(true)
+    B.hitboxTick = 0
     pcall(applyHitbox)
     B.invisBaseY = nil
     B.invisHoldY = nil
@@ -8596,7 +8674,9 @@ if not booted then
 end
 if S.owner and U.win then U.win.Visible = true end
 S.booted = true
-pcall(applyHitbox)
+pcall(function()
+    if not B.hitboxOn then setHitbox(false) else pcall(applyHitbox) end
+end)
 
 LP.CharacterAdded:Connect(function()
     task.wait(1.2)
