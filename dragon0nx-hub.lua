@@ -1,5 +1,5 @@
 -- dragon0nx hub  |  v4.1  |  press J to open / close
-local HUB_VER = "v4.2"
+local HUB_VER = "v4.3"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2005,9 +2005,18 @@ function invisStep(dt)
         makeLid(px, lidY, pz)
     end
 
-    local rot = root.CFrame - root.CFrame.Position
-    root.CFrame = CFrame.new(px, holdY, pz) * rot
+    -- keep the buried body bolt upright: only its facing (yaw) is kept, so it
+    -- can never tip, roll or spin down there and the copy above ground can
+    -- never copy a fallen-over pose
+    local look = root.CFrame.LookVector
+    local yaw = 0
+    if look.X * look.X + look.Z * look.Z > 0.0001 then
+        yaw = math.atan2(-look.X, -look.Z)
+    end
+    local upright = CFrame.new(px, holdY, pz) * CFrame.Angles(0, yaw, 0)
+    root.CFrame = upright
     root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+    root.AssemblyAngularVelocity = Vector3.zero
 
     -- the body is standing on the pad far below; never let the humanoid sink
     -- into the falling state down there or it walks with air control, and put
@@ -2024,17 +2033,21 @@ function invisStep(dt)
     end
     if ghost and ghostRoot then
         local showY = base + B.lift
-        local gRootCF = CFrame.new(px, showY, pz) * (root.CFrame - root.CFrame.Position)
+        local gRootCF = CFrame.new(px, showY, pz) * CFrame.Angles(0, yaw, 0)
         ghostRoot.CFrame = gRootCF
+        -- in the air the copy keeps the exact pose it took off with and just
+        -- rises and falls; only while standing on the ground does it copy the
+        -- walking pose, so a jump can never flip or crumple it
+        local airborne = (B.lift > 0.02) or (B.liftVel > 0.02)
         for i = 1, #ghostPairs do
             local pair = ghostPairs[i]
-            local real, twin, off = pair[1], pair[2], pair[3]
+            local real, twin = pair[1], pair[2]
             if twin.Parent then
-                if real and real.Parent then
-                    twin.CFrame = gRootCF * root.CFrame:ToObjectSpace(real.CFrame)
-                elseif off then
-                    twin.CFrame = gRootCF * off
+                if not airborne and real and real.Parent then
+                    pair[3] = root.CFrame:ToObjectSpace(real.CFrame)
                 end
+                local off = pair[3]
+                if off then twin.CFrame = gRootCF * off end
             end
         end
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
@@ -2085,6 +2098,12 @@ function sinkEnd()
         pcall(function() B.jumpConn2:Disconnect() end)
         B.jumpConn2 = nil
     end
+    -- where the copy above ground is standing right now - even mid-hop, or on
+    -- top of somebody's head. turning invisible off puts the real body there
+    local dropPos = nil
+    if ghostRoot and ghostRoot.Parent then
+        pcall(function() dropPos = ghostRoot.Position end)
+    end
     killGhost()
     B.lift = 0
     B.liftVel = 0
@@ -2103,10 +2122,24 @@ function sinkEnd()
         end
         B.jumpPower0, B.jumpHeight0, B.useJumpPower0 = nil, nil, nil
     end
+    if hum then
+        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true) end)
+    end
     local root = c and c:FindFirstChild("HumanoidRootPart")
-    if root and B.invisBaseY then
-        local rot = root.CFrame - root.CFrame.Position
-        pcall(function() root.CFrame = CFrame.new(root.Position.X, B.invisBaseY, root.Position.Z) * rot end)
+    if root and (dropPos or B.invisBaseY) then
+        local look = root.CFrame.LookVector
+        local yaw = 0
+        if look.X * look.X + look.Z * look.Z > 0.0001 then
+            yaw = math.atan2(-look.X, -look.Z)
+        end
+        local tx = dropPos and dropPos.X or root.Position.X
+        local ty = dropPos and dropPos.Y or B.invisBaseY
+        local tz = dropPos and dropPos.Z or root.Position.Z
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            root.CFrame = CFrame.new(tx, ty, tz) * CFrame.Angles(0, yaw, 0)
+        end)
     end
     invisCollide(true)
     B.invisBaseY = nil
@@ -2186,6 +2219,9 @@ function setInvisible(on)
     pcall(function()
         hum.JumpPower = 0
         hum.JumpHeight = 0
+        -- no jump state at all down there: space only lifts the copy above
+        -- ground, the buried body never kicks, tips or hops
+        hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
     end)
 
     makeGhost()
