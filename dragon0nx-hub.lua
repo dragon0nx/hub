@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.5  |  press J to open / close
-local HUB_VER = "v6.5"
+-- dragon0nx hub  |  v6.6  |  press J to open / close
+local HUB_VER = "v6.6"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1872,7 +1872,8 @@ function killGhost()
     if ghostLid then pcall(function() ghostLid:Destroy() end) end
     ghost, ghostRoot, ghostHead, ghostPad, ghostLid = nil, nil, nil, nil, nil
     ghostPairs = {}
-    B.ghostTracks, B.ghostAnim, B.ghostAnimWant, B.ghostAnimNow = nil, nil, nil, nil
+    pcall(function() animSetStopAll(B.ghostSet) end)
+    B.ghostSet, B.ghostAnim = nil, false
 end
 
 function makePad(x, y, z)
@@ -2027,7 +2028,7 @@ local ANIM_DEFAULTS = {
            walk = { "rbxassetid://180426354" }, run = { "rbxassetid://180426354" },
            jump = { "rbxassetid://125750702" }, fall = { "rbxassetid://180436148" } }
 }
-B.animTracks, B.animNow, B.animWant, B.animBodyFor = nil, nil, nil, nil
+B.bodySet, B.ghostSet = nil, nil
 B.ghostAnim = false
 
 -- what a single Animation object is for. the pack's own names are
@@ -2064,159 +2065,176 @@ function animBodyAnimator(c)
     return animator
 end
 
-function ghostAnimStopAll()
-    local t = B.animTracks
-    if t then
-        for _, list in pairs(t) do
-            for _, tr in ipairs(list) do
-                if tr.IsPlaying then pcall(function() tr:Stop(0.15) end) end
-            end
-        end
-    end
-    B.animNow = nil
-end
-
--- collect the character's own animations. its Animate children are the
--- outfit's own pack, so they come first; the stock pack only fills a category
--- the game left empty, so the body is never a stiff mannequin
-function animBuild(c)
-    local animator = animBodyAnimator(c)
-    if not animator then return false end
-    local hum = c:FindFirstChildOfClass("Humanoid")
+-- every animated model gets its own track set. the pack itself is read from
+-- the player's real body (that is where the outfit's animations live) and the
+-- tracks are loaded on the target's own animator, so the copy above ground
+-- plays the real pack itself instead of waiting on a mirror of the body
+function animBuildSet(target, src)
+    local animator = animBodyAnimator(target)
+    if not animator then return nil end
+    src = src or target
+    local hum = target:FindFirstChildOfClass("Humanoid")
     local rig = (hum and hum.RigType == Enum.HumanoidRigType.R6) and "R6" or "R15"
-    local src2 = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    local cat = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
     local seen = {}
-    local function add(a, cat)
+    local function add(a, which)
         if not a or a.AnimationId == "" or seen[a] then return end
         seen[a] = true
-        if cat and src2[cat] then table.insert(src2[cat], a) end
+        if which and cat[which] then table.insert(cat[which], a) end
     end
-    local an = c:FindFirstChild("Animate")
+    local an = src:FindFirstChild("Animate")
     if an then
         for _, d in ipairs(an:GetDescendants()) do
             if d:IsA("Animation") then add(d, animCatOf(d)) end
         end
     end
-    for _, d in ipairs(c:GetDescendants()) do
+    for _, d in ipairs(src:GetDescendants()) do
         if d:IsA("Animation") then add(d, animCatOf(d)) end
     end
-    pcall(function()
-        for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
-            local ok, a = pcall(function() return tr.Animation end)
-            if ok and a then add(a, animCatOf(a)) end
-        end
-    end)
+    local srcAn = animBodyAnimator(src)
+    if srcAn then
+        pcall(function()
+            for _, tr in ipairs(srcAn:GetPlayingAnimationTracks()) do
+                local ok, a = pcall(function() return tr.Animation end)
+                if ok and a then add(a, animCatOf(a)) end
+            end
+        end)
+    end
     local dflt = ANIM_DEFAULTS[rig]
-    for cat, ids in pairs(dflt) do
-        if #src2[cat] == 0 then
+    for which, ids in pairs(dflt) do
+        if #cat[which] == 0 then
             for _, id in ipairs(ids) do
                 local a = Instance.new("Animation")
                 a.AnimationId = id
-                table.insert(src2[cat], a)
+                table.insert(cat[which], a)
             end
         end
     end
-    local tracks, count = {}, 0
-    for cat, list in pairs(src2) do
-        tracks[cat] = {}
+    local set = { tracks = {}, animator = animator, target = target }
+    local count = 0
+    for which, list in pairs(cat) do
+        set.tracks[which] = {}
         for _, a in ipairs(list) do
             local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
             if ok and tr then
                 pcall(function()
                     tr.Priority = Enum.AnimationPriority.Movement
-                    tr.Looped = (cat ~= "jump")
+                    tr.Looped = (which ~= "jump")
                 end)
-                table.insert(tracks[cat], tr)
+                table.insert(set.tracks[which], tr)
                 count = count + 1
             end
         end
     end
-    if count == 0 then return false end
-    B.animTracks = tracks
-    return true
+    if count == 0 then return nil end
+    return set
 end
 
-function ghostAnimPlay(cat)
-    local t = B.animTracks
-    if not t then return end
-    local list = t[cat]
-    if not list or #list == 0 then list = t.idle end
+function animSetStopAll(set)
+    if not set then return end
+    for _, list in pairs(set.tracks) do
+        for _, tr in ipairs(list) do
+            local okp, playing = pcall(function() return tr.IsPlaying end)
+            if okp and playing then pcall(function() tr:Stop(0.15) end) end
+        end
+    end
+    set.now = nil
+end
+
+function animSetPlay(set, cat)
+    if not set then return end
+    local list = set.tracks[cat]
+    if not list or #list == 0 then list = set.tracks.idle end
     if not list or #list == 0 then return end
     local pick = list[1]
     if cat == "idle" and #list > 1 then pick = list[math.random(#list)] end
-    for _, other in pairs(t) do
+    for _, other in pairs(set.tracks) do
         for _, tr in ipairs(other) do
-            if tr ~= pick and tr.IsPlaying then pcall(function() tr:Stop(0.15) end) end
+            if tr ~= pick then
+                local okp, playing = pcall(function() return tr.IsPlaying end)
+                if okp and playing then pcall(function() tr:Stop(0.15) end) end
+            end
         end
     end
-    B.animWant = cat
-    B.animNow = pick
+    set.want = cat
+    set.now = pick
     pcall(function() pick:Play(0.12) end)
 end
 
+-- our pose can be stopped by the game at any time: restart it if it died
+function animSetReassert(set)
+    if not set or not set.now or not set.want then return end
+    if set.animator and not set.animator.Parent then return end
+    local okp, playing = pcall(function() return set.now.IsPlaying end)
+    if not okp or not playing then pcall(animSetPlay, set, set.want) end
+end
+
 -- called every frame with what the body is doing
-function ghostAnimTick(moving, spd, airborne)
-    if not B.animTracks then return end
+function animSetTick(set, moving, spd, airborne)
+    if not set then return end
+    if set.animator and not set.animator.Parent then return end
     local want
     if airborne then
         want = ((B.gVy or 0) > 1) and "jump" or "fall"
     elseif moving then
-        want = (spd and spd > 10) and "run" or "walk"
-        if not B.animTracks[want] or #B.animTracks[want] == 0 then want = "walk" end
+        want = ((spd or 16) > 10) and "run" or "walk"
+        if not set.tracks[want] or #set.tracks[want] == 0 then want = "walk" end
     else
         want = "idle"
     end
-    if want ~= B.animWant then
-        ghostAnimPlay(want)
-    elseif B.animNow then
+    if want ~= set.want then
+        animSetPlay(set, want)
+    elseif set.now then
         if want == "walk" or want == "run" then
-            local s = math.clamp((spd or 16) / 16, 0.55, 1.5)
-            pcall(function() B.animNow:AdjustSpeed(s) end)
+            pcall(function() set.now:AdjustSpeed(math.clamp((spd or 16) / 16, 0.55, 1.5)) end)
         elseif want == "idle" then
-            pcall(function() B.animNow:AdjustSpeed(1) end)
+            pcall(function() set.now:AdjustSpeed(1) end)
         end
-        local okp, playing = pcall(function() return B.animNow.IsPlaying end)
-        if okp and not playing then pcall(function() B.animNow:Play(0.1) end) end
+        local okp, playing = pcall(function() return set.now.IsPlaying end)
+        if okp and not playing then pcall(function() set.now:Play(0.1) end) end
     end
 end
 
-function ghostAnimSetup(c)
-    B.animTracks, B.animNow, B.animWant = nil, nil, nil
-    if not c or not animBuild(c) then
-        B.ghostAnim = false
-        return false
-    end
-    B.animBodyFor = c
-    B.ghostAnim = true
-    return true
-end
-
--- anything that is not one of our own tracks has to go: the game's swim loop
--- is one of them
+-- anything that is not one of our own tracks has to go, on both bodies: the
+-- game's swim loop and its own leftovers are exactly what made this look wrong
 function animKillForeign()
-    local animator = animBodyAnimator(LP.Character)
-    if not animator then return end
-    local mine = {}
-    if B.animTracks then
-        for _, list in pairs(B.animTracks) do
-            for _, tr in ipairs(list) do mine[tr] = true end
+    local list = { { LP.Character, B.bodySet }, { ghost, B.ghostSet } }
+    for _, ent in ipairs(list) do
+        local animator = animBodyAnimator(ent[1])
+        if animator and animator.Parent then
+            local mine = {}
+            local set = ent[2]
+            if set then
+                for _, list2 in pairs(set.tracks) do
+                    for _, tr in ipairs(list2) do mine[tr] = true end
+                end
+            end
+            pcall(function()
+                for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+                    if not mine[tr] then pcall(function() tr:Stop(0.1) end) end
+                end
+            end)
         end
-    end
-    for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
-        if not mine[tr] then pcall(function() tr:Stop(0.1) end) end
     end
 end
 
 function animRestore()
-    pcall(ghostAnimStopAll)
-    B.animTracks, B.animNow, B.animWant, B.animBodyFor = nil, nil, nil, nil
+    pcall(function() animSetStopAll(B.ghostSet) end)
+    pcall(function() animSetStopAll(B.bodySet) end)
+    B.ghostSet, B.bodySet = nil, nil
     B.ghostAnim = false
+    -- hand the body back to the game's own animation script
+    if B.animScript and B.animScript.Parent then
+        pcall(function() B.animScript.Disabled = false end)
+    end
+    B.animScript = nil
 end
 
 function makeGhost()
     if ghost then pcall(function() ghost:Destroy() end) end
     ghost, ghostRoot, ghostHead = nil, nil, nil
     B.ghostCleared = nil
+    B.ghostSet = nil
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
@@ -2490,7 +2508,17 @@ function makeGhost()
             if j >= 4 then selfAn = true end
         end
     end)
-    if selfAn then
+    ghost, ghostRoot = g, gRoot
+    ghostHead = g:FindFirstChild("Head")
+    B.ghostFor = LP.Character
+    g.Parent = workspace
+    local gset = nil
+    pcall(function() gset = animBuildSet(g, c) end)
+    if gset then
+        B.ghostSet = gset
+        B.ghostAnim = true
+    end
+    if selfAn and gset then
         -- the copy has its own joints and animator: it plays the animation
         -- pack itself, so the parts are freed from the frame mirror and the
         -- root is the only thing held in place
@@ -2508,12 +2536,7 @@ function makeGhost()
     else
         B.ghostSelf = false
     end
-    pcall(function() ghostAnimSetup(g) end)
-    ghost, ghostRoot = g, gRoot
-    ghostHead = g:FindFirstChild("Head")
-    B.ghostFor = LP.Character
-    g.Parent = workspace
-    if B.ghostAnim then pcall(function() ghostAnimPlay("idle") end) end
+    if B.ghostSet then pcall(function() animSetPlay(B.ghostSet, "idle") end) end
 end
 
 -- runs AFTER physics, so nothing gets a chance to push the body back up
@@ -2925,11 +2948,11 @@ function invisStep(dt)
         if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
             pcall(function() B.animScript.Disabled = true end)
         end
-        if B.animBodyFor ~= c then pcall(ghostAnimSetup, c) end
-        if B.animNow and B.animWant then
-            local okp, playing = pcall(function() return B.animNow.IsPlaying end)
-            if not okp or not playing then pcall(ghostAnimPlay, B.animWant) end
+        if not B.bodySet or not B.bodySet.animator or not B.bodySet.animator.Parent then
+            pcall(function() B.bodySet = animBuildSet(c, c) end)
         end
+        pcall(function() animSetReassert(B.bodySet) end)
+        pcall(function() animSetReassert(B.ghostSet) end)
     end
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
@@ -2947,7 +2970,7 @@ function invisStep(dt)
             local pair = ghostPairs[i]
             local real, twin = pair[1], pair[2]
             if twin.Parent then
-                if not B.ghostSelf or not B.animTracks then
+                if not B.ghostSelf or not B.ghostSet then
                     if real and real.Parent then
                         pair[3] = root.CFrame:ToObjectSpace(real.CFrame)
                     end
@@ -2956,9 +2979,10 @@ function invisStep(dt)
                 end
             end
         end
-        pcall(function()
-            ghostAnimTick(ml > 0.001, B.speedValue or tonumber(hum.WalkSpeed) or 16, airborne)
-        end)
+        local movingNow = ml > 0.001
+        local spdNow = B.speedValue or tonumber(hum.WalkSpeed) or 16
+        pcall(function() animSetTick(B.ghostSet, movingNow, spdNow, airborne) end)
+        pcall(function() animSetTick(B.bodySet, movingNow, spdNow, airborne) end)
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
             B.ghostCleared = os.clock()
             local hideHead = false
@@ -3198,6 +3222,11 @@ function setInvisible(on)
         end
     end)
 
+    local anS = c and c:FindFirstChild("Animate")
+    if anS and anS:IsA("BaseScript") then
+        B.animScript = anS
+        pcall(function() anS.Disabled = true end)
+    end
     makeGhost()
     if not ghost or not ghostRoot then
         invisCollide(true)
@@ -3229,6 +3258,7 @@ function setInvisible(on)
     B.lift = 0
     B.liftVel = 0
     if ghostRoot then Camera.CameraSubject = ghostRoot end
+    pcall(function() B.bodySet = animBuildSet(c, c) end)
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
         if input.KeyCode == Enum.KeyCode.Space then invisHop() end
