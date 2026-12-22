@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.9  |  press J to open / close
-local HUB_VER = "v5.9"
+-- dragon0nx hub  |  v6.0  |  press J to open / close
+local HUB_VER = "v6.0"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1544,8 +1544,9 @@ function stopFly()
     if flyConn then flyConn:Disconnect() flyConn = nil end
     if flyBV then flyBV:Destroy() flyBV = nil end
     if flyBG then flyBG:Destroy() flyBG = nil end
+    B.gDash = nil
     local c = LP.Character
-    if c then
+    if c and not B.invisActive then
         local h = c:FindFirstChildOfClass("Humanoid")
         if h then h.PlatformStand = false end
     end
@@ -1558,6 +1559,10 @@ function startFly()
     local hum = c:FindFirstChildOfClass("Humanoid")
     if not root or not hum then return end
     S.flying = true
+    -- invisible: the copy above ground is the body that flies, so no platform
+    -- stand and no body velocity on the buried body (both would fight the pin
+    -- that holds it at its depth). the invis step does all the flying.
+    if B.invisActive then return end
     hum.PlatformStand = true
 
     flyBV = Instance.new("BodyVelocity")
@@ -2629,7 +2634,9 @@ function invisStep(dt)
     local mx, mz = mv.X, mv.Z
     local ml = math.sqrt(mx * mx + mz * mz)
     if ml > 0.001 and not S.flying then
-        local spd = tonumber(hum.WalkSpeed) or 16
+        -- the copy walks at the speed set on the Walk Speed card; a game can
+        -- rewrite the buried body's WalkSpeed at any time
+        local spd = B.speedValue or tonumber(hum.WalkSpeed) or 16
         if spd > 0 then
             local stepX = mx / ml * spd * dt
             local stepZ = mz / ml * spd * dt
@@ -2646,10 +2653,57 @@ function invisStep(dt)
         end
     end
 
+    -- a dash: eased forward glide at a held height, blocked by walls unless
+    -- the Noclip card is on, so it behaves exactly like the real body's dash
+    if B.gDash then
+        local d = B.gDash
+        local p = math.clamp((os.clock() - d.t0) / d.dur, 0, 1)
+        local ease = 1 - (1 - p) ^ 3
+        local tx = d.sx + (d.ex - d.sx) * ease
+        local tz = d.sz + (d.ez - d.sz) * ease
+        local dx = tx - gx
+        local dz = tz - gz
+        if S.noclip then
+            gx = tx
+            gz = tz
+        else
+            local okX = clearMove(gx, gz, dx, 0, feet)
+            gx = gx + ((dx >= 0) and okX or -okX)
+            local okZ = clearMove(gx, gz, 0, dz, feet)
+            gz = gz + ((dz >= 0) and okZ or -okZ)
+        end
+        if p >= 1 then B.gDash = nil end
+    end
+
     local gy
     if S.flying then
-        -- the Fly card still raises the copy while space is held
+        -- the Fly card flies the copy: camera relative WASD at Fly Speed,
+        -- space and ctrl for up and down - the same as flying the real body
         local held = UIS:GetKeysPressed()
+        local cl = Camera.CFrame
+        local fdir = Vector3.zero
+        for _, k in ipairs(held) do
+            local code = k.KeyCode
+            if code == Enum.KeyCode.W or code == Enum.KeyCode.Up then fdir = fdir + cl.LookVector end
+            if code == Enum.KeyCode.S or code == Enum.KeyCode.Down then fdir = fdir - cl.LookVector end
+            if code == Enum.KeyCode.A or code == Enum.KeyCode.Left then fdir = fdir - cl.RightVector end
+            if code == Enum.KeyCode.D or code == Enum.KeyCode.Right then fdir = fdir + cl.RightVector end
+        end
+        local fl = Vector3.new(fdir.X, 0, fdir.Z).Magnitude
+        if fl > 0.01 and not B.gDash then
+            local sp = B.flySpeed * dt
+            local sx = fdir.X / fl * sp
+            local sz = fdir.Z / fl * sp
+            if S.noclip then
+                gx = gx + sx
+                gz = gz + sz
+            else
+                local okX = clearMove(gx, gz, sx, 0, feet)
+                gx = gx + ((sx >= 0) and okX or -okX)
+                local okZ = clearMove(gx, gz, 0, sz, feet)
+                gz = gz + ((sz >= 0) and okZ or -okZ)
+            end
+        end
         for _, k in ipairs(held) do
             if k.KeyCode == Enum.KeyCode.Space then
                 B.lift = (B.lift or 0) + B.flySpeed * dt
@@ -2798,6 +2852,24 @@ function invisStep(dt)
         end
     end
 
+    -- the game puts its own animation back now and then: throw everything
+    -- that is not one of our own tracks away, shut its Animate script again,
+    -- and only restart our pose if it actually died (a replay restarts it at
+    -- frame zero, so doing it every frame would stutter the animation)
+    local atNow = os.clock()
+    if atNow - (B.animKill or 0) > 0.6 then
+        B.animKill = atNow
+        pcall(animKillForeign)
+        if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
+            pcall(function() B.animScript.Disabled = true end)
+        end
+        if B.animBodyFor ~= c then pcall(ghostAnimSetup, c) end
+        if B.animNow and B.animWant then
+            local okp, playing = pcall(function() return B.animNow.IsPlaying end)
+            if not okp or not playing then pcall(ghostAnimPlay, B.animWant) end
+        end
+    end
+
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
         B.ghostFor = c
@@ -2825,7 +2897,7 @@ function invisStep(dt)
             end
         end
         pcall(function()
-            ghostAnimTick(ml > 0.001, tonumber(hum.WalkSpeed) or 16, airborne)
+            ghostAnimTick(ml > 0.001, B.speedValue or tonumber(hum.WalkSpeed) or 16, airborne)
         end)
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
             B.ghostCleared = os.clock()
@@ -2943,6 +3015,15 @@ function sinkEnd()
     B.invisGroundY = nil
     B.invisOffset = nil
     B.lidAt, B.lidY = nil, nil
+    B.gDash = nil
+    -- fly has to be rebuilt either way: it drives the buried body normally and
+    -- the copy while invisible
+    if S.flying then
+        pcall(function()
+            stopFly()
+            startFly()
+        end)
+    end
 end
 
 -- one hop per press: the copy up top jumps like a normal jump, the body down
@@ -4898,6 +4979,27 @@ function doDash()
     if B.dashing then return end
     local n = tonumber(valueOf(dashRow)) or 40
     if n < 5 or n > 250 then n = 40 end
+
+    -- invisible: the buried body cannot dash (it is pinned in the hole), so
+    -- the copy above ground glides instead - same flat, smooth push out of
+    -- the middle of the screen, worked out by the invis step
+    if B.invisActive and B.gx and B.gz then
+        local nd = tonumber(valueOf(dashRow)) or 40
+        if nd < 5 or nd > 250 then nd = 40 end
+        if B.gDash then return end
+        local dd = Camera.CFrame.LookVector
+        dd = Vector3.new(dd.X, 0, dd.Z)
+        if dd.Magnitude < 0.01 then dd = Vector3.new(0, 0, -1) end
+        dd = dd.Unit
+        B.gDash = {
+            sx = B.gx, sz = B.gz,
+            ex = B.gx + dd.X * nd, ez = B.gz + dd.Z * nd,
+            t0 = os.clock(), dur = math.clamp(nd / 300, 0.1, 0.24)
+        }
+        say("dash " .. math.floor(nd) .. " studs", true)
+        task.delay(1, function() B.gDash = nil end)
+        return
+    end
 
     -- straight out from the middle of the screen, flattened so it never climbs
     local dir = Camera.CFrame.LookVector
