@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.7  |  press J to open / close
-local HUB_VER = "v5.7"
+-- dragon0nx hub  |  v5.8  |  press J to open / close
+local HUB_VER = "v5.8"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1959,107 +1959,257 @@ function ghostPairUp(g, gRoot, c)
 end
 
 -- animation pack on the copy ---------------------------------------------
--- The buried body has every part non-collidable, so its humanoid keeps
--- flipping between Freefall and Running and the game's Animate script
--- restarts the pack from frame 1 over and over. The copy was built by
--- copying limb CFrames off that body, so it just glided in one frozen
--- frame. Instead the copy gets its own Animator and plays the same pack
--- the body is set to, chosen by whether you are walking or in the air.
-function ghostAnimStopAll(fade)
-    local tracks = B.ghostTracks
-    if not tracks then return end
-    for _, list in pairs(tracks) do
-        for _, tr in ipairs(list) do
-            pcall(function() tr:Stop(fade or 0.12) end)
-        end
-    end
+-- Both bodies are animated by the hub itself while invisible: the buried body
+-- is fully non-collidable, so roblox thinks it is in water and the game's own
+-- Animate script plays the swim loop down the hole. That script is switched
+-- off and the real pack is played on both bodies instead, chosen by whether
+-- you are walking or in the air. If a game keeps no animation objects around,
+-- the standard roblox pack for your rig type is used instead of standing still.
+local ANIM_DEFAULTS = {
+    [Enum.HumanoidRigType.R15] = {
+        idle = { 507766666, 507766951 },
+        walk = { 507777826 },
+        run = { 507767714 },
+        jump = { 507765000 },
+        fall = { 507767968 },
+    },
+    [Enum.HumanoidRigType.R6] = {
+        idle = { 180435571, 180435792 },
+        walk = { 180426354 },
+        run = {},
+        jump = { 125750702 },
+        fall = { 180436148 },
+    },
+}
+
+function animCatOf(name)
+    local n = string.lower(tostring(name or ""))
+    if n == "" then return nil end
+    if string.find(n, "swim", 1, true) then return nil end
+    if string.find(n, "climb", 1, true) then return nil end
+    if string.find(n, "sit", 1, true) then return nil end
+    if string.find(n, "tool", 1, true) then return nil end
+    if string.find(n, "idle", 1, true) then return "idle" end
+    if string.find(n, "run", 1, true) then return "run" end
+    if string.find(n, "walk", 1, true) then return "walk" end
+    if string.find(n, "jump", 1, true) then return "jump" end
+    if string.find(n, "fall", 1, true) then return "fall" end
+    return nil
 end
 
-function ghostAnimPlay(cat)
-    local tracks = B.ghostTracks
-    if not tracks then return end
-    local req = cat
-    local list = tracks[cat]
-    if not list or #list == 0 then
-        if cat == "jump" then cat = "fall" list = tracks[cat] end
-        if not list or #list == 0 then
-            if cat == "fall" then cat = "idle" list = tracks[cat] end
-        end
-        if not list or #list == 0 then return end
+function animIsOwn(tr)
+    local own = B.animOwn
+    if not own then return false end
+    for i = 1, #own do
+        if own[i] == tr then return true end
     end
-    ghostAnimStopAll(0.12)
-    B.ghostAnimWant = req
-    local tr = list[1]
-    if cat == "idle" and #list > 1 then tr = list[math.random(1, #list)] end
-    if tr then
-        B.ghostAnimNow = tr
-        pcall(function() tr:Play(0.12) end)
-    end
-end
-
-function ghostAnimTick(moving, spd, airborne)
-    if not B.ghostTracks then return end
-    local want
-    if airborne then want = "jump"
-    elseif moving then want = (#(B.ghostTracks.run or {}) > 0) and "run" or "walk"
-    else want = "idle" end
-    if B.ghostAnimWant ~= want then ghostAnimPlay(want) end
-    local tr = B.ghostAnimNow
-    if tr and want == "walk" or (tr and want == "run") then
-        local rate = 1
-        if type(spd) == "number" and spd > 0 then rate = spd / 16 end
-        pcall(function() tr:AdjustSpeed(math.clamp(rate, 0.4, 2.2)) end)
-    end
-end
-
-function ghostAnimSetup(g)
-    B.ghostTracks, B.ghostAnimWant, B.ghostAnimNow, B.ghostAnim = nil, nil, nil, nil
-    local gHum = g:FindFirstChildOfClass("Humanoid")
-    local c = LP.Character
-    local hum = c and c:FindFirstChildOfClass("Humanoid")
-    if not gHum or not hum then return end
-
-    -- every animation the body is set to play, wherever the game keeps it
-    local cats = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
-    local any = false
-    for _, d in ipairs(c:GetDescendants()) do
-        if d:IsA("Animation") then
-            local n = string.lower(d.Name)
-            local cat = nil
-            if string.find(n, "idle") then cat = "idle"
-            elseif string.find(n, "walk") then cat = "walk"
-            elseif string.find(n, "run") then cat = "run"
-            elseif string.find(n, "jump") then cat = "jump"
-            elseif string.find(n, "fall") then cat = "fall" end
-            if cat and d.AnimationId and d.AnimationId ~= "" then
-                table.insert(cats[cat], d)
-                any = true
+    local gt = B.ghostTracks
+    if gt then
+        for _, list in pairs(gt) do
+            for _, t in ipairs(list) do
+                if t == tr then return true end
             end
         end
     end
-    if not any then return end
+    return false
+end
 
-    local animator = gHum:FindFirstChildOfClass("Animator")
-    if not animator then
-        animator = Instance.new("Animator")
-        animator.Parent = gHum
+-- anything the game's own animation script started goes away, so its swim
+-- loop can never come back on top of ours
+function animKillForeign()
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then return end
+    local ok, tracks = pcall(function() return animator:GetPlayingAnimationTracks() end)
+    if not ok or not tracks then return end
+    for _, tr in ipairs(tracks) do
+        if not animIsOwn(tr) then
+            pcall(function() tr:Stop(0.08) end)
+        end
+    end
+end
+
+function animStopSet(set, fade)
+    if not set then return end
+    for _, list in pairs(set) do
+        for _, tr in ipairs(list) do
+            pcall(function() tr:Stop(fade or 0.1) end)
+        end
+    end
+end
+
+function ghostAnimStopAll(fade)
+    animStopSet(B.ghostTracks, fade)
+    animStopSet(B.bodyTracks, fade)
+    B.ghostAnimNow, B.bodyAnimNow, B.ghostAnimWant = nil, nil, nil
+end
+
+function animPick(set, cat)
+    if not set then return nil end
+    local list = set[cat]
+    if not list or #list == 0 then
+        if cat == "jump" then list = set.fall end
+        if not list or #list == 0 then list = set.idle end
+    end
+    if not list or #list == 0 then return nil end
+    if cat == "idle" and #list > 1 then return list[math.random(1, #list)] end
+    return list[1]
+end
+
+function ghostAnimPlay(cat)
+    local gtr = animPick(B.ghostTracks, cat)
+    local btr = animPick(B.bodyTracks, cat)
+    if not gtr and not btr then return end
+    ghostAnimStopAll(0.1)
+    B.ghostAnimWant = cat
+    B.ghostAnimNow = gtr
+    B.bodyAnimNow = btr
+    if gtr then pcall(function() gtr:Play(0.1) end) end
+    if btr then pcall(function() btr:Play(0.1) end) end
+end
+
+function ghostAnimTick(moving, spd, airborne)
+    if not B.ghostTracks and not B.bodyTracks then return end
+    local canRun = false
+    if B.ghostTracks and B.ghostTracks.run and #B.ghostTracks.run > 0 then canRun = true end
+    if B.bodyTracks and B.bodyTracks.run and #B.bodyTracks.run > 0 then canRun = true end
+    local want
+    if airborne then want = "jump"
+    elseif moving then want = canRun and "run" or "walk"
+    else want = "idle" end
+    if B.ghostAnimWant ~= want then ghostAnimPlay(want) end
+    if want == "walk" or want == "run" then
+        local rate = 1
+        local n = tonumber(spd) or 16
+        if n > 1 then rate = n / 16 end
+        rate = math.clamp(rate, 0.5, 2)
+        if B.ghostAnimNow then pcall(function() B.ghostAnimNow:AdjustSpeed(rate) end) end
+        if B.bodyAnimNow then pcall(function() B.bodyAnimNow:AdjustSpeed(rate) end) end
+    end
+end
+
+-- everything the invisible mode parked on your body is put back exactly as it
+-- was: the game's own animation script takes over again, down to its own
+-- frame, and the swim state is allowed once more
+function animRestore()
+    ghostAnimStopAll(0.05)
+    local c = LP.Character
+    local sc = B.animScript
+    if sc and sc.Parent then
+        pcall(function() sc.Disabled = B.animScriptOff and true or false end)
+    end
+    B.animScript, B.animScriptOff = nil, nil
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if hum then
+        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, true) end)
+    end
+    B.animOwn, B.ghostTracks, B.bodyTracks, B.ghostAnim = nil, nil, nil, nil
+end
+
+function ghostAnimSetup(g)
+    B.ghostTracks, B.bodyTracks = nil, nil
+    B.ghostAnimWant, B.ghostAnimNow, B.bodyAnimNow, B.ghostAnim = nil, nil, nil, nil
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    local gHum = g:FindFirstChildOfClass("Humanoid")
+    if not hum or not gHum then return end
+
+    local ghostAnimator = gHum:FindFirstChildOfClass("Animator")
+    if not ghostAnimator then
+        ghostAnimator = Instance.new("Animator")
+        ghostAnimator.Parent = gHum
+    end
+    local bodyAnimator = hum:FindFirstChildOfClass("Animator")
+    if not bodyAnimator then
+        bodyAnimator = Instance.new("Animator")
+        bodyAnimator.Parent = hum
     end
 
-    local tracks = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
-    for cat, list in pairs(cats) do
+    -- where the animations come from, best source first
+    local sources = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    local seen = {}
+    local function addAnim(a)
+        if not a then return end
+        local cat = animCatOf(a.Name)
+        if not cat then return end
+        local id = a.AnimationId
+        if not id or id == "" then return end
+        if seen[id] then return end
+        seen[id] = true
+        local copy = a
+        if not copy.Parent then
+            copy = a:Clone()
+            copy.Parent = g
+        end
+        table.insert(sources[cat], copy)
+    end
+    -- 1. the animation objects the game has given the character
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("Animation") then addAnim(d) end
+    end
+    -- 2. whatever the body is playing right now - plenty of games hold the
+    --    ids in their own table with no Animation instance left around
+    pcall(function()
+        for _, tr in ipairs(bodyAnimator:GetPlayingAnimationTracks()) do addAnim(tr.Animation) end
+    end)
+    pcall(function()
+        for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do addAnim(tr.Animation) end
+    end)
+    -- 3. nothing at all for a category: the standard pack for this rig, so the
+    --    body can never end up standing in bare stiff parts
+    local rig = Enum.HumanoidRigType.R15
+    if gHum.RigType == Enum.HumanoidRigType.R6 then rig = Enum.HumanoidRigType.R6 end
+    local defs = ANIM_DEFAULTS[rig]
+    for cat, ids in pairs(defs) do
+        if #sources[cat] == 0 then
+            for _, id in ipairs(ids) do
+                local a = Instance.new("Animation")
+                a.Name = cat
+                a.AnimationId = "rbxassetid://" .. id
+                a.Parent = g
+                table.insert(sources[cat], a)
+            end
+        end
+    end
+
+    local gTracks = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    local bTracks = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    local own = {}
+    for cat, list in pairs(sources) do
         for _, a in ipairs(list) do
-            local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
-            if ok and tr then
-                tr.Looped = (cat ~= "jump" and cat ~= "fall")
-                tr.Priority = Enum.AnimationPriority.Movement
-                table.insert(tracks[cat], tr)
+            local okg, gtr = pcall(function() return ghostAnimator:LoadAnimation(a) end)
+            if okg and gtr then
+                gtr.Looped = (cat ~= "jump" and cat ~= "fall")
+                gtr.Priority = Enum.AnimationPriority.Movement
+                table.insert(gTracks[cat], gtr)
+                table.insert(own, gtr)
+            end
+            local okb, btr = pcall(function() return bodyAnimator:LoadAnimation(a) end)
+            if okb and btr then
+                btr.Looped = (cat ~= "jump" and cat ~= "fall")
+                btr.Priority = Enum.AnimationPriority.Movement
+                table.insert(bTracks[cat], btr)
+                table.insert(own, btr)
             end
         end
     end
     local total = 0
-    for _, list in pairs(tracks) do total = total + #list end
+    for _, list in pairs(gTracks) do total = total + #list end
     if total == 0 then return end
-    B.ghostTracks = tracks
+    B.ghostTracks, B.bodyTracks, B.animOwn = gTracks, bTracks, own
+
+    -- the game's Animate script goes quiet: it is what plays the swim loop
+    -- down the hole and what restarts the pack every frame
+    local script0 = c:FindFirstChild("Animate")
+    if script0 and script0:IsA("BaseScript") then
+        B.animScript = script0
+        B.animScriptOff = script0.Disabled
+        pcall(function() script0.Disabled = true end)
+    end
+    pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, false) end)
+    animKillForeign()
 
     -- an animator can only move parts that are free to move: the root stays
     -- anchored and everything hooked onto it by a joint hangs off that joint,
@@ -2701,6 +2851,27 @@ function invisStep(dt)
             hum:ChangeState(Enum.HumanoidStateType.Running)
         end
     end
+    -- the game puts the swim loop back on now and then: throw anything that is
+    -- not one of our own tracks away, shut its Animate script again, and only
+    -- play our pose back if it actually stopped (a replay restarts it at frame
+    -- zero, so doing it every tick would stutter the animation)
+    local atNow = os.clock()
+    if atNow - (B.animKill or 0) > 0.6 then
+        B.animKill = atNow
+        pcall(animKillForeign)
+        if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
+            pcall(function() B.animScript.Disabled = true end)
+        end
+        local alive = false
+        if B.ghostAnimNow then
+            local okp, playing = pcall(function() return B.ghostAnimNow.IsPlaying end)
+            if okp and playing then alive = true end
+        end
+        if not alive and B.ghostAnimWant then
+            local want = B.ghostAnimWant
+            pcall(function() ghostAnimPlay(want) end)
+        end
+    end
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
         B.ghostFor = c
@@ -2817,6 +2988,7 @@ function sinkEnd()
             hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
         end)
     end
+    pcall(animRestore)
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and (dropPos or B.invisBaseY) then
         local look = root.CFrame.LookVector
@@ -2944,6 +3116,10 @@ function setInvisible(on)
         hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
         hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
         hum:SetStateEnabled(Enum.HumanoidStateType.Landed, false)
+        -- and no swimming: a fully non-collidable body down a hole looks like
+        -- water to roblox, and the game's Animate script answers with the
+        -- swim loop - there is no water anywhere near the body
+        hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
         if hum:GetState() ~= Enum.HumanoidStateType.Running then
             hum:ChangeState(Enum.HumanoidStateType.Running)
         end
@@ -2967,7 +3143,9 @@ function setInvisible(on)
             hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
             hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
             hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Swimming, true)
         end)
+        pcall(animRestore)
         B.invisBaseY = nil
         B.invisHoldY = nil
         B.invisActive = false
