@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.2  |  press J to open / close
-local HUB_VER = "v6.2"
+-- dragon0nx hub  |  v6.3  |  press J to open / close
+local HUB_VER = "v6.3"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -39,6 +39,16 @@ if workspace:FindFirstChild("dragon0nxAirPad") then
 end
 if game.CoreGui:FindFirstChild("dragon0nxProfile") then
     game.CoreGui.dragon0nxProfile:Destroy()
+end
+if game.CoreGui:FindFirstChild("dragon0nxClones") then
+    game.CoreGui.dragon0nxClones:Destroy()
+end
+for _, d in ipairs(workspace:GetChildren()) do
+    if d.Name == "dragon0nxClone" then pcall(function() d:Destroy() end) end
+end
+if _G.dragon0nxCloneConn then
+    pcall(function() _G.dragon0nxCloneConn:Disconnect() end)
+    _G.dragon0nxCloneConn = nil
 end
 
 CLR = {
@@ -316,6 +326,7 @@ corner(B.hexLayer, 12)
 S.hexBars = {}
 S.hexMain = { bars = {}, z = 1 }
 S.hexProf = { bars = {}, z = 40 }
+S.hexClone = { bars = {}, z = 40 }
 S.hexSides = { 0, 1, 5 }
 S.themed = {}
 S.themedLines = {}
@@ -458,6 +469,7 @@ function recolourHex(col)
         pcall(function()
             if U.win and U.win.Visible then paintHexBand(S.hexMain, S.hexClock) end
             if S.hexProf and S.hexProf.bars and S.hexProf.bars[1] then paintHexBand(S.hexProf, S.hexClock) end
+            if S.hexClone and S.hexClone.bars and S.hexClone.bars[1] then paintHexBand(S.hexClone, S.hexClock) end
         end)
     end
 end
@@ -515,6 +527,8 @@ _G.dragon0nxHexThread = task.spawn(function()
             if U.win and U.win.Visible and paintHexBand then paintHexBand(S.hexMain, t) end
             local pg = game.CoreGui:FindFirstChild("dragon0nxProfile")
             if pg and pg.Enabled then paintHexBand(S.hexProf, t) end
+            local cg = game.CoreGui:FindFirstChild("dragon0nxClones")
+            if cg and cg.Enabled then paintHexBand(S.hexClone, t) end
         end
     end
 end)
@@ -5002,6 +5016,7 @@ function dnxRespawnSweep()
     pcall(flopRestore)
     pcall(blockRestore)
     if S.clearClones then pcall(S.clearClones) end
+    if B.cloneCfg and B.cloneCfg.on and S.cloneRespawn then pcall(S.cloneRespawn) end
     if B.ragdollOn or B.floppyOn then
         B.ragdollOn, B.floppyOn = false, false
         pcall(function() if ragdollRow then mark(ragdollRow, "OFF", false) end end)
@@ -5647,58 +5662,670 @@ end)
 
 -- Clone ---------------------------------------------------------------
 -- frozen copies of you placed around your spot; press again to clear
+-- clone control -----------------------------------------------------
+-- real copies of you standing in the world where everyone can see them.
+-- the Clones window (drag it anywhere) holds the count, the layout, the
+-- distance, follow / copy movement / synced emotes / stop, and one row
+-- per clone so you can move, freeze or delete it on its own.
 B.clones = {}
+B.cloneCfg = {
+    on = false,
+    count = 4,
+    layout = "ring",
+    dist = 6,
+    follow = true,
+    copyMove = true,
+    syncEmote = true,
+    faceMe = false,
+    stopped = false,
+    pos = nil,
+}
+B.cloneOpen = false
+
+pcall(function()
+    local sv = S.saved or {}
+    local cfg = B.cloneCfg
+    if sv.clonecount then cfg.count = math.clamp(tonumber(sv.clonecount) or 4, 1, 6) end
+    if sv.clonelayout then cfg.layout = tostring(sv.clonelayout) end
+    if sv.clonedist then cfg.dist = math.clamp(tonumber(sv.clonedist) or 6, 4, 25) end
+    if sv.clonefollow then cfg.follow = (sv.clonefollow == "1") end
+    if sv.clonecopy then cfg.copyMove = (sv.clonecopy == "1") end
+    if sv.clonesync then cfg.syncEmote = (sv.clonesync == "1") end
+    if sv.cloneface then cfg.faceMe = (sv.cloneface == "1") end
+    if sv.clonestop then cfg.stopped = (sv.clonestop == "1") end
+    if sv.cloneon then cfg.on = (sv.cloneon == "1") end
+    if sv.clonepos then
+        local sx, sy = S.splitPos(sv.clonepos)
+        if sx and sy then cfg.pos = Vector2.new(sx, sy) end
+    end
+end)
+
+function S.cloneWriteBack()
+    if not S.setFile then return end
+    local cfg = B.cloneCfg
+    if not cfg then return end
+    local raw = nil
+    local ok = pcall(function() raw = readfile(S.setFile) end)
+    if not ok then return end
+    local keep = {}
+    for line in string.gmatch(tostring(raw or ""), "[^%c]+") do
+        local k = string.match(line, "^(.-)=")
+        if k and not string.match(k, "^clone") then table.insert(keep, line) end
+    end
+    table.insert(keep, "cloneon=" .. (cfg.on and "1" or "0"))
+    table.insert(keep, "clonecount=" .. tostring(cfg.count))
+    table.insert(keep, "clonelayout=" .. tostring(cfg.layout))
+    table.insert(keep, "clonedist=" .. tostring(cfg.dist))
+    table.insert(keep, "clonefollow=" .. (cfg.follow and "1" or "0"))
+    table.insert(keep, "clonecopy=" .. (cfg.copyMove and "1" or "0"))
+    table.insert(keep, "clonesync=" .. (cfg.syncEmote and "1" or "0"))
+    table.insert(keep, "cloneface=" .. (cfg.faceMe and "1" or "0"))
+    table.insert(keep, "clonestop=" .. (cfg.stopped and "1" or "0"))
+    if cfg.pos then
+        table.insert(keep, "clonepos=" .. tostring(math.floor(cfg.pos.X)) .. "," .. tostring(math.floor(cfg.pos.Y)))
+    end
+    pcall(function() writefile(S.setFile, table.concat(keep, "\n")) end)
+end
+
+if S.saveSettings and not S.cloneHooked then
+    S.cloneHooked = true
+    local dnxPrevSave = S.saveSettings
+    S.saveSettings = function()
+        dnxPrevSave()
+        pcall(S.cloneWriteBack)
+    end
+end
+
+local CL_LAYOUTS = { "ring", "line", "behind", "scatter" }
+
+function S.cloneOffsets(n, layout, dist)
+    local list = {}
+    n = math.max(1, tonumber(n) or 1)
+    dist = math.max(2, tonumber(dist) or 6)
+    if layout == "line" then
+        for i = 1, n do
+            list[i] = Vector3.new((i - (n + 1) / 2) * (dist * 0.9), 0, 0)
+        end
+    elseif layout == "behind" then
+        for i = 1, n do
+            list[i] = Vector3.new(0, 0, dist + (i - 1) * 3)
+        end
+    elseif layout == "scatter" then
+        for i = 1, n do
+            local a = i * 2.399963
+            local r = dist * (0.55 + 0.45 * ((i % 2 == 0) and 1 or 0.6))
+            list[i] = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+        end
+    else
+        for i = 1, n do
+            local a = (i / n) * math.pi * 2
+            list[i] = Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
+        end
+    end
+    return list
+end
+
+function S.cloneKey(part, model)
+    local path = {}
+    local node = part
+    while node and node ~= model do
+        table.insert(path, 1, node.Name)
+        node = node.Parent
+    end
+    return table.concat(path, "/")
+end
+
+function S.cloneMake(off)
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local was = c.Archivable
+    c.Archivable = true
+    local cl = nil
+    pcall(function() cl = c:Clone() end)
+    c.Archivable = was
+    if not cl then return nil end
+    for _, d in ipairs(cl:GetDescendants()) do
+        if d:IsA("Script") or d:IsA("LocalScript") then pcall(function() d:Destroy() end) end
+    end
+    local h = cl:FindFirstChildOfClass("Humanoid")
+    if h then
+        pcall(function()
+            h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+            h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+            h.WalkSpeed = 0
+            h.AutoRotate = false
+        end)
+    end
+    for _, d in ipairs(cl:GetDescendants()) do
+        if d:IsA("BasePart") then
+            pcall(function()
+                d.Anchored = true
+                d.CanCollide = false
+                d.CanTouch = false
+                d.CanQuery = false
+                d.Massless = true
+            end)
+        end
+    end
+    local srcMap = {}
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("BasePart") then srcMap[S.cloneKey(d, c)] = d end
+    end
+    local pairs_ = {}
+    for _, d in ipairs(cl:GetDescendants()) do
+        if d:IsA("BasePart") then
+            local s = srcMap[S.cloneKey(d, cl)]
+            if s then table.insert(pairs_, { s = s, d = d }) end
+        end
+    end
+    cl.Name = "dragon0nxClone"
+    cl.Parent = workspace
+    return { m = cl, pairs = pairs_, off = off or Vector3.new(0, 0, 0), pos = nil, home = nil, frozen = false }
+end
+
 function S.clearClones()
-    for _, cl in ipairs(B.clones or {}) do pcall(function() cl:Destroy() end) end
+    for _, rec in ipairs(B.clones or {}) do
+        pcall(function() if rec and rec.m then rec.m:Destroy() end end)
+    end
     B.clones = {}
+end
+
+function S.cloneRespace()
+    local cfg = B.cloneCfg
+    local offs = S.cloneOffsets(#(B.clones or {}), cfg.layout, cfg.dist)
+    for i, rec in ipairs(B.clones or {}) do
+        if offs[i] then rec.off = offs[i] end
+    end
+end
+
+function S.cloneSnap(rec, rootCF)
+    local inv = rootCF:Inverse()
+    local faceCF = CFrame.new(rec.pos) * (rootCF - rootCF.Position)
+    for _, pp in ipairs(rec.pairs) do
+        pcall(function()
+            local rel = inv * pp.s.CFrame
+            pp.rel = rel
+            pp.d.CFrame = faceCF * rel
+        end)
+    end
 end
 
 function S.spawnClones()
     S.clearClones()
+    local cfg = B.cloneCfg
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return end
-    local was = c.Archivable
-    c.Archivable = true
-    local base = root.CFrame
-    for i = 1, 4 do
-        local cl = nil
-        pcall(function() cl = c:Clone() end)
-        if cl then
-            for _, d in ipairs(cl:GetDescendants()) do
-                if d:IsA("Script") or d:IsA("LocalScript") then pcall(function() d:Destroy() end) end
-            end
-            local ang = math.rad(90 * i)
-            local off = Vector3.new(math.cos(ang) * 6, 0, math.sin(ang) * 6)
-            pcall(function() cl:PivotTo(CFrame.new(base.Position + off) * (base - base.Position)) end)
-            for _, d in ipairs(cl:GetDescendants()) do
-                if d:IsA("BasePart") then
-                    pcall(function()
-                        d.Anchored = true
-                        d.CanCollide = false
-                    end)
-                end
-            end
-            local h = cl:FindFirstChildOfClass("Humanoid")
-            if h then pcall(function() h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end) end
-            cl.Parent = workspace
-            table.insert(B.clones, cl)
+    local rootCF = root.CFrame
+    local rootPos = rootCF.Position
+    local look = rootCF.LookVector
+    local yaw = math.atan2(-look.X, -look.Z)
+    local yawCF = CFrame.new(rootPos) * CFrame.Angles(0, yaw, 0)
+    local offs = S.cloneOffsets(cfg.count, cfg.layout, cfg.dist)
+    for i = 1, cfg.count do
+        local rec = S.cloneMake(offs[i])
+        if rec then
+            rec.home = rootPos + yawCF:VectorToWorldSpace(offs[i])
+            rec.pos = rec.home
+            table.insert(B.clones, rec)
         end
     end
-    c.Archivable = was
+    for _, rec in ipairs(B.clones or {}) do pcall(S.cloneSnap, rec, rootCF) end
+end
+
+function S.cloneStep(dt)
+    local cfg = B.cloneCfg
+    local list = B.clones
+    if not cfg or not list or #list == 0 then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local rootCF = root.CFrame
+    local rootPos = rootCF.Position
+    local look = rootCF.LookVector
+    local yaw = math.atan2(-look.X, -look.Z)
+    local yawCF = CFrame.new(rootPos) * CFrame.Angles(0, yaw, 0)
+    local inv = rootCF:Inverse()
+    local rot = rootCF - rootPos
+    local emoteOn = cfg.syncEmote and (S.emoteActive ~= nil)
+    for _, rec in ipairs(list) do
+        local still = cfg.stopped or rec.frozen
+        local poseOn = (not still) and (cfg.copyMove or emoteOn)
+        local target = rec.home or rootPos
+        if (not still) and cfg.follow then
+            target = rootPos + yawCF:VectorToWorldSpace(rec.off)
+        end
+        local cur = rec.pos or target
+        local newPos = cur
+        if not still then
+            if rec.pos == nil then
+                newPos = target
+            else
+                newPos = cur:Lerp(target, math.clamp(dt * 14, 0, 1))
+            end
+        end
+        if poseOn then
+            local faceCF = CFrame.new(newPos) * rot
+            for _, pp in ipairs(rec.pairs) do
+                pcall(function()
+                    local rel = inv * pp.s.CFrame
+                    pp.rel = rel
+                    pp.d.CFrame = faceCF * rel
+                end)
+            end
+        else
+            local delta = newPos - cur
+            if delta.Magnitude > 0.0005 then
+                for _, pp in ipairs(rec.pairs) do
+                    pcall(function() pp.d.CFrame = pp.d.CFrame + delta end)
+                end
+            end
+            if cfg.faceMe and still then
+                local flat = Vector3.new(rootPos.X, newPos.Y, rootPos.Z)
+                if (flat - newPos).Magnitude > 0.1 then
+                    local lookCF = CFrame.lookAt(newPos, flat)
+                    for _, pp in ipairs(rec.pairs) do
+                        if pp.rel then
+                            pcall(function() pp.d.CFrame = lookCF * pp.rel end)
+                        end
+                    end
+                end
+            end
+        end
+        rec.pos = newPos
+    end
+end
+
+function S.cloneRespawn()
+    task.spawn(function()
+        task.wait(0.8)
+        if not (B.cloneCfg and B.cloneCfg.on) then return end
+        for i = 1, 30 do
+            local ch = LP.Character
+            if ch and ch:FindFirstChild("HumanoidRootPart") then break end
+            task.wait(0.2)
+        end
+        if B.cloneCfg and B.cloneCfg.on then
+            pcall(S.spawnClones)
+            if S.cloneBuildRows then pcall(S.cloneBuildRows) end
+        end
+    end)
+end
+
+if _G.dragon0nxCloneConn then pcall(function() _G.dragon0nxCloneConn:Disconnect() end) end
+_G.dragon0nxCloneConn = RunService.Heartbeat:Connect(function(dt)
+    if B.cloneCfg and B.cloneCfg.on then pcall(S.cloneStep, dt) end
+end)
+
+-- the Clones window -------------------------------------------------
+B.cloneGui = Instance.new("ScreenGui")
+B.cloneGui.Name = "dragon0nxClones"
+B.cloneGui.ResetOnSpawn = false
+B.cloneGui.IgnoreGuiInset = true
+B.cloneGui.DisplayOrder = 1002
+B.cloneGui.Enabled = false
+B.cloneGui.Parent = game.CoreGui
+
+B.clonePanel = Instance.new("Frame")
+B.clonePanel.Name = "Panel"
+B.clonePanel.Size = UDim2.fromOffset(304, 412)
+B.clonePanel.BackgroundColor3 = CLR.bg
+B.clonePanel.BorderSizePixel = 0
+B.clonePanel.ClipsDescendants = true
+B.clonePanel.ZIndex = 40
+B.clonePanel.Parent = B.cloneGui
+corner(B.clonePanel, 9)
+
+local clPanel = B.clonePanel
+
+B.cloneHex = Instance.new("Frame")
+B.cloneHex.Name = "Hex"
+B.cloneHex.Size = UDim2.new(1, 0, 1, 0)
+B.cloneHex.BackgroundTransparency = 1
+B.cloneHex.BorderSizePixel = 0
+B.cloneHex.ClipsDescendants = true
+B.cloneHex.ZIndex = 40
+B.cloneHex.Parent = clPanel
+buildHexes(B.cloneHex, 320, 420, 22, S.hexClone)
+
+local clStroke = stroke(clPanel, CLR.line, 1)
+if clStroke then table.insert(S.themedLines, clStroke) end
+addFade(clPanel, 18, 18, 0.9)
+
+if B.cloneCfg.pos then
+    clPanel.Position = UDim2.fromOffset(B.cloneCfg.pos.X, B.cloneCfg.pos.Y)
+else
+    local vp = Camera.ViewportSize
+    clPanel.Position = UDim2.fromOffset(math.max(8, vp.X - 332), 90)
+end
+
+B.cloneBar = Instance.new("Frame")
+B.cloneBar.Name = "Bar"
+B.cloneBar.Size = UDim2.new(1, 0, 0, 26)
+B.cloneBar.BackgroundColor3 = CLR.panel
+B.cloneBar.BackgroundTransparency = 0.05
+B.cloneBar.BorderSizePixel = 0
+B.cloneBar.ZIndex = 41
+B.cloneBar.Parent = clPanel
+corner(B.cloneBar, 9)
+
+local clTitle = Instance.new("TextLabel")
+clTitle.Size = UDim2.new(1, -14, 1, 0)
+clTitle.Position = UDim2.fromOffset(11, 0)
+clTitle.BackgroundTransparency = 1
+clTitle.Font = Enum.Font.GothamBold
+clTitle.TextSize = 11
+clTitle.TextXAlignment = Enum.TextXAlignment.Left
+clTitle.TextColor3 = CLR.muted
+clTitle.Text = "CLONES  -  drag to move"
+clTitle.ZIndex = 42
+clTitle.Parent = B.cloneBar
+
+local clGrab = Instance.new("TextButton")
+clGrab.Name = "Grab"
+clGrab.Size = UDim2.new(1, 0, 1, 0)
+clGrab.BackgroundTransparency = 1
+clGrab.Text = ""
+clGrab.AutoButtonColor = false
+clGrab.ZIndex = 43
+clGrab.Parent = B.cloneBar
+
+B.cloneDrag = false
+local clFrom
+local clTok = {}
+B.cloneTok = clTok
+
+clGrab.MouseButton1Down:Connect(function()
+    if B.cloneTok ~= clTok then return end
+    B.cloneDrag = true
+    clFrom = UIS:GetMouseLocation()
+end)
+clGrab.MouseButton1Up:Connect(function()
+    if B.cloneTok ~= clTok then return end
+    B.cloneDrag = false
+end)
+UIS.InputChanged:Connect(function(input)
+    if B.cloneTok ~= clTok then return end
+    if B.cloneDrag and input.UserInputType == Enum.UserInputType.MouseMovement then
+        local now = UIS:GetMouseLocation()
+        local d = now - clFrom
+        local pos = clPanel.Position
+        local vp = Camera.ViewportSize
+        local nx = math.clamp(pos.X.Offset + d.X, -140, vp.X - 90)
+        local ny = math.clamp(pos.Y.Offset + d.Y, 0, vp.Y - 60)
+        clPanel.Position = UDim2.fromOffset(nx, ny)
+        B.cloneCfg.pos = Vector2.new(nx, ny)
+        clFrom = now
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if B.cloneTok ~= clTok then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and B.cloneDrag then
+        B.cloneDrag = false
+        pcall(S.cloneWriteBack)
+    end
+end)
+
+local function clBtn(text, x, y, w, h, fn)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(w, h)
+    b.Position = UDim2.fromOffset(x, y)
+    b.BackgroundColor3 = CLR.card
+    b.BorderSizePixel = 0
+    b.AutoButtonColor = false
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 11
+    b.TextColor3 = CLR.txt
+    b.Text = text
+    b.ZIndex = 46
+    b.Parent = clPanel
+    corner(b, 8)
+    stroke(b, CLR.line, 1)
+    b.MouseButton1Click:Connect(fn)
+    return b
+end
+
+local function clLbl(text, x, y, w)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.fromOffset(w, 24)
+    l.Position = UDim2.fromOffset(x, y)
+    l.BackgroundTransparency = 1
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 11
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextColor3 = CLR.muted
+    l.Text = text
+    l.ZIndex = 46
+    l.Parent = clPanel
+    return l
+end
+
+local function clAfter()
+    if S.clonePaint then pcall(S.clonePaint) end
+    if S.cloneBuildRows then pcall(S.cloneBuildRows) end
+    pcall(S.cloneWriteBack)
+end
+
+local function clBumpCount(d)
+    local cfg = B.cloneCfg
+    cfg.count = math.clamp((tonumber(cfg.count) or 4) + d, 1, 6)
+    if cfg.on then pcall(S.spawnClones) end
+    clAfter()
+end
+
+local function clBumpDist(d)
+    local cfg = B.cloneCfg
+    cfg.dist = math.clamp((tonumber(cfg.dist) or 6) + d, 4, 25)
+    if cfg.on then pcall(S.cloneRespace) end
+    clAfter()
+end
+
+local function clCycleLayout()
+    local cfg = B.cloneCfg
+    local at = 1
+    for i, v in ipairs(CL_LAYOUTS) do
+        if v == cfg.layout then at = i end
+    end
+    cfg.layout = CL_LAYOUTS[(at % #CL_LAYOUTS) + 1]
+    if cfg.on then pcall(S.cloneRespace) end
+    clAfter()
+end
+
+clLbl("count", 12, 32, 110)
+B.clCountLbl = clLbl("4", 186, 32, 50)
+B.clCountLbl.TextXAlignment = Enum.TextXAlignment.Center
+B.clCountLbl.TextColor3 = CLR.txt
+clBtn("-", 152, 32, 32, 24, function() clBumpCount(-1) end)
+clBtn("+", 240, 32, 32, 24, function() clBumpCount(1) end)
+
+B.clLayoutBtn = clBtn("layout: RING", 12, 60, 280, 24, clCycleLayout)
+
+clLbl("distance", 12, 88, 110)
+B.clDistLbl = clLbl("6 studs", 186, 88, 50)
+B.clDistLbl.TextXAlignment = Enum.TextXAlignment.Center
+B.clDistLbl.TextColor3 = CLR.txt
+clBtn("-", 152, 88, 32, 24, function() clBumpDist(-1) end)
+clBtn("+", 240, 88, 32, 24, function() clBumpDist(1) end)
+
+B.clFollowBtn = clBtn("follow me ON", 12, 116, 136, 24, function()
+    B.cloneCfg.follow = not B.cloneCfg.follow
+    clAfter()
+end)
+B.clCopyBtn = clBtn("copy moves ON", 156, 116, 136, 24, function()
+    B.cloneCfg.copyMove = not B.cloneCfg.copyMove
+    clAfter()
+end)
+B.clSyncBtn = clBtn("sync emotes ON", 12, 144, 136, 24, function()
+    B.cloneCfg.syncEmote = not B.cloneCfg.syncEmote
+    clAfter()
+end)
+B.clFaceBtn = clBtn("face me OFF", 156, 144, 136, 24, function()
+    B.cloneCfg.faceMe = not B.cloneCfg.faceMe
+    clAfter()
+end)
+
+B.clSpawnBtn = clBtn("spawn", 12, 172, 88, 24, function()
+    B.cloneCfg.on = true
+    B.cloneCfg.stopped = false
+    pcall(S.spawnClones)
+    if S.cloneCardPaint then pcall(S.cloneCardPaint) end
+    clAfter()
+end)
+B.clStopBtn = clBtn("stop", 104, 172, 88, 24, function()
+    B.cloneCfg.stopped = not B.cloneCfg.stopped
+    clAfter()
+end)
+B.clClearBtn = clBtn("clear all", 196, 172, 96, 24, function()
+    S.clearClones()
+    clAfter()
+end)
+
+clLbl("each clone", 12, 200, 160)
+
+B.clRowsFrame = Instance.new("Frame")
+B.clRowsFrame.Name = "Rows"
+B.clRowsFrame.Size = UDim2.fromOffset(280, 172)
+B.clRowsFrame.Position = UDim2.fromOffset(12, 226)
+B.clRowsFrame.BackgroundTransparency = 1
+B.clRowsFrame.ZIndex = 45
+B.clRowsFrame.Parent = clPanel
+
+S.clonePaint = function()
+    local cfg = B.cloneCfg
+    if not cfg or not B.clCountLbl then return end
+    B.clCountLbl.Text = tostring(cfg.count)
+    B.clDistLbl.Text = tostring(cfg.dist) .. " studs"
+    B.clLayoutBtn.Text = "layout: " .. string.upper(tostring(cfg.layout))
+    B.clFollowBtn.Text = "follow me " .. (cfg.follow and "ON" or "OFF")
+    B.clCopyBtn.Text = "copy moves " .. (cfg.copyMove and "ON" or "OFF")
+    B.clSyncBtn.Text = "sync emotes " .. (cfg.syncEmote and "ON" or "OFF")
+    B.clFaceBtn.Text = "face me " .. (cfg.faceMe and "ON" or "OFF")
+    B.clStopBtn.Text = cfg.stopped and "resume" or "stop"
+    local function shade(b, on)
+        if not b then return end
+        b.BackgroundColor3 = on and CLR.pinkDim or CLR.card
+        b.TextColor3 = CLR.txt
+    end
+    shade(B.clFollowBtn, cfg.follow)
+    shade(B.clCopyBtn, cfg.copyMove)
+    shade(B.clSyncBtn, cfg.syncEmote)
+    shade(B.clFaceBtn, cfg.faceMe)
+    shade(B.clStopBtn, cfg.stopped)
+end
+
+S.cloneBuildRows = function()
+    local frame = B.clRowsFrame
+    if not frame then return end
+    for _, ch in ipairs(frame:GetChildren()) do
+        if ch:IsA("GuiObject") then ch:Destroy() end
+    end
+    for i, rec in ipairs(B.clones or {}) do
+        local y = (i - 1) * 28
+        local nm = Instance.new("TextLabel")
+        nm.Size = UDim2.fromOffset(58, 24)
+        nm.Position = UDim2.fromOffset(0, y)
+        nm.BackgroundTransparency = 1
+        nm.Font = Enum.Font.GothamBold
+        nm.TextSize = 10
+        nm.TextColor3 = CLR.muted
+        nm.TextXAlignment = Enum.TextXAlignment.Left
+        nm.Text = "clone " .. tostring(i)
+        nm.ZIndex = 46
+        nm.Parent = frame
+        local function mini(text, x, w, fn)
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.fromOffset(w, 24)
+            b.Position = UDim2.fromOffset(x, y)
+            b.BackgroundColor3 = CLR.card
+            b.BorderSizePixel = 0
+            b.AutoButtonColor = false
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 10
+            b.TextColor3 = CLR.txt
+            b.Text = text
+            b.ZIndex = 46
+            b.Parent = frame
+            corner(b, 8)
+            stroke(b, CLR.line, 1)
+            b.MouseButton1Click:Connect(fn)
+            return b
+        end
+        mini("here", 60, 54, function()
+            local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+            if not root then return end
+            local lk = root.CFrame.LookVector
+            local flat = Vector3.new(lk.X, 0, lk.Z)
+            if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
+            local d = math.min(4, B.cloneCfg.dist)
+            flat = flat.Unit * d
+            if B.cloneCfg.follow then
+                rec.off = Vector3.new(0, 0, -d)
+            else
+                rec.home = root.Position + flat
+            end
+            rec.pos = root.Position + flat
+        end)
+        mini(rec.frozen and "unfreeze" or "freeze", 118, 76, function()
+            rec.frozen = not rec.frozen
+            if S.cloneBuildRows then pcall(S.cloneBuildRows) end
+        end)
+        mini("x", 198, 30, function()
+            pcall(function() if rec.m then rec.m:Destroy() end end)
+            for j, r2 in ipairs(B.clones) do
+                if r2 == rec then
+                    table.remove(B.clones, j)
+                    break
+                end
+            end
+            if S.cloneBuildRows then pcall(S.cloneBuildRows) end
+            if S.clonePaint then pcall(S.clonePaint) end
+        end)
+    end
+end
+
+function S.cloneCardPaint()
+    local cfg = B.cloneCfg
+    if cloneRow then pcall(mark, cloneRow, cfg.on and "ON" or "OFF", cfg.on) end
+    if B.cloneGui then B.cloneGui.Enabled = (cfg.on or B.cloneOpen) and true or false end
 end
 
 cloneRow = card("Clone", "OFF", function()
-    if #(B.clones or {}) > 0 then
-        S.clearClones()
-        if cloneRow then mark(cloneRow, "OFF", false) end
-        say("clones cleared", true)
+    local cfg = B.cloneCfg
+    cfg.on = not cfg.on
+    if cfg.on then
+        B.cloneOpen = true
+        cfg.stopped = false
+        pcall(S.spawnClones)
+        say("clones on", true)
     else
-        S.spawnClones()
-        if cloneRow then mark(cloneRow, "ON", true) end
-        say("clones placed around you", true)
+        B.cloneOpen = false
+        S.clearClones()
+        say("clones off", true)
     end
+    S.cloneCardPaint()
+    if S.cloneBuildRows then pcall(S.cloneBuildRows) end
+    if S.clonePaint then pcall(S.clonePaint) end
+    pcall(S.cloneWriteBack)
 end)
+
+S.cloneCardPaint()
+S.clonePaint()
+pcall(S.cloneBuildRows)
+
+if B.cloneCfg.on then
+    task.spawn(function()
+        task.wait(1.2)
+        if B.cloneCfg and B.cloneCfg.on then
+            B.cloneOpen = true
+            pcall(S.spawnClones)
+            pcall(S.cloneCardPaint)
+            pcall(S.clonePaint)
+            if S.cloneBuildRows then pcall(S.cloneBuildRows) end
+        end
+    end)
+end
+
 
 
 
