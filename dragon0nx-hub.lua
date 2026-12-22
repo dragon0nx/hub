@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.1  |  press J to open / close
-local HUB_VER = "v6.1"
+-- dragon0nx hub  |  v6.2  |  press J to open / close
+local HUB_VER = "v6.2"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -608,6 +608,39 @@ B.ver.TextSize = 11
 B.ver.TextXAlignment = Enum.TextXAlignment.Left
 B.ver.TextColor3 = Color3.fromRGB(206, 200, 222)
 B.ver.Text = "script engine  ·  " .. HUB_VER .. "  ·  Dragon0nx_ on discord"
+
+-- outdated check: version.txt sits beside this script on GitHub
+do
+    task.spawn(function()
+        local bases = {
+            "https://raw.githubusercontent.com/dragon0nx/dragon0nx-hub/main/version.txt",
+            "https://raw.githubusercontent.com/dragon0nx/dragon0nx-hub/main/version.txt",
+            "https://raw.githubusercontent.com/dragon0nx/dragon0nx-hub/master/version.txt",
+            "https://raw.githubusercontent.com/dragon0nx/hub/main/version.txt",
+            "https://raw.githubusercontent.com/Dragon0nx/dragon0nx-hub/main/version.txt",
+        }
+        local txt = nil
+        for _, u in ipairs(bases) do
+            local ok, r = pcall(function() return game:HttpGet(u .. "?t=" .. tostring(math.floor(tick()))) end)
+            if ok and type(r) == "string" and string.find(r, "%d") then txt = r break end
+        end
+        if txt then
+            local r1, r2 = string.match(txt, "(%d+)%.(%d+)")
+            local m1, m2 = string.match(HUB_VER, "(%d+)%.(%d+)")
+            if r1 and m1 then
+                r1 = tonumber(r1); r2 = tonumber(r2 or 0)
+                m1 = tonumber(m1); m2 = tonumber(m2 or 0)
+                if r1 > m1 or (r1 == m1 and r2 > m2) then
+                    pcall(function()
+                        if B.ver and B.ver.Parent then
+                            B.ver.Text = B.ver.Text .. "  -  OUTDATED, reload"
+                        end
+                    end)
+                end
+            end
+        end
+    end)
+end
 B.ver.Parent = U.header
 B.ver.ZIndex = 5
 
@@ -1219,9 +1252,9 @@ function card(name, state, onclick, isValue, label, def, parent, favMode, opts)
                     B.hotkeys[key] = nil
                 else
                     for other, oc in pairs(B.hotkeys) do
-                        if oc == code and other ~= key then B.hotkeys[other] = nil end
+                        if oc == code and other ~= key then B.hotkeys[other] = nil; _G.dnxClashName = other end
                     end
-                    B.hotkeys[key] = code
+                    do local _cw = _G.dnxClashName; _G.dnxClashName = nil; if not _cw then for _k2, _c2 in pairs(B.hotkeys) do if _c2 == code and _k2 ~= key then _cw = _k2 end end end; B.hotkeys[key] = code; if _cw and say then pcall(say, "key already used by " .. tostring(_cw) .. " - bound here now", true) end end
                 end
                 stop()
             end)
@@ -2894,7 +2927,7 @@ function invisStep(dt)
     -- and only restart our pose if it actually died (a replay restarts it at
     -- frame zero, so doing it every frame would stutter the animation)
     local atNow = os.clock()
-    if atNow - (B.animKill or 0) > 0.6 then
+    if atNow - (B.animKill or 0) > (B.lowEnd and 1.5 or 0.6) then
         B.animKill = atNow
         pcall(animKillForeign)
         if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
@@ -2912,7 +2945,7 @@ function invisStep(dt)
     -- and only restart our pose if it actually died (a replay restarts it at
     -- frame zero, so doing it every frame would stutter the animation)
     local atNow = os.clock()
-    if atNow - (B.animKill or 0) > 0.6 then
+    if atNow - (B.animKill or 0) > (B.lowEnd and 1.5 or 0.6) then
         B.animKill = atNow
         pcall(animKillForeign)
         if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
@@ -2930,7 +2963,7 @@ function invisStep(dt)
     -- and only restart our pose if it actually died (a replay restarts it at
     -- frame zero, so doing it every frame would stutter the animation)
     local atNow = os.clock()
-    if atNow - (B.animKill or 0) > 0.6 then
+    if atNow - (B.animKill or 0) > (B.lowEnd and 1.5 or 0.6) then
         B.animKill = atNow
         pcall(animKillForeign)
         if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
@@ -4462,6 +4495,8 @@ function espPack(hl)
 end
 
 function espPaint()
+    if B.lowEnd and (tick() - (B.espAt or 0)) < 0.8 then return end
+    B.espAt = tick()
     for _, hl in ipairs(B.espParts or {}) do
         if hl and hl.Parent then espPack(hl) end
     end
@@ -4964,6 +4999,9 @@ function dnxRespawnSweep()
         pcall(function() B.ragConn:Disconnect() end)
         B.ragConn = nil
     end
+    pcall(flopRestore)
+    pcall(blockRestore)
+    if S.clearClones then pcall(S.clearClones) end
     if B.ragdollOn or B.floppyOn then
         B.ragdollOn, B.floppyOn = false, false
         pcall(function() if ragdollRow then mark(ragdollRow, "OFF", false) end end)
@@ -5283,6 +5321,7 @@ local FLOP_KEEP_RIGID = {
 
 local function ragParts()
     local mc = LP.Character
+    if B.invisActive and ghost and ghost.Parent then mc = ghost end
     local hum = mc and mc:FindFirstChildOfClass("Humanoid")
     return mc, hum
 end
@@ -5515,7 +5554,7 @@ function applyRagdoll()
                 if B.ragdollOn or B.floppyOn then pcall(applyRagdoll) end
             end)
         end
-        if B.invisActive then return end
+        if B.invisActive and ghost and ghostRoot then pcall(function() ghostRoot.Anchored = false end) end
         pcall(function()
             if B.floppyOn then
                 blockRestore()
@@ -5534,6 +5573,7 @@ function applyRagdoll()
         if B.ragConn then B.ragConn:Disconnect() B.ragConn = nil end
         pcall(flopRestore)
         pcall(blockRestore)
+        if ghost and ghostRoot then pcall(function() ghostRoot.Anchored = true end) end
         ragStandUp(hum)
     end
 end
@@ -5569,6 +5609,97 @@ floppyRow = card("Floppy Ragdoll", "OFF", function()
     say(B.floppyOn and "floppy ragdoll on - every part drops, stays down till you turn it off"
         or "floppy ragdoll off", true)
 end)
+
+-- Scale ---------------------------------------------------------------
+-- resizes the body you are driving (the copy above ground while invisible)
+B.scalePresets = { { "tiny", 0.55 }, { "normal", 1 }, { "giant", 1.8 } }
+B.scaleIdx = 2
+
+function S.scaleApply()
+    local mc = (B.invisActive and ghost) or LP.Character
+    if not mc then return end
+    local target = (B.scalePresets[B.scaleIdx] or B.scalePresets[2])[2]
+    pcall(function()
+        local cur = mc:GetScale()
+        if math.abs(cur - target) < 0.04 then return end
+        mc:ScaleTo(target)
+        if math.abs(mc:GetScale() - target) > 0.08 then
+            mc:ScaleTo(target / math.max(mc:GetScale(), 0.05))
+        end
+    end)
+end
+
+scaleRow = card("Scale", "Normal", function()
+    B.scaleIdx = (B.scaleIdx % #B.scalePresets) + 1
+    local e = B.scalePresets[B.scaleIdx]
+    local word = string.upper(string.sub(e[1], 1, 1)) .. string.sub(e[1], 2)
+    if scaleRow then mark(scaleRow, word, B.scaleIdx ~= 2) end
+    pcall(S.scaleApply)
+    say("size: " .. e[1], true)
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(0.6)
+        if B.scaleIdx ~= 2 then pcall(S.scaleApply) end
+    end
+end)
+
+-- Clone ---------------------------------------------------------------
+-- frozen copies of you placed around your spot; press again to clear
+B.clones = {}
+function S.clearClones()
+    for _, cl in ipairs(B.clones or {}) do pcall(function() cl:Destroy() end) end
+    B.clones = {}
+end
+
+function S.spawnClones()
+    S.clearClones()
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local was = c.Archivable
+    c.Archivable = true
+    local base = root.CFrame
+    for i = 1, 4 do
+        local cl = nil
+        pcall(function() cl = c:Clone() end)
+        if cl then
+            for _, d in ipairs(cl:GetDescendants()) do
+                if d:IsA("Script") or d:IsA("LocalScript") then pcall(function() d:Destroy() end) end
+            end
+            local ang = math.rad(90 * i)
+            local off = Vector3.new(math.cos(ang) * 6, 0, math.sin(ang) * 6)
+            pcall(function() cl:PivotTo(CFrame.new(base.Position + off) * (base - base.Position)) end)
+            for _, d in ipairs(cl:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    pcall(function()
+                        d.Anchored = true
+                        d.CanCollide = false
+                    end)
+                end
+            end
+            local h = cl:FindFirstChildOfClass("Humanoid")
+            if h then pcall(function() h.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end) end
+            cl.Parent = workspace
+            table.insert(B.clones, cl)
+        end
+    end
+    c.Archivable = was
+end
+
+cloneRow = card("Clone", "OFF", function()
+    if #(B.clones or {}) > 0 then
+        S.clearClones()
+        if cloneRow then mark(cloneRow, "OFF", false) end
+        say("clones cleared", true)
+    else
+        S.spawnClones()
+        if cloneRow then mark(cloneRow, "ON", true) end
+        say("clones placed around you", true)
+    end
+end)
+
 
 
 -- name bubble -------------------------------------------------------
@@ -6246,7 +6377,7 @@ S.playEmote = function(chip, id)
         return
     end
     S.stopEmote()
-    local char = LP.Character
+    local char = (B.invisActive and ghost) or LP.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then
         say("no character")
@@ -6433,9 +6564,9 @@ S.bindButton = function(btn, key)
                 B.hotkeys[key] = nil
             else
                 for other, oc in pairs(B.hotkeys) do
-                    if oc == code and other ~= key then B.hotkeys[other] = nil end
+                    if oc == code and other ~= key then B.hotkeys[other] = nil; _G.dnxClashName = other end
                 end
-                B.hotkeys[key] = code
+                do local _cw = _G.dnxClashName; _G.dnxClashName = nil; if not _cw then for _k2, _c2 in pairs(B.hotkeys) do if _c2 == code and _k2 ~= key then _cw = _k2 end end end; B.hotkeys[key] = code; if _cw and say then pcall(say, "key already used by " .. tostring(_cw) .. " - bound here now", true) end end
             end
             stop()
         end)
@@ -8911,6 +9042,44 @@ for si, entry in ipairs(S.scaleVals) do
         S.saveSettings()
     end)
 end
+
+
+-- low-end mode: slower ESP paint and slower invisible/animation re-checks
+B.lowEnd = false
+S.lowFile = "dragon0nx_lowend.txt"
+do
+    local ok, v = pcall(function() return readfile(S.lowFile) end)
+    if ok and type(v) == "string" and string.find(v, "1") then B.lowEnd = true end
+end
+
+U.lowText = Instance.new("TextLabel")
+U.lowText.Size = UDim2.new(1, 0, 0, 14)
+U.lowText.BackgroundTransparency = 1
+U.lowText.Font = Enum.Font.GothamBold
+U.lowText.TextSize = 11
+U.lowText.TextXAlignment = Enum.TextXAlignment.Left
+U.lowText.TextColor3 = CLR.muted
+U.lowText.Text = "LOW-END MODE"
+U.lowText.Parent = B.settingsBox
+
+U.lowBtn = Instance.new("TextButton")
+U.lowBtn.Size = UDim2.new(1, 0, 0, 30)
+U.lowBtn.BackgroundColor3 = CLR.card
+U.lowBtn.BackgroundTransparency = 0.2
+U.lowBtn.BorderSizePixel = 0
+U.lowBtn.AutoButtonColor = false
+U.lowBtn.Font = Enum.Font.GothamBold
+U.lowBtn.TextSize = 11
+U.lowBtn.TextColor3 = CLR.pink
+U.lowBtn.Text = "low-end mode  -  " .. (B.lowEnd and "on" or "off")
+U.lowBtn.Parent = B.settingsBox
+corner(U.lowBtn, 8)
+stroke(U.lowBtn, CLR.line, 1)
+U.lowBtn.MouseButton1Click:Connect(function()
+    B.lowEnd = not B.lowEnd
+    U.lowBtn.Text = "low-end mode  -  " .. (B.lowEnd and "on" or "off")
+    pcall(function() writefile(S.lowFile, B.lowEnd and "1" or "0") end)
+end)
 
 U.plateText = Instance.new("TextLabel")
 U.plateText.Size = UDim2.new(1, 0, 0, 14)
