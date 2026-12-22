@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.4  |  press J to open / close
-local HUB_VER = "v6.4"
+-- dragon0nx hub  |  v6.5  |  press J to open / close
+local HUB_VER = "v6.5"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2755,28 +2755,6 @@ function invisStep(dt)
         if p >= 1 then B.gDash = nil end
     end
 
-    -- a dash: eased forward glide at a held height, blocked by walls unless
-    -- the Noclip card is on, so it behaves exactly like the real body's dash
-    if B.gDash then
-        local d = B.gDash
-        local p = math.clamp((os.clock() - d.t0) / d.dur, 0, 1)
-        local ease = 1 - (1 - p) ^ 3
-        local tx = d.sx + (d.ex - d.sx) * ease
-        local tz = d.sz + (d.ez - d.sz) * ease
-        local dx = tx - gx
-        local dz = tz - gz
-        if S.noclip then
-            gx = tx
-            gz = tz
-        else
-            local okX = clearMove(gx, gz, dx, 0, feet)
-            gx = gx + ((dx >= 0) and okX or -okX)
-            local okZ = clearMove(gx, gz, 0, dz, feet)
-            gz = gz + ((dz >= 0) and okZ or -okZ)
-        end
-        if p >= 1 then B.gDash = nil end
-    end
-
     local gy
     if S.flying then
         -- the Fly card flies the copy: camera relative WASD at Fly Speed,
@@ -2953,43 +2931,6 @@ function invisStep(dt)
             if not okp or not playing then pcall(ghostAnimPlay, B.animWant) end
         end
     end
-
-    -- the game puts its own animation back now and then: throw everything
-    -- that is not one of our own tracks away, shut its Animate script again,
-    -- and only restart our pose if it actually died (a replay restarts it at
-    -- frame zero, so doing it every frame would stutter the animation)
-    local atNow = os.clock()
-    if atNow - (B.animKill or 0) > (B.lowEnd and 1.5 or 0.6) then
-        B.animKill = atNow
-        pcall(animKillForeign)
-        if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
-            pcall(function() B.animScript.Disabled = true end)
-        end
-        if B.animBodyFor ~= c then pcall(ghostAnimSetup, c) end
-        if B.animNow and B.animWant then
-            local okp, playing = pcall(function() return B.animNow.IsPlaying end)
-            if not okp or not playing then pcall(ghostAnimPlay, B.animWant) end
-        end
-    end
-
-    -- the game puts its own animation back now and then: throw everything
-    -- that is not one of our own tracks away, shut its Animate script again,
-    -- and only restart our pose if it actually died (a replay restarts it at
-    -- frame zero, so doing it every frame would stutter the animation)
-    local atNow = os.clock()
-    if atNow - (B.animKill or 0) > (B.lowEnd and 1.5 or 0.6) then
-        B.animKill = atNow
-        pcall(animKillForeign)
-        if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
-            pcall(function() B.animScript.Disabled = true end)
-        end
-        if B.animBodyFor ~= c then pcall(ghostAnimSetup, c) end
-        if B.animNow and B.animWant then
-            local okp, playing = pcall(function() return B.animNow.IsPlaying end)
-            if not okp or not playing then pcall(ghostAnimPlay, B.animWant) end
-        end
-    end
-
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
         B.ghostFor = c
@@ -5124,27 +5065,6 @@ function doDash()
     if B.dashing then return end
     local n = tonumber(valueOf(dashRow)) or 40
     if n < 5 or n > 250 then n = 40 end
-
-    -- invisible: the buried body cannot dash (it is pinned in the hole), so
-    -- the copy above ground glides instead - same flat, smooth push out of
-    -- the middle of the screen, worked out by the invis step
-    if B.invisActive and B.gx and B.gz then
-        local nd = tonumber(valueOf(dashRow)) or 40
-        if nd < 5 or nd > 250 then nd = 40 end
-        if B.gDash then return end
-        local dd = Camera.CFrame.LookVector
-        dd = Vector3.new(dd.X, 0, dd.Z)
-        if dd.Magnitude < 0.01 then dd = Vector3.new(0, 0, -1) end
-        dd = dd.Unit
-        B.gDash = {
-            sx = B.gx, sz = B.gz,
-            ex = B.gx + dd.X * nd, ez = B.gz + dd.Z * nd,
-            t0 = os.clock(), dur = math.clamp(nd / 300, 0.1, 0.24)
-        }
-        say("dash " .. math.floor(nd) .. " studs", true)
-        task.delay(1, function() B.gDash = nil end)
-        return
-    end
 
     -- invisible: the buried body cannot dash (it is pinned in the hole), so
     -- the copy above ground glides instead - same flat, smooth push out of
