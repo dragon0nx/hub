@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.3  |  press J to open / close
-local HUB_VER = "v6.3"
+-- dragon0nx hub  |  v6.4  |  press J to open / close
+local HUB_VER = "v6.4"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -5694,6 +5694,7 @@ pcall(function()
     if sv.cloneface then cfg.faceMe = (sv.cloneface == "1") end
     if sv.clonestop then cfg.stopped = (sv.clonestop == "1") end
     if sv.cloneon then cfg.on = (sv.cloneon == "1") end
+    if sv.cloneopen then B.cloneOpen = (sv.cloneopen == "1") end
     if sv.clonepos then
         local sx, sy = S.splitPos(sv.clonepos)
         if sx and sy then cfg.pos = Vector2.new(sx, sy) end
@@ -5713,6 +5714,7 @@ function S.cloneWriteBack()
         if k and not string.match(k, "^clone") then table.insert(keep, line) end
     end
     table.insert(keep, "cloneon=" .. (cfg.on and "1" or "0"))
+    table.insert(keep, "cloneopen=" .. (B.cloneOpen and "1" or "0"))
     table.insert(keep, "clonecount=" .. tostring(cfg.count))
     table.insert(keep, "clonelayout=" .. tostring(cfg.layout))
     table.insert(keep, "clonedist=" .. tostring(cfg.dist))
@@ -5736,7 +5738,15 @@ if S.saveSettings and not S.cloneHooked then
     end
 end
 
-local CL_LAYOUTS = { "ring", "line", "behind", "scatter" }
+local CL_LAYOUTS = { "ring", "arc", "v", "line", "box", "wave", "behind", "cluster", "scatter" }
+
+do
+    local okL = false
+    for _, v in ipairs(CL_LAYOUTS) do
+        if v == B.cloneCfg.layout then okL = true end
+    end
+    if not okL then B.cloneCfg.layout = "ring" end
+end
 
 function S.cloneOffsets(n, layout, dist)
     local list = {}
@@ -5750,6 +5760,37 @@ function S.cloneOffsets(n, layout, dist)
         for i = 1, n do
             list[i] = Vector3.new(0, 0, dist + (i - 1) * 3)
         end
+    elseif layout == "arc" then
+        for i = 1, n do
+            local a = ((n == 1) and 0 or ((i - 1) / (n - 1) - 0.5)) * math.rad(150)
+            list[i] = Vector3.new(math.sin(a) * dist, 0, -math.cos(a) * dist)
+        end
+    elseif layout == "v" then
+        for i = 1, n do
+            local k = math.floor((i - 1) / 2) + 1
+            local side = (i % 2 == 1) and -1 or 1
+            list[i] = Vector3.new(side * k * dist * 0.45, 0, -(k * dist * 0.55))
+        end
+    elseif layout == "box" then
+        for i = 1, n do
+            local a = ((i - 1) / n) * math.pi * 2
+            local ca, sa = math.cos(a), math.sin(a)
+            local m = math.max(math.abs(ca), math.abs(sa))
+            if m < 0.001 then m = 1 end
+            list[i] = Vector3.new((ca / m) * dist, 0, (sa / m) * dist)
+        end
+    elseif layout == "wave" then
+        for i = 1, n do
+            local x = (i - (n + 1) / 2) * (dist * 0.85)
+            local z = ((i % 2 == 0) and -1 or 1) * dist * 0.4
+            list[i] = Vector3.new(x, 0, z)
+        end
+    elseif layout == "cluster" then
+        for i = 1, n do
+            local a = i * 2.399963
+            local r = dist * 0.35 * math.sqrt(i)
+            list[i] = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+        end
     elseif layout == "scatter" then
         for i = 1, n do
             local a = i * 2.399963
@@ -5758,11 +5799,126 @@ function S.cloneOffsets(n, layout, dist)
         end
     else
         for i = 1, n do
-            local a = (i / n) * math.pi * 2
+            local a = ((i - 1) / n) * math.pi * 2
             list[i] = Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
         end
     end
     return list
+end
+
+-- clone animation: each clone loads your own animation pack onto its own
+-- animator so it walks, idles and mirrors emotes like a real character ----
+function S.cloneAnimPack()
+    local c = LP.Character
+    local pack = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    local seen = {}
+    local function catOf(nm)
+        nm = string.lower(tostring(nm))
+        if nm == "idle" or nm == "idle1" or nm == "idle2" then return "idle" end
+        if nm == "walk" then return "walk" end
+        if nm == "run" then return "run" end
+        if nm == "jump" then return "jump" end
+        if nm == "fall" or nm == "falling" then return "fall" end
+        return nil
+    end
+    local function take(a)
+        if not a or not a:IsA("Animation") then return end
+        local id = a.AnimationId
+        if not id or id == "" then return end
+        local cat = catOf(a.Name)
+        if not cat or seen[cat .. id] then return end
+        seen[cat .. id] = true
+        table.insert(pack[cat], a)
+    end
+    if c then
+        local an = c:FindFirstChild("Animate")
+        if an then
+            for _, d in ipairs(an:GetDescendants()) do
+                if d:IsA("Animation") then take(d) end
+            end
+        end
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("Animation") then take(d) end
+        end
+    end
+    return pack
+end
+
+function S.cloneAnimSetup(rec)
+    local m = rec and rec.m
+    if not m then return false end
+    local hum = m:FindFirstChildOfClass("Humanoid")
+    if not hum then return false end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = hum
+    end
+    rec.animator = animator
+    rec.tracks = {}
+    local pack = S.cloneAnimPack()
+    local any = false
+    for cat, list in pairs(pack) do
+        rec.tracks[cat] = {}
+        for _, a in ipairs(list) do
+            local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
+            if ok and tr then
+                pcall(function()
+                    tr.Looped = true
+                    tr.Priority = Enum.AnimationPriority.Movement
+                end)
+                table.insert(rec.tracks[cat], tr)
+                any = true
+            end
+        end
+    end
+    rec.hasAnim = any
+    rec.animCat = nil
+    return any
+end
+
+function S.cloneAnimPlay(rec, cat)
+    if not rec.tracks then return end
+    local list = rec.tracks[cat]
+    if (not list or #list == 0) and cat == "walk" then list = rec.tracks.run end
+    if (not list or #list == 0) and cat == "run" then list = rec.tracks.walk end
+    if not list or #list == 0 then return end
+    if rec.animCat == cat then
+        for _, tr in ipairs(list) do
+            if not tr.IsPlaying then pcall(function() tr:Play(0.15) end) end
+        end
+        return
+    end
+    for c2, ls in pairs(rec.tracks) do
+        if c2 ~= cat then
+            for _, tr in ipairs(ls) do
+                if tr.IsPlaying then pcall(function() tr:Stop(0.2) end) end
+            end
+        end
+    end
+    for _, tr in ipairs(list) do pcall(function() tr:Play(0.2) end) end
+    rec.animCat = cat
+end
+
+function S.cloneAnimStopAll(rec)
+    if not rec.tracks then return end
+    for _, ls in pairs(rec.tracks) do
+        for _, tr in ipairs(ls) do
+            if tr.IsPlaying then pcall(function() tr:Stop(0.1) end) end
+        end
+    end
+    rec.animCat = nil
+end
+
+function S.cloneAnchor(rec, on)
+    if rec.anchored == on then return end
+    rec.anchored = on
+    for _, pp in ipairs(rec.pairs or {}) do
+        pcall(function()
+            local isRoot = (pp.d == rec.rootPart)
+            pp.d.Anchored = on and true or isRoot and true or false
+        end)
+    end
 end
 
 function S.cloneKey(part, model)
@@ -5821,7 +5977,10 @@ function S.cloneMake(off)
     end
     cl.Name = "dragon0nxClone"
     cl.Parent = workspace
-    return { m = cl, pairs = pairs_, off = off or Vector3.new(0, 0, 0), pos = nil, home = nil, frozen = false }
+    local rec = { m = cl, pairs = pairs_, off = off or Vector3.new(0, 0, 0), pos = nil, home = nil, frozen = false }
+    rec.rootPart = cl:FindFirstChild(root.Name)
+    rec.anchored = true
+    return rec
 end
 
 function S.clearClones()
@@ -5849,6 +6008,7 @@ function S.cloneSnap(rec, rootCF)
             pp.d.CFrame = faceCF * rel
         end)
     end
+    rec.yaw = math.atan2(-rootCF.LookVector.X, -rootCF.LookVector.Z)
 end
 
 function S.spawnClones()
@@ -5868,10 +6028,14 @@ function S.spawnClones()
         if rec then
             rec.home = rootPos + yawCF:VectorToWorldSpace(offs[i])
             rec.pos = rec.home
+            rec.yaw = yaw
             table.insert(B.clones, rec)
         end
     end
-    for _, rec in ipairs(B.clones or {}) do pcall(S.cloneSnap, rec, rootCF) end
+    for _, rec in ipairs(B.clones or {}) do
+        pcall(S.cloneSnap, rec, rootCF)
+        pcall(S.cloneAnimSetup, rec)
+    end
 end
 
 function S.cloneStep(dt)
@@ -5888,25 +6052,84 @@ function S.cloneStep(dt)
     local yawCF = CFrame.new(rootPos) * CFrame.Angles(0, yaw, 0)
     local inv = rootCF:Inverse()
     local rot = rootCF - rootPos
-    local emoteOn = cfg.syncEmote and (S.emoteActive ~= nil)
+    local walkSpd = 16
+    local ph = c:FindFirstChildOfClass("Humanoid")
+    if ph then
+        local ws = tonumber(ph.WalkSpeed)
+        if ws and ws > 1 then walkSpd = math.clamp(ws, 8, 32) end
+    end
+    local now = tick()
     for _, rec in ipairs(list) do
         local still = cfg.stopped or rec.frozen
-        local poseOn = (not still) and (cfg.copyMove or emoteOn)
+        -- synced emote: stay latched across emote loop restarts and state flips
+        if cfg.syncEmote and S.emoteActive ~= nil then
+            rec.emoteOn = true
+            rec.emoteT = now + 1.2
+        elseif rec.emoteOn and (not cfg.syncEmote or (rec.emoteT and now > rec.emoteT)) then
+            rec.emoteOn = false
+        end
+        local emoteNow = (cfg.syncEmote and rec.emoteOn) and true or false
         local target = rec.home or rootPos
         if (not still) and cfg.follow then
             target = rootPos + yawCF:VectorToWorldSpace(rec.off)
         end
         local cur = rec.pos or target
-        local newPos = cur
+        local newX, newZ, newY = cur.X, cur.Z, cur.Y
+        local moving = false
+        local walkYaw = rec.walkYaw
         if not still then
             if rec.pos == nil then
-                newPos = target
+                newX, newZ = target.X, target.Z
             else
-                newPos = cur:Lerp(target, math.clamp(dt * 14, 0, 1))
+                local dx, dz = target.X - cur.X, target.Z - cur.Z
+                local flatDist = math.sqrt(dx * dx + dz * dz)
+                if flatDist > 0.05 then
+                    local stepLen = math.min(flatDist, walkSpd * dt)
+                    if flatDist - stepLen <= 0.08 then
+                        newX, newZ = target.X, target.Z
+                    else
+                        local ux, uz = dx / flatDist, dz / flatDist
+                        newX = cur.X + ux * stepLen
+                        newZ = cur.Z + uz * stepLen
+                        walkYaw = math.atan2(-ux, -uz)
+                        moving = true
+                    end
+                else
+                    newX, newZ = target.X, target.Z
+                end
             end
+            newY = cur.Y + (target.Y - cur.Y) * math.clamp(dt * 8, 0, 1)
         end
+        local wantYaw
+        if emoteNow then
+            wantYaw = yaw
+        elseif moving then
+            wantYaw = walkYaw or yaw
+        elseif still and cfg.faceMe then
+            local fx, fz = rootPos.X - newX, rootPos.Z - newZ
+            local fm = math.sqrt(fx * fx + fz * fz)
+            if fm > 0.15 then wantYaw = math.atan2(-fx / fm, -fz / fm) else wantYaw = rec.yaw or yaw end
+        elseif still then
+            wantYaw = rec.yaw or yaw
+        else
+            wantYaw = yaw
+        end
+        local ry = rec.yaw or wantYaw
+        local dy = (wantYaw - ry + math.pi) % (math.pi * 2) - math.pi
+        local maxTurn = dt * 10
+        if math.abs(dy) <= maxTurn then
+            ry = wantYaw
+        else
+            ry = ry + (dy >= 0 and maxTurn or -maxTurn)
+        end
+        rec.yaw = ry
+        rec.walkYaw = walkYaw
+        rec.pos = Vector3.new(newX, newY, newZ)
+        local poseOn = emoteNow or (cfg.copyMove and (not still) and (not moving))
         if poseOn then
-            local faceCF = CFrame.new(newPos) * rot
+            S.cloneAnchor(rec, true)
+            S.cloneAnimStopAll(rec)
+            local faceCF = CFrame.new(rec.pos) * rot
             for _, pp in ipairs(rec.pairs) do
                 pcall(function()
                     local rel = inv * pp.s.CFrame
@@ -5914,26 +6137,24 @@ function S.cloneStep(dt)
                     pp.d.CFrame = faceCF * rel
                 end)
             end
+            rec.poseOn = true
         else
-            local delta = newPos - cur
-            if delta.Magnitude > 0.0005 then
-                for _, pp in ipairs(rec.pairs) do
-                    pcall(function() pp.d.CFrame = pp.d.CFrame + delta end)
-                end
+            rec.poseOn = false
+            S.cloneAnchor(rec, false)
+            local rp = rec.rootPart
+            if rp then
+                pcall(function()
+                    rp.CFrame = CFrame.new(rec.pos) * CFrame.Angles(0, rec.yaw or yaw, 0)
+                end)
             end
-            if cfg.faceMe and still then
-                local flat = Vector3.new(rootPos.X, newPos.Y, rootPos.Z)
-                if (flat - newPos).Magnitude > 0.1 then
-                    local lookCF = CFrame.lookAt(newPos, flat)
-                    for _, pp in ipairs(rec.pairs) do
-                        if pp.rel then
-                            pcall(function() pp.d.CFrame = lookCF * pp.rel end)
-                        end
-                    end
+            if rec.hasAnim then
+                if moving then
+                    S.cloneAnimPlay(rec, "walk")
+                else
+                    S.cloneAnimPlay(rec, "idle")
                 end
             end
         end
-        rec.pos = newPos
     end
 end
 
@@ -5955,7 +6176,7 @@ end
 
 if _G.dragon0nxCloneConn then pcall(function() _G.dragon0nxCloneConn:Disconnect() end) end
 _G.dragon0nxCloneConn = RunService.Heartbeat:Connect(function(dt)
-    if B.cloneCfg and B.cloneCfg.on then pcall(S.cloneStep, dt) end
+    if B.cloneCfg and B.clones and #B.clones > 0 then pcall(S.cloneStep, dt) end
 end)
 
 -- the Clones window -------------------------------------------------
@@ -5969,7 +6190,7 @@ B.cloneGui.Parent = game.CoreGui
 
 B.clonePanel = Instance.new("Frame")
 B.clonePanel.Name = "Panel"
-B.clonePanel.Size = UDim2.fromOffset(304, 412)
+B.clonePanel.Size = UDim2.fromOffset(304, 466)
 B.clonePanel.BackgroundColor3 = CLR.bg
 B.clonePanel.BorderSizePixel = 0
 B.clonePanel.ClipsDescendants = true
@@ -5987,7 +6208,7 @@ B.cloneHex.BorderSizePixel = 0
 B.cloneHex.ClipsDescendants = true
 B.cloneHex.ZIndex = 40
 B.cloneHex.Parent = clPanel
-buildHexes(B.cloneHex, 320, 420, 22, S.hexClone)
+buildHexes(B.cloneHex, 320, 480, 22, S.hexClone)
 
 local clStroke = stroke(clPanel, CLR.line, 1)
 if clStroke then table.insert(S.themedLines, clStroke) end
@@ -6139,54 +6360,70 @@ B.clCountLbl.TextColor3 = CLR.txt
 clBtn("-", 152, 32, 32, 24, function() clBumpCount(-1) end)
 clBtn("+", 240, 32, 32, 24, function() clBumpCount(1) end)
 
-B.clLayoutBtn = clBtn("layout: RING", 12, 60, 280, 24, clCycleLayout)
+B.clLayoutBtns = {}
+do
+    local layNames = { "ring", "arc", "v", "line", "box", "wave", "behind", "cluster", "scatter" }
+    for i, layName in ipairs(layNames) do
+        local lname = layName
+        local col = (i - 1) % 3
+        local rowi = math.floor((i - 1) / 3)
+        local lb = clBtn(string.upper(lname), 12 + col * 95, 60 + rowi * 26, 90, 22, function()
+            B.cloneCfg.layout = lname
+            if #(B.clones or {}) > 0 then pcall(S.cloneRespace) end
+            clAfter()
+        end)
+        lb.TextSize = 10
+        B.clLayoutBtns[lname] = lb
+    end
+end
 
-clLbl("distance", 12, 88, 110)
-B.clDistLbl = clLbl("6 studs", 186, 88, 50)
+clLbl("distance", 12, 144, 110)
+B.clDistLbl = clLbl("6 studs", 186, 144, 50)
 B.clDistLbl.TextXAlignment = Enum.TextXAlignment.Center
 B.clDistLbl.TextColor3 = CLR.txt
-clBtn("-", 152, 88, 32, 24, function() clBumpDist(-1) end)
-clBtn("+", 240, 88, 32, 24, function() clBumpDist(1) end)
+clBtn("-", 152, 144, 32, 24, function() clBumpDist(-1) end)
+clBtn("+", 240, 144, 32, 24, function() clBumpDist(1) end)
 
-B.clFollowBtn = clBtn("follow me ON", 12, 116, 136, 24, function()
+B.clFollowBtn = clBtn("follow me ON", 12, 172, 136, 24, function()
     B.cloneCfg.follow = not B.cloneCfg.follow
     clAfter()
 end)
-B.clCopyBtn = clBtn("copy moves ON", 156, 116, 136, 24, function()
+B.clCopyBtn = clBtn("copy moves ON", 156, 172, 136, 24, function()
     B.cloneCfg.copyMove = not B.cloneCfg.copyMove
     clAfter()
 end)
-B.clSyncBtn = clBtn("sync emotes ON", 12, 144, 136, 24, function()
+B.clSyncBtn = clBtn("sync emotes ON", 12, 200, 136, 24, function()
     B.cloneCfg.syncEmote = not B.cloneCfg.syncEmote
     clAfter()
 end)
-B.clFaceBtn = clBtn("face me OFF", 156, 144, 136, 24, function()
+B.clFaceBtn = clBtn("face me OFF", 156, 200, 136, 24, function()
     B.cloneCfg.faceMe = not B.cloneCfg.faceMe
     clAfter()
 end)
 
-B.clSpawnBtn = clBtn("spawn", 12, 172, 88, 24, function()
+B.clSpawnBtn = clBtn("spawn", 12, 228, 88, 24, function()
     B.cloneCfg.on = true
     B.cloneCfg.stopped = false
     pcall(S.spawnClones)
     if S.cloneCardPaint then pcall(S.cloneCardPaint) end
     clAfter()
 end)
-B.clStopBtn = clBtn("stop", 104, 172, 88, 24, function()
+B.clStopBtn = clBtn("stop", 104, 228, 88, 24, function()
     B.cloneCfg.stopped = not B.cloneCfg.stopped
     clAfter()
 end)
-B.clClearBtn = clBtn("clear all", 196, 172, 96, 24, function()
+B.clClearBtn = clBtn("clear all", 196, 228, 96, 24, function()
     S.clearClones()
+    B.cloneCfg.on = false
     clAfter()
 end)
 
-clLbl("each clone", 12, 200, 160)
+clLbl("each clone", 12, 256, 160)
 
 B.clRowsFrame = Instance.new("Frame")
 B.clRowsFrame.Name = "Rows"
 B.clRowsFrame.Size = UDim2.fromOffset(280, 172)
-B.clRowsFrame.Position = UDim2.fromOffset(12, 226)
+B.clRowsFrame.Position = UDim2.fromOffset(12, 282)
 B.clRowsFrame.BackgroundTransparency = 1
 B.clRowsFrame.ZIndex = 45
 B.clRowsFrame.Parent = clPanel
@@ -6196,7 +6433,11 @@ S.clonePaint = function()
     if not cfg or not B.clCountLbl then return end
     B.clCountLbl.Text = tostring(cfg.count)
     B.clDistLbl.Text = tostring(cfg.dist) .. " studs"
-    B.clLayoutBtn.Text = "layout: " .. string.upper(tostring(cfg.layout))
+    for nm, lb in pairs(B.clLayoutBtns or {}) do
+        local onL = (cfg.layout == nm)
+        lb.BackgroundColor3 = onL and CLR.pinkDim or CLR.card
+        lb.TextColor3 = CLR.txt
+    end
     B.clFollowBtn.Text = "follow me " .. (cfg.follow and "ON" or "OFF")
     B.clCopyBtn.Text = "copy moves " .. (cfg.copyMove and "ON" or "OFF")
     B.clSyncBtn.Text = "sync emotes " .. (cfg.syncEmote and "ON" or "OFF")
@@ -6285,24 +6526,13 @@ S.cloneBuildRows = function()
 end
 
 function S.cloneCardPaint()
-    local cfg = B.cloneCfg
-    if cloneRow then pcall(mark, cloneRow, cfg.on and "ON" or "OFF", cfg.on) end
-    if B.cloneGui then B.cloneGui.Enabled = (cfg.on or B.cloneOpen) and true or false end
+    if cloneRow then pcall(mark, cloneRow, B.cloneOpen and "ON" or "OFF", B.cloneOpen) end
+    if B.cloneGui then B.cloneGui.Enabled = B.cloneOpen and true or false end
 end
 
 cloneRow = card("Clone", "OFF", function()
-    local cfg = B.cloneCfg
-    cfg.on = not cfg.on
-    if cfg.on then
-        B.cloneOpen = true
-        cfg.stopped = false
-        pcall(S.spawnClones)
-        say("clones on", true)
-    else
-        B.cloneOpen = false
-        S.clearClones()
-        say("clones off", true)
-    end
+    B.cloneOpen = not B.cloneOpen
+    say(B.cloneOpen and "clones menu open" or "clones menu closed", true)
     S.cloneCardPaint()
     if S.cloneBuildRows then pcall(S.cloneBuildRows) end
     if S.clonePaint then pcall(S.clonePaint) end
@@ -6317,7 +6547,6 @@ if B.cloneCfg.on then
     task.spawn(function()
         task.wait(1.2)
         if B.cloneCfg and B.cloneCfg.on then
-            B.cloneOpen = true
             pcall(S.spawnClones)
             pcall(S.cloneCardPaint)
             pcall(S.clonePaint)
