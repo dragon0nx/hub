@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v5.6  |  press J to open / close
-local HUB_VER = "v5.6"
+-- dragon0nx hub  |  v5.7  |  press J to open / close
+local HUB_VER = "v5.7"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1820,6 +1820,7 @@ function killGhost()
     if ghostLid then pcall(function() ghostLid:Destroy() end) end
     ghost, ghostRoot, ghostHead, ghostPad, ghostLid = nil, nil, nil, nil, nil
     ghostPairs = {}
+    B.ghostTracks, B.ghostAnim, B.ghostAnimWant, B.ghostAnimNow = nil, nil, nil, nil
 end
 
 function makePad(x, y, z)
@@ -1876,7 +1877,7 @@ function ghostDress(g)
     local keepHum = g:FindFirstChildOfClass("Humanoid")
     local strip = {}
     for _, d in ipairs(g:GetDescendants()) do
-        if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Animator")
+        if d:IsA("Script") or d:IsA("LocalScript")
             or d:IsA("BodyPosition") or d:IsA("BodyVelocity") or d:IsA("BodyGyro")
             or d:IsA("BodyAngularVelocity") or d:IsA("AlignPosition") or d:IsA("AlignOrientation") then
             table.insert(strip, d)
@@ -1955,6 +1956,136 @@ function ghostPairUp(g, gRoot, c)
             table.insert(ghostPairs, { nil, cand, gRoot.CFrame:ToObjectSpace(cand.CFrame) })
         end
     end
+end
+
+-- animation pack on the copy ---------------------------------------------
+-- The buried body has every part non-collidable, so its humanoid keeps
+-- flipping between Freefall and Running and the game's Animate script
+-- restarts the pack from frame 1 over and over. The copy was built by
+-- copying limb CFrames off that body, so it just glided in one frozen
+-- frame. Instead the copy gets its own Animator and plays the same pack
+-- the body is set to, chosen by whether you are walking or in the air.
+function ghostAnimStopAll(fade)
+    local tracks = B.ghostTracks
+    if not tracks then return end
+    for _, list in pairs(tracks) do
+        for _, tr in ipairs(list) do
+            pcall(function() tr:Stop(fade or 0.12) end)
+        end
+    end
+end
+
+function ghostAnimPlay(cat)
+    local tracks = B.ghostTracks
+    if not tracks then return end
+    local req = cat
+    local list = tracks[cat]
+    if not list or #list == 0 then
+        if cat == "jump" then cat = "fall" list = tracks[cat] end
+        if not list or #list == 0 then
+            if cat == "fall" then cat = "idle" list = tracks[cat] end
+        end
+        if not list or #list == 0 then return end
+    end
+    ghostAnimStopAll(0.12)
+    B.ghostAnimWant = req
+    local tr = list[1]
+    if cat == "idle" and #list > 1 then tr = list[math.random(1, #list)] end
+    if tr then
+        B.ghostAnimNow = tr
+        pcall(function() tr:Play(0.12) end)
+    end
+end
+
+function ghostAnimTick(moving, spd, airborne)
+    if not B.ghostTracks then return end
+    local want
+    if airborne then want = "jump"
+    elseif moving then want = (#(B.ghostTracks.run or {}) > 0) and "run" or "walk"
+    else want = "idle" end
+    if B.ghostAnimWant ~= want then ghostAnimPlay(want) end
+    local tr = B.ghostAnimNow
+    if tr and want == "walk" or (tr and want == "run") then
+        local rate = 1
+        if type(spd) == "number" and spd > 0 then rate = spd / 16 end
+        pcall(function() tr:AdjustSpeed(math.clamp(rate, 0.4, 2.2)) end)
+    end
+end
+
+function ghostAnimSetup(g)
+    B.ghostTracks, B.ghostAnimWant, B.ghostAnimNow, B.ghostAnim = nil, nil, nil, nil
+    local gHum = g:FindFirstChildOfClass("Humanoid")
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not gHum or not hum then return end
+
+    -- every animation the body is set to play, wherever the game keeps it
+    local cats = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    local any = false
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("Animation") then
+            local n = string.lower(d.Name)
+            local cat = nil
+            if string.find(n, "idle") then cat = "idle"
+            elseif string.find(n, "walk") then cat = "walk"
+            elseif string.find(n, "run") then cat = "run"
+            elseif string.find(n, "jump") then cat = "jump"
+            elseif string.find(n, "fall") then cat = "fall" end
+            if cat and d.AnimationId and d.AnimationId ~= "" then
+                table.insert(cats[cat], d)
+                any = true
+            end
+        end
+    end
+    if not any then return end
+
+    local animator = gHum:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = gHum
+    end
+
+    local tracks = { idle = {}, walk = {}, run = {}, jump = {}, fall = {} }
+    for cat, list in pairs(cats) do
+        for _, a in ipairs(list) do
+            local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
+            if ok and tr then
+                tr.Looped = (cat ~= "jump" and cat ~= "fall")
+                tr.Priority = Enum.AnimationPriority.Movement
+                table.insert(tracks[cat], tr)
+            end
+        end
+    end
+    local total = 0
+    for _, list in pairs(tracks) do total = total + #list end
+    if total == 0 then return end
+    B.ghostTracks = tracks
+
+    -- an animator can only move parts that are free to move: the root stays
+    -- anchored and everything hooked onto it by a joint hangs off that joint,
+    -- so the animator drives the limbs instead of us freezing them by CFrame
+    local linked = {}
+    for _, d in ipairs(g:GetDescendants()) do
+        if d:IsA("JointInstance") and d.Part0 and d.Part1 then
+            if d.Part0:IsDescendantOf(g) and d.Part1:IsDescendantOf(g) then
+                linked[d.Part0] = true
+                linked[d.Part1] = true
+            end
+        end
+    end
+    local root = g:FindFirstChild("HumanoidRootPart")
+    for _, d in ipairs(g:GetDescendants()) do
+        if d:IsA("BasePart") and d ~= root and linked[d] then
+            pcall(function() d.Anchored = false end)
+        end
+    end
+    for i = 1, #ghostPairs do
+        local pair = ghostPairs[i]
+        if pair[2] and pair[2] ~= root and linked[pair[2]] then pair[4] = true end
+    end
+
+    B.ghostAnim = true
+    ghostAnimPlay("idle")
 end
 
 function makeGhost()
@@ -2219,10 +2350,12 @@ function makeGhost()
     local dressed = ghostDress(g)
     if dressed then gRoot = dressed end
     ghostPairUp(g, gRoot, c)
+    pcall(function() ghostAnimSetup(g) end)
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
     B.ghostFor = LP.Character
     g.Parent = workspace
+    if B.ghostAnim then pcall(function() ghostAnimPlay("idle") end) end
 end
 
 -- runs AFTER physics, so nothing gets a chance to push the body back up
@@ -2583,7 +2716,7 @@ function invisStep(dt)
         for i = 1, #ghostPairs do
             local pair = ghostPairs[i]
             local real, twin = pair[1], pair[2]
-            if twin.Parent then
+            if twin.Parent and not (B.ghostAnim and pair[4]) then
                 if not airborne and real and real.Parent then
                     pair[3] = root.CFrame:ToObjectSpace(real.CFrame)
                 end
@@ -2591,6 +2724,9 @@ function invisStep(dt)
                 if poff then twin.CFrame = gRootCF * poff end
             end
         end
+        pcall(function()
+            ghostAnimTick(ml > 0.001, tonumber(hum.WalkSpeed) or 16, airborne)
+        end)
         if not B.ghostCleared or os.clock() - B.ghostCleared > 0.2 then
             B.ghostCleared = os.clock()
             local hideHead = false
