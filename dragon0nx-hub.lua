@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.0  |  press J to open / close
-local HUB_VER = "v6.0"
+-- dragon0nx hub  |  v6.1  |  press J to open / close
+local HUB_VER = "v6.1"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2428,6 +2428,39 @@ function makeGhost()
     local dressed = ghostDress(g)
     if dressed then gRoot = dressed end
     ghostPairUp(g, gRoot, c)
+    local selfAn = false
+    pcall(function()
+        local gh = g:FindFirstChildOfClass("Humanoid")
+        if gh then
+            if not gh:FindFirstChildOfClass("Animator") then
+                local an = Instance.new("Animator")
+                an.Parent = gh
+            end
+            local j = 0
+            for _, d in ipairs(g:GetDescendants()) do
+                if d:IsA("JointInstance") or d:IsA("Motor6D") then j = j + 1 end
+            end
+            if j >= 4 then selfAn = true end
+        end
+    end)
+    if selfAn then
+        -- the copy has its own joints and animator: it plays the animation
+        -- pack itself, so the parts are freed from the frame mirror and the
+        -- root is the only thing held in place
+        B.ghostSelf = true
+        for _, pair in ipairs(ghostPairs) do
+            local pp = pair[2]
+            if pp and pp:IsA("BasePart") and pp ~= gRoot then
+                pcall(function()
+                    pp.Anchored = false
+                    pp.CanCollide = false
+                    pp.Massless = true
+                end)
+            end
+        end
+    else
+        B.ghostSelf = false
+    end
     pcall(function() ghostAnimSetup(g) end)
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
@@ -2675,6 +2708,28 @@ function invisStep(dt)
         if p >= 1 then B.gDash = nil end
     end
 
+    -- a dash: eased forward glide at a held height, blocked by walls unless
+    -- the Noclip card is on, so it behaves exactly like the real body's dash
+    if B.gDash then
+        local d = B.gDash
+        local p = math.clamp((os.clock() - d.t0) / d.dur, 0, 1)
+        local ease = 1 - (1 - p) ^ 3
+        local tx = d.sx + (d.ex - d.sx) * ease
+        local tz = d.sz + (d.ez - d.sz) * ease
+        local dx = tx - gx
+        local dz = tz - gz
+        if S.noclip then
+            gx = tx
+            gz = tz
+        else
+            local okX = clearMove(gx, gz, dx, 0, feet)
+            gx = gx + ((dx >= 0) and okX or -okX)
+            local okZ = clearMove(gx, gz, 0, dz, feet)
+            gz = gz + ((dz >= 0) and okZ or -okZ)
+        end
+        if p >= 1 then B.gDash = nil end
+    end
+
     local gy
     if S.flying then
         -- the Fly card flies the copy: camera relative WASD at Fly Speed,
@@ -2870,6 +2925,24 @@ function invisStep(dt)
         end
     end
 
+    -- the game puts its own animation back now and then: throw everything
+    -- that is not one of our own tracks away, shut its Animate script again,
+    -- and only restart our pose if it actually died (a replay restarts it at
+    -- frame zero, so doing it every frame would stutter the animation)
+    local atNow = os.clock()
+    if atNow - (B.animKill or 0) > 0.6 then
+        B.animKill = atNow
+        pcall(animKillForeign)
+        if B.animScript and B.animScript.Parent and not B.animScript.Disabled then
+            pcall(function() B.animScript.Disabled = true end)
+        end
+        if B.animBodyFor ~= c then pcall(ghostAnimSetup, c) end
+        if B.animNow and B.animWant then
+            local okp, playing = pcall(function() return B.animNow.IsPlaying end)
+            if not okp or not playing then pcall(ghostAnimPlay, B.animWant) end
+        end
+    end
+
 
     if not ghost or not ghost.Parent or B.ghostFor ~= c then
         B.ghostFor = c
@@ -2886,14 +2959,13 @@ function invisStep(dt)
             local pair = ghostPairs[i]
             local real, twin = pair[1], pair[2]
             if twin.Parent then
-                -- straight mirror of the body's part every frame, in the air
-                -- too, so both bodies show the same animation and a jump can
-                -- never freeze the copy in its take-off pose
-                if real and real.Parent then
-                    pair[3] = root.CFrame:ToObjectSpace(real.CFrame)
+                if not B.ghostSelf or not B.animTracks then
+                    if real and real.Parent then
+                        pair[3] = root.CFrame:ToObjectSpace(real.CFrame)
+                    end
+                    local poff = pair[3]
+                    if poff then twin.CFrame = gRootCF * poff end
                 end
-                local poff = pair[3]
-                if poff then twin.CFrame = gRootCF * poff end
             end
         end
         pcall(function()
@@ -4882,7 +4954,27 @@ end
 if _G.dragon0nxInfJumpChar then
     pcall(function() _G.dragon0nxInfJumpChar:Disconnect() end)
 end
+function dnxRespawnSweep()
+    pcall(function() if ghost then ghost:Destroy() end end)
+    ghost, ghostRoot, ghostHead = nil, nil, nil
+    ghostPairs = {}
+    B.ghostFor, B.ghostCleared, B.invisOffset, B.gDash = nil, nil, nil, nil
+    B.ghostSelf = false
+    if B.ragConn then
+        pcall(function() B.ragConn:Disconnect() end)
+        B.ragConn = nil
+    end
+    if B.ragdollOn or B.floppyOn then
+        B.ragdollOn, B.floppyOn = false, false
+        pcall(function() if ragdollRow then mark(ragdollRow, "OFF", false) end end)
+        pcall(function() if floppyRow then mark(floppyRow, "OFF", false) end end)
+    end
+    if B.invisActive then pcall(function() setInvisible(false) end) end
+    if S.flying then pcall(function() stopFly() startFly() end) end
+end
+
 _G.dragon0nxInfJumpChar = LP.CharacterAdded:Connect(function(c)
+    pcall(dnxRespawnSweep)
     if not B.infJump then return end
     local hum = c:WaitForChild("Humanoid", 10)
     if hum then infJumpBlock(c, true) end
@@ -4979,6 +5071,27 @@ function doDash()
     if B.dashing then return end
     local n = tonumber(valueOf(dashRow)) or 40
     if n < 5 or n > 250 then n = 40 end
+
+    -- invisible: the buried body cannot dash (it is pinned in the hole), so
+    -- the copy above ground glides instead - same flat, smooth push out of
+    -- the middle of the screen, worked out by the invis step
+    if B.invisActive and B.gx and B.gz then
+        local nd = tonumber(valueOf(dashRow)) or 40
+        if nd < 5 or nd > 250 then nd = 40 end
+        if B.gDash then return end
+        local dd = Camera.CFrame.LookVector
+        dd = Vector3.new(dd.X, 0, dd.Z)
+        if dd.Magnitude < 0.01 then dd = Vector3.new(0, 0, -1) end
+        dd = dd.Unit
+        B.gDash = {
+            sx = B.gx, sz = B.gz,
+            ex = B.gx + dd.X * nd, ez = B.gz + dd.Z * nd,
+            t0 = os.clock(), dur = math.clamp(nd / 300, 0.1, 0.24)
+        }
+        say("dash " .. math.floor(nd) .. " studs", true)
+        task.delay(1, function() B.gDash = nil end)
+        return
+    end
 
     -- invisible: the buried body cannot dash (it is pinned in the hole), so
     -- the copy above ground glides instead - same flat, smooth push out of
@@ -5117,6 +5230,31 @@ ragRow = card("Anti Ragdoll", "Disabled", function()
     on = not on
     ragRow:SetAttribute("on", on)
     mark(ragRow, on and "Enabled" or "Disabled", on)
+    B.antiRagOn = on
+    if on then
+        if not B.antiRagConn then
+            B.antiRagConn = RunService.Heartbeat:Connect(function()
+                if not B.antiRagOn then return end
+                if B.ragdollOn or B.floppyOn or B.invisActive then return end
+                local cc = LP.Character
+                local hh = cc and cc:FindFirstChildOfClass("Humanoid")
+                if not hh then return end
+                pcall(function()
+                    if hh.PlatformStand then hh.PlatformStand = false end
+                    local st = hh:GetState()
+                    if st == Enum.HumanoidStateType.Ragdoll
+                        or st == Enum.HumanoidStateType.FallingDown
+                        or st == Enum.HumanoidStateType.PlatformStanding then
+                        hh:ChangeState(Enum.HumanoidStateType.GettingUp)
+                        hh:ChangeState(Enum.HumanoidStateType.Running)
+                    end
+                end)
+            end)
+        end
+    elseif B.antiRagConn then
+        pcall(function() B.antiRagConn:Disconnect() end)
+        B.antiRagConn = nil
+    end
 end)
 
 -- Ragdoll ------------------------------------------------------------
