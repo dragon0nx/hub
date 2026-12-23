@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.6  |  press J to open / close
-local HUB_VER = "v6.6"
+-- dragon0nx hub  |  v6.7  |  press J to open / close
+local HUB_VER = "v6.7"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -5881,16 +5881,57 @@ function S.cloneKey(part, model)
     return table.concat(path, "/")
 end
 
+-- the best body the hub can build for a clone: your live body first, because
+-- the game has already put your real outfit on it, then your account avatar,
+-- then the full avatar description, so the worst case is still a proper you
+function S.cloneBodyFromAvatar()
+    local ok, model = pcall(function() return Players:GetCharacterAppearanceAsync(LP.UserId) end)
+    if ok and model then return model end
+    local ok2, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+    if ok2 and desc then
+        local ok3, built = pcall(function()
+            return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+        end)
+        if ok3 and built then return built end
+    end
+    return nil
+end
+
+function S.cloneScaleCopy(src, dst)
+    if not src or not dst then return end
+    pcall(function()
+        dst.BodyDepthScale = src.BodyDepthScale
+        dst.BodyHeightScale = src.BodyHeightScale
+        dst.BodyWidthScale = src.BodyWidthScale
+        dst.HeadScale = src.HeadScale
+        dst.ProportionScale = src.ProportionScale
+    end)
+end
+
 function S.cloneMake(off)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then return nil end
+    local cl = nil
     local was = c.Archivable
     c.Archivable = true
-    local cl = nil
     pcall(function() cl = c:Clone() end)
     c.Archivable = was
-    if not cl then return nil end
+    -- a clone of the live body keeps the outfit, the hair, the antlers and the
+    -- face exactly as they are. if the body has gone weird, build the account
+    -- avatar instead of handing back a grey block
+    local visible = 0
+    if cl then
+        for _, d in ipairs(cl:GetDescendants()) do
+            if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then visible = visible + 1 end
+        end
+    end
+    if (not cl) or visible == 0 then
+        if cl then pcall(function() cl:Destroy() end) end
+        cl = S.cloneBodyFromAvatar()
+        if not cl then return nil end
+        pcall(S.cloneScaleCopy, c:FindFirstChildOfClass("Humanoid"), cl:FindFirstChildOfClass("Humanoid"))
+    end
     for _, d in ipairs(cl:GetDescendants()) do
         if d:IsA("Script") or d:IsA("LocalScript") then pcall(function() d:Destroy() end) end
     end
@@ -5911,7 +5952,13 @@ function S.cloneMake(off)
                 d.CanTouch = false
                 d.CanQuery = false
                 d.Massless = true
+                -- roblox fades your own body out in first person; the clone is
+                -- not your body as far as it is concerned, so make it show
+                d.LocalTransparencyModifier = 0
             end)
+        elseif d:IsA("Shirt") or d:IsA("Pants") or d:IsA("ShirtGraphic")
+            or d:IsA("Decal") or d:IsA("Texture") then
+            pcall(function() d.Transparency = 0 end)
         end
     end
     local srcMap = {}
@@ -5921,14 +5968,14 @@ function S.cloneMake(off)
     local pairs_ = {}
     for _, d in ipairs(cl:GetDescendants()) do
         if d:IsA("BasePart") then
-            local s = srcMap[S.cloneKey(d, cl)]
-            if s then table.insert(pairs_, { s = s, d = d }) end
+            local s2 = srcMap[S.cloneKey(d, cl)]
+            if s2 then table.insert(pairs_, { s = s2, d = d }) end
         end
     end
     cl.Name = "dragon0nxClone"
     cl.Parent = workspace
     local rec = { m = cl, pairs = pairs_, off = off or Vector3.new(0, 0, 0), pos = nil, home = nil, frozen = false }
-    rec.rootPart = cl:FindFirstChild(root.Name)
+    rec.rootPart = cl:FindFirstChild(root.Name) or cl:FindFirstChild("HumanoidRootPart")
     rec.anchored = true
     return rec
 end
@@ -9887,6 +9934,91 @@ U.lowBtn.MouseButton1Click:Connect(function()
     pcall(function() writefile(S.lowFile, B.lowEnd and "1" or "0") end)
 end)
 
+-- outsider view: hide everything only this client can see, so whatever is left
+-- on screen is exactly what every other player gets
+B.outsider = false
+S.outsiderLoop = nil
+S.outsideFile = "dragon0nx_outsider.txt"
+
+function S.outsiderApply()
+    local hide = B.outsider
+    if ghost then
+        for _, d in ipairs(ghost:GetDescendants()) do
+            if d:IsA("BasePart") then
+                pcall(function() d.LocalTransparencyModifier = hide and 1 or 0 end)
+            end
+        end
+    end
+    for _, rec in ipairs(B.clones or {}) do
+        if rec and rec.m then
+            for _, d in ipairs(rec.m:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    pcall(function() d.LocalTransparencyModifier = hide and 1 or 0 end)
+                end
+            end
+        end
+    end
+    if B.bubbleGui then
+        pcall(function() B.bubbleGui.Enabled = (not hide) and B.bubbleOn end)
+    end
+end
+
+function S.outsiderSet(on)
+    B.outsider = on
+    if U.outBtn then
+        U.outBtn.Text = "outsider view  -  " .. (on and "on" or "off")
+        U.outBtn.TextColor3 = on and CLR.pink or CLR.txt
+    end
+    if B.ver then
+        B.ver.Text = "script engine  " .. string.char(183) .. "  " .. HUB_VER
+            .. (on and "  " .. string.char(183) .. "  OUTSIDER VIEW"
+                or "  " .. string.char(183) .. "  Dragon0nx_ on discord")
+    end
+    pcall(S.outsiderApply)
+    if on and not S.outsiderLoop then
+        S.outsiderLoop = task.spawn(function()
+            while B.outsider do
+                pcall(S.outsiderApply)
+                task.wait(0.2)
+            end
+            S.outsiderLoop = nil
+        end)
+    end
+    pcall(function() writefile(S.outsideFile, on and "1" or "0") end)
+end
+
+U.outText = Instance.new("TextLabel")
+U.outText.Size = UDim2.new(1, 0, 0, 14)
+U.outText.BackgroundTransparency = 1
+U.outText.Font = Enum.Font.GothamBold
+U.outText.TextSize = 11
+U.outText.TextXAlignment = Enum.TextXAlignment.Left
+U.outText.TextColor3 = CLR.muted
+U.outText.Text = "OUTSIDER VIEW"
+U.outText.Parent = B.settingsBox
+
+U.outBtn = Instance.new("TextButton")
+U.outBtn.Size = UDim2.new(1, 0, 0, 30)
+U.outBtn.BackgroundColor3 = CLR.card
+U.outBtn.BackgroundTransparency = 0.2
+U.outBtn.BorderSizePixel = 0
+U.outBtn.AutoButtonColor = false
+U.outBtn.Font = Enum.Font.GothamBold
+U.outBtn.TextSize = 11
+U.outBtn.TextColor3 = CLR.txt
+U.outBtn.Text = "outsider view  -  off"
+U.outBtn.Parent = B.settingsBox
+corner(U.outBtn, 8)
+stroke(U.outBtn, CLR.line, 1)
+U.outBtn.MouseButton1Click:Connect(function()
+    S.outsiderSet(not B.outsider)
+end)
+
+do
+    local ok, v = pcall(function() return readfile(S.outsideFile) end)
+    if ok and type(v) == "string" and string.find(v, "1") then S.outsiderSet(true) end
+end
+
 U.plateText = Instance.new("TextLabel")
 U.plateText.Size = UDim2.new(1, 0, 0, 14)
 U.plateText.BackgroundTransparency = 1
@@ -10295,6 +10427,555 @@ if S.owner then
             S.devNote.Text = #found .. " other player(s) here  -  " .. nAllowed .. " let in  -  " .. nBlocked .. " blocked"
         end
     end
+
+    -- REMOTES toolkit ------------------------------------------------
+    -- a client hub cannot hand the server an instance (the server just
+    -- receives nil), so anything the server has to make for everybody has to
+    -- go through the game's own remote. this dumps the remotes, watches what
+    -- the game sends, and replays it - one call at a time, so no rate limit
+    -- or honeypot ever sees a spray.
+    S.remFound = {}
+    S.remLog = {}
+    S.remQueue = {}
+    S.remBusy = false
+    S.remFired = 0
+    S.remSel = nil
+    S.remWatchRem = nil
+    S.remWatchConns = {}
+    S.remWatchOld = nil
+
+    function S.remTrim(v)
+        local t = typeof(v)
+        if t == "string" then
+            local s2 = tostring(v)
+            if #s2 > 46 then s2 = string.sub(s2, 1, 46) .. "..." end
+            return '"' .. s2 .. '"'
+        elseif t == "number" or t == "boolean" then
+            return tostring(v)
+        elseif t == "nil" then
+            return "nil"
+        elseif t == "Instance" then
+            local ok, p = pcall(function() return v:GetFullName() end)
+            return "<" .. tostring(ok and p or "instance") .. ">"
+        elseif t == "CFrame" then
+            local p = v.Position
+            return string.format("CF(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
+        elseif t == "Vector3" then
+            return string.format("V3(%.1f, %.1f, %.1f)", v.X, v.Y, v.Z)
+        end
+        return "<" .. tostring(t) .. ">"
+    end
+
+    function S.remPush(kind, rem, args, err)
+        local bits = {}
+        local n = #(args or {})
+        for i = 1, math.min(n, 6) do
+            table.insert(bits, S.remTrim(args[i]))
+        end
+        if n > 6 then table.insert(bits, "...") end
+        table.insert(S.remLog, 1, {
+            kind = kind,
+            rem = rem,
+            args = args,
+            text = (err and ("ERR " .. err) or "(" .. table.concat(bits, ", ") .. ")"),
+        })
+        while #S.remLog > 60 do table.remove(S.remLog) end
+        if S.remDrawLog then pcall(S.remDrawLog) end
+    end
+
+    function S.remUnwatch()
+        for _, c in ipairs(S.remWatchConns) do
+            pcall(function() c:Disconnect() end)
+        end
+        S.remWatchConns = {}
+        if S.remWatchRem and S.remWatchRem:IsA("RemoteFunction") and S.remWatchOld ~= nil then
+            pcall(function() S.remWatchRem.OnClientInvoke = S.remWatchOld end)
+        end
+        S.remWatchRem = nil
+        S.remWatchOld = nil
+        if S.remWatchLbl then S.remWatchLbl.Text = "watching: nobody" end
+    end
+
+    function S.remWatch(rem)
+        S.remUnwatch()
+        if not rem then return end
+        S.remWatchRem = rem
+        if S.remWatchLbl then
+            S.remWatchLbl.Text = "WATCHING " .. rem.Name .. "  -  now press the game's own button"
+        end
+        if rem:IsA("RemoteEvent") then
+            table.insert(S.remWatchConns, rem.OnClientEvent:Connect(function(...)
+                S.remPush("got", rem, { ... })
+            end))
+        elseif rem:IsA("RemoteFunction") then
+            local old = rem.OnClientInvoke
+            S.remWatchOld = old
+            rem.OnClientInvoke = function(...)
+                local args = { ... }
+                S.remPush("invoked", rem, args)
+                if old then
+                    local ok, r = pcall(old, table.unpack(args))
+                    if ok then return r end
+                end
+            end
+        end
+    end
+
+    function S.remPump()
+        if S.remBusy then return end
+        S.remBusy = true
+        task.spawn(function()
+            while #S.remQueue > 0 do
+                local job = table.remove(S.remQueue, 1)
+                local ok, err = pcall(function()
+                    if job.rem:IsA("RemoteFunction") then
+                        job.rem:InvokeServer(table.unpack(job.args))
+                    else
+                        job.rem:FireServer(table.unpack(job.args))
+                    end
+                end)
+                S.remPush(job.tag or "sent", job.rem, job.args, ok and nil or tostring(err))
+                task.wait(0.15)
+            end
+            S.remBusy = false
+        end)
+    end
+
+    function S.remFire(rem, args, tag)
+        if not rem then say("pick a remote first") return end
+        if not rem.Parent then say("that remote is gone") return end
+        S.remFired = S.remFired + 1
+        if S.remFired > 12 then
+            say("12 sends already  -  press clear to reset")
+            return
+        end
+        if S.remCountLbl then
+            S.remCountLbl.Text = "sends " .. tostring(S.remFired) .. " / 12"
+        end
+        table.insert(S.remQueue, { rem = rem, args = args or {}, tag = tag })
+        S.remPump()
+    end
+
+    function S.remScan()
+        S.remFound = {}
+        local seen = 0
+        for _, d in ipairs(game:GetDescendants()) do
+            if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+                table.insert(S.remFound, d)
+                seen = seen + 1
+                if seen >= 600 then break end
+            end
+        end
+        if S.remDrawList then pcall(S.remDrawList) end
+        say(#S.remFound .. " remote(s) found")
+    end
+
+    function S.remDrawList()
+        if not S.remListBox then return end
+        for _, c in ipairs(S.remListBox:GetChildren()) do
+            if c:IsA("TextButton") then c:Destroy() end
+        end
+        local q = ""
+        pcall(function() q = string.lower(S.remSearch.Text or "") end)
+        local n = 0
+        for _, rem in ipairs(S.remFound) do
+            local ok, full = pcall(function() return rem:GetFullName() end)
+            full = tostring(ok and full or rem.Name)
+            if q == "" or string.find(string.lower(full), q, 1, true) then
+                local b2 = Instance.new("TextButton")
+                b2.Size = UDim2.new(1, 0, 0, 22)
+                b2.BackgroundColor3 = CLR.card
+                b2.BackgroundTransparency = (S.remSel == rem) and 0.1 or 0.4
+                b2.BorderSizePixel = 0
+                b2.AutoButtonColor = false
+                b2.Font = Enum.Font.Code
+                b2.TextSize = 10
+                b2.TextXAlignment = Enum.TextXAlignment.Left
+                b2.TextColor3 = rem:IsA("RemoteFunction") and CLR.pink or CLR.txt
+                b2.Text = "  " .. full .. "   [" .. rem.ClassName .. "]"
+                b2.Parent = S.remListBox
+                corner(b2, 5)
+                b2.MouseButton1Click:Connect(function()
+                    S.remSel = rem
+                    if S.remSelLbl then
+                        local ok2, f2 = pcall(function() return rem:GetFullName() end)
+                        S.remSelLbl.Text = "picked: " .. tostring(ok2 and f2 or rem.Name)
+                    end
+                    pcall(S.remWatch, rem)
+                    pcall(S.remDrawList)
+                end)
+                n = n + 1
+                if n >= 200 then break end
+            end
+        end
+    end
+
+    function S.remDrawLog()
+        if not S.remLogBox then return end
+        for _, c in ipairs(S.remLogBox:GetChildren()) do
+            if c:IsA("Frame") then c:Destroy() end
+        end
+        for _, e in ipairs(S.remLog) do
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, 0, 0, 20)
+            row.BackgroundTransparency = 1
+            row.Parent = S.remLogBox
+            local ok, full = pcall(function() return e.rem and e.rem:GetFullName() or "?" end)
+            local txt = Instance.new("TextLabel")
+            txt.Size = UDim2.new(1, -54, 1, 0)
+            txt.BackgroundTransparency = 1
+            txt.Font = Enum.Font.Code
+            txt.TextSize = 10
+            txt.TextXAlignment = Enum.TextXAlignment.Left
+            txt.TextTruncate = Enum.TextTruncate.AtEnd
+            txt.TextColor3 = e.kind == "sent" and CLR.green or CLR.txt
+            txt.Text = tostring(ok and full or "?") .. "  " .. tostring(e.kind) .. " " .. tostring(e.text)
+            txt.Parent = row
+            local rb = Instance.new("TextButton")
+            rb.Size = UDim2.new(0, 50, 0, 18)
+            rb.Position = UDim2.new(1, -50, 0, 1)
+            rb.BackgroundColor3 = CLR.card
+            rb.BackgroundTransparency = 0.2
+            rb.BorderSizePixel = 0
+            rb.AutoButtonColor = false
+            rb.Font = Enum.Font.GothamBold
+            rb.TextSize = 10
+            rb.TextColor3 = CLR.pink
+            rb.Text = "again"
+            rb.Parent = row
+            corner(rb, 5)
+            rb.MouseButton1Click:Connect(function()
+                S.remSel = e.rem
+                pcall(S.remFire, e.rem, e.args, "replay")
+            end)
+        end
+    end
+
+    function S.remArgs(txt)
+        local out = {}
+        local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        for tok in string.gmatch(tostring(txt or ""), "%S+") do
+            if tok == "cf" then
+                table.insert(out, root and root.CFrame or CFrame.new())
+            elseif tok == "cfr" then
+                table.insert(out, root and (root.CFrame * CFrame.new(0, 0, -6)) or CFrame.new())
+            elseif tok == "nil" then
+                table.insert(out, nil)
+            elseif tok == "true" then
+                table.insert(out, true)
+            elseif tok == "false" then
+                table.insert(out, false)
+            elseif string.match(tok, "^%-?%d+%.?%d*$") then
+                table.insert(out, tonumber(tok))
+            else
+                local q = string.gsub(tok, '^"', "")
+                q = string.gsub(q, '"$', "")
+                table.insert(out, q)
+            end
+        end
+        return out
+    end
+
+    function S.remTrySpawn()
+        S.remFired = 0
+        local root = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        local cf = root and (root.CFrame * CFrame.new(0, 0, -6)) or CFrame.new()
+        local hits = {}
+        for _, rem in ipairs(S.remFound) do
+            local nm = string.lower(rem.Name)
+            if rem:IsA("RemoteEvent") and (string.find(nm, "spawn", 1, true)
+                or string.find(nm, "clone", 1, true)
+                or string.find(nm, "prop", 1, true)
+                or string.find(nm, "place", 1, true)
+                or string.find(nm, "create", 1, true)
+                or string.find(nm, "summon", 1, true)) then
+                table.insert(hits, rem)
+            end
+            if #hits >= 6 then break end
+        end
+        if #hits == 0 then
+            say("no spawn-looking remote - watch while you press the game's own button")
+            return
+        end
+        for _, rem in ipairs(hits) do
+            pcall(S.remFire, rem, { cf }, "try " .. rem.Name)
+        end
+        say(#hits .. " remote(s) tried  -  look at the log")
+    end
+
+    function S.remReport()
+        local lines = { "dragon0nx remotes report  " .. HUB_VER, "place " .. tostring(game.PlaceId) }
+        table.insert(lines, "remotes " .. tostring(#S.remFound))
+        for i, rem in ipairs(S.remFound) do
+            if i > 250 then break end
+            local ok, f = pcall(function() return rem:GetFullName() end)
+            table.insert(lines, "  " .. tostring(ok and f or rem.Name) .. "  [" .. rem.ClassName .. "]")
+        end
+        table.insert(lines, "-- log --")
+        for _, e in ipairs(S.remLog) do
+            local ok, f = pcall(function() return e.rem and e.rem:GetFullName() or "?" end)
+            table.insert(lines, tostring(ok and f or "?") .. " " .. tostring(e.kind) .. " " .. tostring(e.text))
+        end
+        local text = table.concat(lines, "\n")
+        local okc = pcall(function() setclipboard(text) end)
+        if S.remReportBox then
+            S.remReportBox.Text = text
+            S.remReportBox.Visible = true
+        end
+        say(okc and "report copied" or "report is in the box")
+    end
+
+    local remOpen = Instance.new("TextButton")
+    remOpen.Size = UDim2.new(1, 0, 0, 28)
+    remOpen.BackgroundColor3 = CLR.card
+    remOpen.BackgroundTransparency = 0.2
+    remOpen.BorderSizePixel = 0
+    remOpen.AutoButtonColor = false
+    remOpen.Font = Enum.Font.GothamBold
+    remOpen.TextSize = 11
+    remOpen.TextColor3 = CLR.pink
+    remOpen.Text = "remotes  -  spawn things people can see"
+    remOpen.Parent = devBox
+    corner(remOpen, 7)
+    stroke(remOpen, CLR.line, 1)
+
+    S.remGui = Instance.new("ScreenGui")
+    S.remGui.Name = "dragon0nxRemotes"
+    S.remGui.ResetOnSpawn = false
+    S.remGui.IgnoreGuiInset = true
+    S.remGui.DisplayOrder = 1002
+    S.remGui.Enabled = false
+    S.remGui.Parent = game.CoreGui
+
+    local rw = Instance.new("Frame")
+    rw.Name = "Panel"
+    rw.Size = UDim2.fromOffset(424, 436)
+    rw.Position = UDim2.fromOffset(96, 72)
+    rw.BackgroundColor3 = CLR.bg
+    rw.BorderSizePixel = 0
+    rw.ClipsDescendants = true
+    rw.Parent = S.remGui
+    corner(rw, 12)
+    stroke(rw, CLR.line, 1)
+
+    local rbar = Instance.new("TextButton")
+    rbar.Size = UDim2.new(1, 0, 0, 30)
+    rbar.BackgroundTransparency = 1
+    rbar.BorderSizePixel = 0
+    rbar.AutoButtonColor = false
+    rbar.Font = Enum.Font.GothamBold
+    rbar.TextSize = 12
+    rbar.TextXAlignment = Enum.TextXAlignment.Left
+    rbar.TextColor3 = CLR.txt
+    rbar.Text = "   REMOTES"
+    rbar.Parent = rw
+
+    local rclose = Instance.new("TextButton")
+    rclose.Size = UDim2.new(0, 30, 0, 30)
+    rclose.Position = UDim2.new(1, -30, 0, 0)
+    rclose.BackgroundTransparency = 1
+    rclose.BorderSizePixel = 0
+    rclose.AutoButtonColor = false
+    rclose.Font = Enum.Font.GothamBold
+    rclose.TextSize = 14
+    rclose.TextColor3 = CLR.txt
+    rclose.Text = "x"
+    rclose.Parent = rw
+
+    local dragging, dragStart, dragFrom = false, nil, nil
+    rbar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = i.Position
+            dragFrom = rw.Position
+        end
+    end)
+    rbar.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement and dragStart and dragFrom then
+            local d = i.Position - dragStart
+            rw.Position = UDim2.fromOffset(dragFrom.X.Offset + d.X, dragFrom.Y.Offset + d.Y)
+        end
+    end)
+    rclose.MouseButton1Click:Connect(function() S.remGui.Enabled = false end)
+
+    S.remSearch = Instance.new("TextBox")
+    S.remSearch.Size = UDim2.new(1, -96, 0, 24)
+    S.remSearch.Position = UDim2.fromOffset(12, 36)
+    S.remSearch.BackgroundColor3 = CLR.card
+    S.remSearch.BackgroundTransparency = 0.2
+    S.remSearch.BorderSizePixel = 0
+    S.remSearch.Font = Enum.Font.Code
+    S.remSearch.TextSize = 11
+    S.remSearch.TextXAlignment = Enum.TextXAlignment.Left
+    S.remSearch.TextColor3 = CLR.txt
+    S.remSearch.PlaceholderText = "filter remotes"
+    S.remSearch.PlaceholderColor3 = CLR.muted
+    S.remSearch.Text = ""
+    S.remSearch.ClearTextOnFocus = false
+    S.remSearch.Parent = rw
+    corner(S.remSearch, 6)
+    S.remSearch:GetPropertyChangedSignal("Text"):Connect(function()
+        if S.remDrawList then pcall(S.remDrawList) end
+    end)
+
+    local rscan = Instance.new("TextButton")
+    rscan.Size = UDim2.new(0, 72, 0, 24)
+    rscan.Position = UDim2.new(1, -84, 0, 36)
+    rscan.BackgroundColor3 = CLR.card
+    rscan.BackgroundTransparency = 0.2
+    rscan.BorderSizePixel = 0
+    rscan.AutoButtonColor = false
+    rscan.Font = Enum.Font.GothamBold
+    rscan.TextSize = 10
+    rscan.TextColor3 = CLR.pink
+    rscan.Text = "scan"
+    rscan.Parent = rw
+    corner(rscan, 6)
+    rscan.MouseButton1Click:Connect(function() pcall(S.remScan) end)
+
+    S.remListBox = Instance.new("ScrollingFrame")
+    S.remListBox.Position = UDim2.fromOffset(12, 66)
+    S.remListBox.Size = UDim2.new(1, -24, 0, 108)
+    S.remListBox.BackgroundTransparency = 1
+    S.remListBox.BorderSizePixel = 0
+    S.remListBox.ScrollBarThickness = 3
+    S.remListBox.ScrollBarImageColor3 = CLR.line
+    S.remListBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+    S.remListBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    S.remListBox.Parent = rw
+    list(S.remListBox, 2)
+
+    S.remSelLbl = Instance.new("TextLabel")
+    S.remSelLbl.Position = UDim2.fromOffset(12, 178)
+    S.remSelLbl.Size = UDim2.new(1, -24, 0, 14)
+    S.remSelLbl.BackgroundTransparency = 1
+    S.remSelLbl.Font = Enum.Font.Code
+    S.remSelLbl.TextSize = 10
+    S.remSelLbl.TextXAlignment = Enum.TextXAlignment.Left
+    S.remSelLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    S.remSelLbl.TextColor3 = CLR.muted
+    S.remSelLbl.Text = "picked: none"
+    S.remSelLbl.Parent = rw
+
+    S.remWatchLbl = Instance.new("TextLabel")
+    S.remWatchLbl.Position = UDim2.fromOffset(12, 192)
+    S.remWatchLbl.Size = UDim2.new(1, -24, 0, 14)
+    S.remWatchLbl.BackgroundTransparency = 1
+    S.remWatchLbl.Font = Enum.Font.Code
+    S.remWatchLbl.TextSize = 10
+    S.remWatchLbl.TextXAlignment = Enum.TextXAlignment.Left
+    S.remWatchLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    S.remWatchLbl.TextColor3 = CLR.pink
+    S.remWatchLbl.Text = "watching: nobody"
+    S.remWatchLbl.Parent = rw
+
+    S.remLogBox = Instance.new("ScrollingFrame")
+    S.remLogBox.Position = UDim2.fromOffset(12, 208)
+    S.remLogBox.Size = UDim2.new(1, -24, 0, 92)
+    S.remLogBox.BackgroundTransparency = 1
+    S.remLogBox.BorderSizePixel = 0
+    S.remLogBox.ScrollBarThickness = 3
+    S.remLogBox.ScrollBarImageColor3 = CLR.line
+    S.remLogBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+    S.remLogBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    S.remLogBox.Parent = rw
+    list(S.remLogBox, 2)
+
+    local argLbl = Instance.new("TextLabel")
+    argLbl.Position = UDim2.fromOffset(12, 304)
+    argLbl.Size = UDim2.new(1, -24, 0, 14)
+    argLbl.BackgroundTransparency = 1
+    argLbl.Font = Enum.Font.Code
+    argLbl.TextSize = 10
+    argLbl.TextXAlignment = Enum.TextXAlignment.Left
+    argLbl.TextColor3 = CLR.muted
+    argLbl.Text = "args:  cf = where you stand   cfr = 6 studs in front   \"text\"   12   true   nil"
+    argLbl.Parent = rw
+
+    S.remArgBox = Instance.new("TextBox")
+    S.remArgBox.Position = UDim2.fromOffset(12, 320)
+    S.remArgBox.Size = UDim2.new(1, -24, 0, 24)
+    S.remArgBox.BackgroundColor3 = CLR.card
+    S.remArgBox.BackgroundTransparency = 0.2
+    S.remArgBox.BorderSizePixel = 0
+    S.remArgBox.Font = Enum.Font.Code
+    S.remArgBox.TextSize = 11
+    S.remArgBox.TextXAlignment = Enum.TextXAlignment.Left
+    S.remArgBox.TextColor3 = CLR.txt
+    S.remArgBox.Text = "cfr"
+    S.remArgBox.ClearTextOnFocus = false
+    S.remArgBox.Parent = rw
+    corner(S.remArgBox, 6)
+
+    local function remSmall(text, x, w, col, fn)
+        local b2 = Instance.new("TextButton")
+        b2.Position = UDim2.new(0, x, 0, 352)
+        b2.Size = UDim2.fromOffset(w, 26)
+        b2.BackgroundColor3 = CLR.card
+        b2.BackgroundTransparency = 0.2
+        b2.BorderSizePixel = 0
+        b2.AutoButtonColor = false
+        b2.Font = Enum.Font.GothamBold
+        b2.TextSize = 10
+        b2.TextColor3 = col
+        b2.Text = text
+        b2.Parent = rw
+        corner(b2, 6)
+        b2.MouseButton1Click:Connect(fn)
+        return b2
+    end
+
+    remSmall("fire", 12, 66, CLR.txt, function()
+        pcall(S.remFire, S.remSel, S.remArgs(S.remArgBox.Text), "manual")
+    end)
+    remSmall("try spawn", 84, 82, CLR.green, function() pcall(S.remTrySpawn) end)
+    remSmall("copy report", 172, 88, CLR.pink, function() pcall(S.remReport) end)
+    remSmall("clear", 266, 54, CLR.txt, function()
+        S.remLog = {}
+        S.remFired = 0
+        if S.remCountLbl then S.remCountLbl.Text = "sends 0 / 12" end
+        pcall(S.remDrawLog)
+    end)
+    remSmall("stop", 326, 50, CLR.txt, function()
+        pcall(S.remUnwatch)
+        say("watch off")
+    end)
+
+    S.remCountLbl = Instance.new("TextLabel")
+    S.remCountLbl.Position = UDim2.fromOffset(12, 382)
+    S.remCountLbl.Size = UDim2.new(1, -24, 0, 12)
+    S.remCountLbl.BackgroundTransparency = 1
+    S.remCountLbl.Font = Enum.Font.Code
+    S.remCountLbl.TextSize = 10
+    S.remCountLbl.TextXAlignment = Enum.TextXAlignment.Left
+    S.remCountLbl.TextColor3 = CLR.muted
+    S.remCountLbl.Text = "sends 0 / 12"
+    S.remCountLbl.Parent = rw
+
+    S.remReportBox = Instance.new("TextBox")
+    S.remReportBox.Position = UDim2.fromOffset(12, 396)
+    S.remReportBox.Size = UDim2.new(1, -24, 0, 28)
+    S.remReportBox.BackgroundColor3 = CLR.card
+    S.remReportBox.BackgroundTransparency = 0.4
+    S.remReportBox.BorderSizePixel = 0
+    S.remReportBox.Font = Enum.Font.Code
+    S.remReportBox.TextSize = 9
+    S.remReportBox.TextXAlignment = Enum.TextXAlignment.Left
+    S.remReportBox.TextYAlignment = Enum.TextYAlignment.Top
+    S.remReportBox.TextWrapped = true
+    S.remReportBox.TextColor3 = CLR.txt
+    S.remReportBox.Text = ""
+    S.remReportBox.Visible = false
+    S.remReportBox.Parent = rw
+    corner(S.remReportBox, 6)
+
+    remOpen.MouseButton1Click:Connect(function()
+        S.remGui.Enabled = not S.remGui.Enabled
+        if S.remGui.Enabled and #S.remFound == 0 then pcall(S.remScan) end
+    end)
 
     U.devRefresh = Instance.new("TextButton")
     U.devRefresh.Size = UDim2.new(1, 0, 0, 28)
