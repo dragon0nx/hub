@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.7  |  press J to open / close
-local HUB_VER = "v6.7"
+-- dragon0nx hub  |  v6.8  |  press J to open / close
+local HUB_VER = "v6.8"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -5908,6 +5908,33 @@ function S.cloneScaleCopy(src, dst)
     end)
 end
 
+-- the best body the hub can build for a clone: your live body first, because
+-- the game has already put your real outfit on it, then your account avatar,
+-- then the full avatar description, so the worst case is still a proper you
+function S.cloneBodyFromAvatar()
+    local ok, model = pcall(function() return Players:GetCharacterAppearanceAsync(LP.UserId) end)
+    if ok and model then return model end
+    local ok2, desc = pcall(function() return Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+    if ok2 and desc then
+        local ok3, built = pcall(function()
+            return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+        end)
+        if ok3 and built then return built end
+    end
+    return nil
+end
+
+function S.cloneScaleCopy(src, dst)
+    if not src or not dst then return end
+    pcall(function()
+        dst.BodyDepthScale = src.BodyDepthScale
+        dst.BodyHeightScale = src.BodyHeightScale
+        dst.BodyWidthScale = src.BodyWidthScale
+        dst.HeadScale = src.HeadScale
+        dst.ProportionScale = src.ProportionScale
+    end)
+end
+
 function S.cloneMake(off)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -5973,6 +6000,15 @@ function S.cloneMake(off)
         end
     end
     cl.Name = "dragon0nxClone"
+    -- the engine fades your own body out in first person and the clone inherits
+    -- the faded values, so take the transparency straight off the source part
+    -- and clear the local modifier on every matched part
+    for _, pp in ipairs(pairs_) do
+        pcall(function()
+            pp.d.Transparency = pp.s.Transparency
+            pp.d.LocalTransparencyModifier = 0
+        end)
+    end
     cl.Parent = workspace
     local rec = { m = cl, pairs = pairs_, off = off or Vector3.new(0, 0, 0), pos = nil, home = nil, frozen = false }
     rec.rootPart = cl:FindFirstChild(root.Name) or cl:FindFirstChild("HumanoidRootPart")
@@ -6021,7 +6057,8 @@ function S.spawnClones()
     local yawCF = CFrame.new(rootPos) * CFrame.Angles(0, yaw, 0)
     local offs = S.cloneOffsets(cfg.count, cfg.layout, cfg.dist)
     for i = 1, cfg.count do
-        local rec = S.cloneMake(offs[i])
+        local okM, rec = pcall(S.cloneMake, offs[i])
+        if not okM then rec = nil end
         if rec then
             rec.home = rootPos + yawCF:VectorToWorldSpace(offs[i])
             rec.pos = rec.home
@@ -6029,6 +6066,7 @@ function S.spawnClones()
             table.insert(B.clones, rec)
         end
     end
+    if #B.clones == 0 then say("clone build failed - press spawn again", true) end
     for _, rec in ipairs(B.clones or {}) do
         pcall(S.cloneSnap, rec, rootCF)
         pcall(S.cloneAnimSetup, rec)
@@ -6132,6 +6170,7 @@ function S.cloneStep(dt)
                     local rel = inv * pp.s.CFrame
                     pp.rel = rel
                     pp.d.CFrame = faceCF * rel
+                    pp.d.LocalTransparencyModifier = B.outsider and 1 or 0
                 end)
             end
             rec.poseOn = true
@@ -10018,6 +10057,7 @@ do
     local ok, v = pcall(function() return readfile(S.outsideFile) end)
     if ok and type(v) == "string" and string.find(v, "1") then S.outsiderSet(true) end
 end
+
 
 U.plateText = Instance.new("TextLabel")
 U.plateText.Size = UDim2.new(1, 0, 0, 14)
