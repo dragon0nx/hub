@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.3  |  press J to open / close
-local HUB_VER = "v7.3"
+-- dragon0nx hub  |  v7.4  |  press J to open / close
+local HUB_VER = "v7.4"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -552,7 +552,7 @@ B.winStroke = stroke(B.winBorder, CLR.pink, 1.5)
 -- U.header -------------------------------------------------------------
 U.header = Instance.new("Frame")
 U.header.Name = "Header"
-U.header.Size = UDim2.new(1, 0, 0, 44)
+U.header.Size = UDim2.new(1, 0, 0, 62)
 U.header.BackgroundTransparency = 1
 U.header.Parent = U.win
 
@@ -634,8 +634,11 @@ do
         corner(b, 5)
         return b
     end
-    stopBtn = hdrBtn("STOP ALL", 234, CLR.txt)
-    fcBtn = hdrBtn("FREECAM", 312, CLR.txt)
+    stopBtn = hdrBtn("STOP ALL", 0, CLR.txt)
+    fcBtn = hdrBtn("FREECAM", 0, CLR.txt)
+    -- the pair sits under the attached dot and the X, not in the top corner
+    stopBtn.Position = UDim2.new(1, -90, 0, 40)
+    fcBtn.Position = UDim2.new(1, -164, 0, 40)
     stopBtn.MouseButton1Click:Connect(function()
         if B.stopAll then pcall(B.stopAll) end
     end)
@@ -772,8 +775,8 @@ stroke(B.keyPill, CLR.line, 1)
 -- sidebar ------------------------------------------------------------
 B.side = Instance.new("Frame")
 B.side.Name = "Sidebar"
-B.side.Size = UDim2.new(0, 152, 1, -44)
-B.side.Position = UDim2.fromOffset(0, 44)
+B.side.Size = UDim2.new(0, 152, 1, -62)
+B.side.Position = UDim2.fromOffset(0, 62)
 B.side.BackgroundColor3 = CLR.panel
 B.side.BackgroundTransparency = 0.05
 B.side.BorderSizePixel = 0
@@ -790,8 +793,8 @@ B.navList = list(B.navHolder, 4)
 
 B.main = Instance.new("Frame")
 B.main.Name = "Main"
-B.main.Size = UDim2.new(1, -152, 1, -44)
-B.main.Position = UDim2.fromOffset(152, 44)
+B.main.Size = UDim2.new(1, -152, 1, -62)
+B.main.Position = UDim2.fromOffset(152, 62)
 B.main.BackgroundTransparency = 1
 B.main.Parent = U.win
 pad(B.main, 14, 4, 14, 10)
@@ -6278,20 +6281,37 @@ function freeCamOn()
     B.fcPos = Camera.CFrame.Position
     B.fcLast = os.clock()
     B.fcHeld = {}
+    B.fcLook = false
     B.freeCam = true
     fcUnhook()
     table.insert(B.fcConns, UIS.InputBegan:Connect(function(i, proc)
         if proc or not B.freeCam then return end
+        -- looking is a held gesture: right mouse, or a finger on a phone
+        if i.UserInputType == Enum.UserInputType.MouseButton2
+            or i.UserInputType == Enum.UserInputType.Touch then
+            B.fcLook = true
+        end
         B.fcHeld[i.KeyCode] = true
     end))
     table.insert(B.fcConns, UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton2
+            or i.UserInputType == Enum.UserInputType.Touch then
+            B.fcLook = false
+        end
         B.fcHeld[i.KeyCode] = false
     end))
     table.insert(B.fcConns, UIS.InputChanged:Connect(function(i)
         if not B.freeCam then return end
         if i.UserInputType == Enum.UserInputType.MouseMovement then
-            B.fcYaw = B.fcYaw - i.Delta.X * 0.0035
-            B.fcPitch = math.clamp(B.fcPitch - i.Delta.Y * 0.0035, -1.45, 1.45)
+            if B.fcLook then
+                B.fcYaw = B.fcYaw - i.Delta.X * 0.0035
+                B.fcPitch = math.clamp(B.fcPitch - i.Delta.Y * 0.0035, -1.45, 1.45)
+            end
+        elseif i.UserInputType == Enum.UserInputType.Touch then
+            if B.fcLook then
+                B.fcYaw = B.fcYaw - i.Delta.X * 0.006
+                B.fcPitch = math.clamp(B.fcPitch - i.Delta.Y * 0.006, -1.45, 1.45)
+            end
         elseif i.UserInputType == Enum.UserInputType.MouseWheel then
             B.fcSpeed = math.clamp(B.fcSpeed + i.Position.Z * 8, 5, 250)
         end
@@ -6321,13 +6341,14 @@ function freeCamOn()
         Camera.CFrame = CFrame.new(B.fcPos) * rot
     end)
     fcPaint()
-    say("freecam on - wasd, space/ctrl, scroll to change speed", true)
+    say("freecam on - hold right mouse to look, wasd, space/ctrl, scroll for speed", true)
 end
 
 function freeCamOff(quiet)
     if not B.freeCam then return end
     B.freeCam = false
     B.fcHeld = {}
+    B.fcLook = false
     fcUnhook()
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -6360,8 +6381,9 @@ end
 
 function stopAll()
     local function off(fn) pcall(fn) end
-    off(function() freeCamOff(true) end)
+    off(function() if B.freeCam then freeCamOff(true) end end)
     off(function() if B.spyCam then stopSpy() end end)
+    off(function() if B.shadowTarget then stopShadow(true) end end)
     off(function() mvClear() end)
     off(function() setRagdoll(false) end)
     off(function() setFloppy(false) end)
@@ -6377,6 +6399,21 @@ function stopAll()
     off(function() setPlates(false, true) end)
     off(function() setHitbox(false) end)
     off(function() B.scaleIdx = 2; S.scaleApply() end)
+    -- whatever a setter managed or missed, every switch is put back to off,
+    -- so the panel never lies about what is still running
+    B.espSolo = {}
+    B.hitboxOn = false
+    for _, key in ipairs({
+        "fly", "noclip", "click tp", "air walk", "infinite jump", "face me",
+        "invisible", "shadow", "orbit", "sit", "backpack", "jump scare",
+        "blocky ragdoll", "floppy ragdoll", "hitbox", "fullbright",
+        "esp players", "hub name plates",
+    }) do
+        local r = S.cardRows[key]
+        if r and r.Parent then pcall(mark, r, "OFF", false) end
+    end
+    local ar = S.cardRows["anti ragdoll"]
+    if ar and ar.Parent then pcall(mark, ar, "Disabled", false) end
     -- hard restore, whatever the setters managed to do
     local c = LP.Character
     if c then
@@ -6398,7 +6435,6 @@ function stopAll()
     end)
     off(function() if ghost then killGhost() end end)
     off(function() clearAirPad() end)
-    B.espSolo = {}
     fcPaint()
     stopBtn.TextColor3 = CLR.txt
     say("all scripts stopped", true)
