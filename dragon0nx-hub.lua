@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.4  |  press J to open / close
-local HUB_VER = "v7.4"
+-- dragon0nx hub  |  v7.5  |  press J to open / close
+local HUB_VER = "v7.5"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2288,6 +2288,32 @@ function animRestore()
     B.animScript = nil
 end
 
+-- a faint label above the copy's head, so a screen share shows that the
+-- player is invisible on their own screen. local only, dies with the copy
+function invisTag(host)
+    if not host then return end
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "dragon0nxInvisTag"
+    bb.Size = UDim2.fromOffset(130, 18)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 2.7, 0)
+    bb.AlwaysOnTop = true
+    bb.LightInfluence = 0
+    bb.MaxDistance = 500
+    bb.Parent = host
+    local t = Instance.new("TextLabel")
+    t.Name = "tag"
+    t.Size = UDim2.fromScale(1, 1)
+    t.BackgroundTransparency = 1
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = 11
+    t.Text = "INVISIBLE"
+    t.TextColor3 = Color3.fromRGB(236, 236, 242)
+    t.TextTransparency = 0.82
+    t.TextStrokeTransparency = 0.86
+    t.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    t.Parent = bb
+end
+
 function makeGhost()
     if ghost then pcall(function() ghost:Destroy() end) end
     ghost, ghostRoot, ghostHead = nil, nil, nil
@@ -2568,6 +2594,7 @@ function makeGhost()
     end)
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
+    pcall(invisTag, ghostHead or gRoot)
     B.ghostFor = LP.Character
     g.Parent = workspace
     local gset = nil
