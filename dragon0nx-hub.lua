@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.5  |  press J to open / close
-local HUB_VER = "v7.5"
+-- dragon0nx hub  |  v7.6  |  press J to open / close
+local HUB_VER = "v7.6"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -5738,41 +5738,6 @@ floppyRow = card("Floppy Ragdoll", "OFF", function()
         or "floppy ragdoll off", true)
 end)
 
--- Scale ---------------------------------------------------------------
--- resizes the body you are driving (the copy above ground while invisible)
-B.scalePresets = { { "tiny", 0.55 }, { "normal", 1 }, { "giant", 1.8 } }
-B.scaleIdx = 2
-
-function S.scaleApply()
-    local mc = (B.invisActive and ghost) or LP.Character
-    if not mc then return end
-    local target = (B.scalePresets[B.scaleIdx] or B.scalePresets[2])[2]
-    pcall(function()
-        local cur = mc:GetScale()
-        if math.abs(cur - target) < 0.04 then return end
-        mc:ScaleTo(target)
-        if math.abs(mc:GetScale() - target) > 0.08 then
-            mc:ScaleTo(target / math.max(mc:GetScale(), 0.05))
-        end
-    end)
-end
-
-scaleRow = card("Scale", "Normal", function()
-    B.scaleIdx = (B.scaleIdx % #B.scalePresets) + 1
-    local e = B.scalePresets[B.scaleIdx]
-    local word = string.upper(string.sub(e[1], 1, 1)) .. string.sub(e[1], 2)
-    if scaleRow then mark(scaleRow, word, B.scaleIdx ~= 2) end
-    pcall(S.scaleApply)
-    say("size: " .. e[1], true)
-end)
-
-task.spawn(function()
-    while true do
-        task.wait(0.6)
-        if B.scaleIdx ~= 2 then pcall(S.scaleApply) end
-    end
-end)
-
 B.bubbleOn = true
 B.bubbleGui = nil
 B.bubBars = {}
@@ -6425,7 +6390,6 @@ function stopAll()
     off(function() clearESP() end)
     off(function() setPlates(false, true) end)
     off(function() setHitbox(false) end)
-    off(function() B.scaleIdx = 2; S.scaleApply() end)
     -- whatever a setter managed or missed, every switch is put back to off,
     -- so the panel never lies about what is still running
     B.espSolo = {}
