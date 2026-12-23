@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.6  |  press J to open / close
-local HUB_VER = "v7.6"
+-- dragon0nx hub  |  v7.7  |  press J to open / close
+local HUB_VER = "v7.7"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7423,6 +7423,7 @@ table.insert(S.themedLines, stroke(U.pRefresh, CLR.line, 1))
 U.pRefresh.MouseButton1Click:Connect(function() B.reloadFriends() end)
 
 local profPanel, profName, profAvatar, profStats, profCounts
+local profFitsScroll, profFitsHint, fillProfFits
 local profFriendsScroll, profFriendsHint, profFriendMode, fillProfFriends
 local profTarget
 
@@ -7840,8 +7841,13 @@ openProfile = function(p)
     profStats.Text = "loading..."
     profCounts.Text = ""
     profFriendsHint.Visible = false
+    if profFitsHint then
+        profFitsHint.Text = ""
+        if B.profFitsHead then B.profFitsHead.Text = "SAVED FITS" end
+    end
     paintTabs(B.profSw, profFriendMode)
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
+    if fillProfFits then fillProfFits(p) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
     B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
     B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
@@ -8077,6 +8083,228 @@ fillProfFriends = function(p, mode)
             end
         end
         profFriendsScroll.CanvasSize = UDim2.new(0, 0, 0, #ids * 44)
+    end)
+end
+
+-- Roblox's outfit routes differ by caller, so several are tried before the
+-- strip gives up; a hidden profile answers with an empty list, not an error.
+B.fitsCache = {}
+
+function fitsGet(uid)
+    if B.fitsCache[uid] then return B.fitsCache[uid] end
+    local routes = {
+        "https://www.roblox.com/users/" .. uid .. "/outfits?page=1&itemsPerPage=50",
+        "https://avatar.roblox.com/v1/users/" .. uid .. "/outfits?page=1&itemsPerPage=50",
+        "https://avatar.roproxy.com/v1/users/" .. uid .. "/outfits?page=1&itemsPerPage=50",
+        "https://www.roproxy.com/users/" .. uid .. "/outfits?page=1&itemsPerPage=50",
+    }
+    local out, answered = nil, false
+    for round = 1, 2 do
+        for _, url in ipairs(routes) do
+            local body, code = profGet(url, true)
+            if type(body) == "table" then
+                local arr = body.data or body.Data or body.outfits
+                if type(arr) == "table" then out = arr answered = true break end
+                if code == 200 then answered = true end
+            end
+            if code == 429 then task.wait(1.1) else task.wait(0.25) end
+        end
+        if out or answered then break end
+        if round < 2 then task.wait(0.8) end
+    end
+    B.fitsCache[uid] = { list = out, answered = answered }
+    return B.fitsCache[uid]
+end
+
+function fitsPreview(url, title)
+    local box = Instance.new("Frame")
+    box.Size = UDim2.fromOffset(210, 220)
+    box.Position = UDim2.new(0.5, -105, 0.5, -110)
+    box.BackgroundColor3 = CLR.bg
+    box.BorderSizePixel = 0
+    box.ZIndex = 60
+    box.Parent = profPanel
+    corner(box, 9)
+    stroke(box, CLR.pink, 1)
+
+    local img = Instance.new("ImageLabel")
+    img.Size = UDim2.new(1, -16, 1, -58)
+    img.Position = UDim2.fromOffset(8, 8)
+    img.BackgroundColor3 = CLR.panel
+    img.BorderSizePixel = 0
+    img.ScaleType = Enum.ScaleType.Fit
+    img.Image = url
+    img.ZIndex = 61
+    img.Parent = box
+    corner(img, 7)
+
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1, -16, 0, 16)
+    t.Position = UDim2.new(0, 8, 1, -42)
+    t.BackgroundTransparency = 1
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = 11
+    t.TextXAlignment = Enum.TextXAlignment.Left
+    t.TextTruncate = Enum.TextTruncate.AtEnd
+    t.TextColor3 = CLR.txt
+    t.Text = title or "outfit"
+    t.ZIndex = 61
+    t.Parent = box
+
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(52, 20)
+    close.Position = UDim2.new(1, -60, 1, -22)
+    close.BackgroundColor3 = CLR.card
+    close.BorderSizePixel = 0
+    close.AutoButtonColor = false
+    close.Font = Enum.Font.GothamBold
+    close.TextSize = 10
+    close.TextColor3 = CLR.txt
+    close.Text = "close"
+    close.ZIndex = 61
+    close.Parent = box
+    corner(close, 6)
+    close.MouseButton1Click:Connect(function() box:Destroy() end)
+end
+
+function fitsWear(id, btn)
+    btn.Text = "..."
+    task.spawn(function()
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local desc = nil
+        local ok = pcall(function()
+            desc = Players:GetHumanoidDescriptionFromOutfitId(id)
+        end)
+        if ok and desc and hum then
+            pcall(function() hum:ApplyDescription(desc) end)
+            btn.Text = "worn"
+        else
+            btn.Text = "failed"
+        end
+        task.delay(1.6, function()
+            if btn and btn.Parent then btn.Text = "wear (local)" end
+        end)
+    end)
+end
+
+function fitsRow(outfit, uid)
+    local id = outfit.id
+    local name = outfit.name or ("outfit " .. tostring(id))
+    local row = Instance.new("Frame")
+    row.Name = "FRow"
+    row.Size = UDim2.new(1, -6, 0, 46)
+    row.BackgroundColor3 = CLR.card
+    row.BackgroundTransparency = 0.15
+    row.BorderSizePixel = 0
+    row.ZIndex = 42
+    row.Parent = profFitsScroll
+    corner(row, 8)
+    stroke(row, CLR.line, 1)
+
+    local img = Instance.new("ImageLabel")
+    img.Size = UDim2.fromOffset(38, 38)
+    img.Position = UDim2.fromOffset(4, 4)
+    img.BackgroundColor3 = CLR.panel
+    img.BorderSizePixel = 0
+    img.ScaleType = Enum.ScaleType.Fit
+    img.Image = "rbxthumb://type=Outfit&id=" .. tostring(id) .. "&w=150&h=150"
+    img.ZIndex = 43
+    img.Parent = row
+    corner(img, 6)
+
+    local nm = Instance.new("TextLabel")
+    nm.Size = UDim2.new(1, -140, 0, 18)
+    nm.Position = UDim2.fromOffset(50, 5)
+    nm.BackgroundTransparency = 1
+    nm.Font = Enum.Font.GothamBold
+    nm.TextSize = 11
+    nm.TextXAlignment = Enum.TextXAlignment.Left
+    nm.TextTruncate = Enum.TextTruncate.AtEnd
+    nm.TextColor3 = CLR.txt
+    nm.Text = name
+    nm.ZIndex = 43
+    nm.Parent = row
+
+    local sub = Instance.new("TextLabel")
+    sub.Size = UDim2.new(1, -140, 0, 14)
+    sub.Position = UDim2.fromOffset(50, 24)
+    sub.BackgroundTransparency = 1
+    sub.Font = Enum.Font.Gotham
+    sub.TextSize = 10
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.TextColor3 = CLR.muted
+    sub.Text = "saved outfit"
+    sub.ZIndex = 43
+    sub.Parent = row
+
+    local wear = Instance.new("TextButton")
+    wear.Size = UDim2.fromOffset(74, 22)
+    wear.Position = UDim2.new(1, -80, 0, 12)
+    wear.BackgroundColor3 = CLR.panel
+    wear.BorderSizePixel = 0
+    wear.AutoButtonColor = false
+    wear.Font = Enum.Font.GothamBold
+    wear.TextSize = 10
+    wear.TextColor3 = CLR.txt
+    wear.Text = "wear (local)"
+    wear.ZIndex = 43
+    wear.Parent = row
+    corner(wear, 6)
+    stroke(wear, CLR.line, 1)
+    wear.MouseButton1Click:Connect(function() fitsWear(id, wear) end)
+
+    local view = Instance.new("TextButton")
+    view.Size = UDim2.fromOffset(38, 22)
+    view.Position = UDim2.new(1, -42, 0, 12)
+    view.BackgroundColor3 = CLR.panel
+    view.BorderSizePixel = 0
+    view.AutoButtonColor = false
+    view.Font = Enum.Font.GothamBold
+    view.TextSize = 10
+    view.TextColor3 = CLR.txt
+    view.Text = "view"
+    view.ZIndex = 43
+    view.Parent = row
+    corner(view, 6)
+    stroke(view, CLR.line, 1)
+    view.MouseButton1Click:Connect(function()
+        fitsPreview("rbxthumb://type=Outfit&id=" .. tostring(id) .. "&w=420&h=420", name)
+    end)
+end
+
+fillProfFits = function(p)
+    local mine = p
+    for _, c in ipairs(profFitsScroll:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    profFitsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    B.profFitsHead.Text = "SAVED FITS"
+    profFitsHint.Text = "loading..."
+    task.spawn(function()
+        local got = fitsGet(mine.UserId)
+        if profTarget ~= mine then return end
+        if not got or not got.list then
+            profFitsHint.Text = got and got.answered
+                and "none public - they may have hidden their fits"
+                or "roblox did not answer - reopen the profile to retry"
+            return
+        end
+        if #got.list == 0 then
+            profFitsHint.Text = "none public - they may have hidden their fits"
+            return
+        end
+        B.profFitsHead.Text = "SAVED FITS  -  " .. #got.list
+        profFitsHint.Text = "wear is local - only you see it"
+        local rows = 0
+        for _, outfit in ipairs(got.list) do
+            if profTarget ~= mine then return end
+            if type(outfit) == "table" and type(outfit.id) == "number" then
+                fitsRow(outfit, mine.UserId)
+                rows = rows + 1
+            end
+        end
+        profFitsScroll.CanvasSize = UDim2.new(0, 0, 0, rows * 50)
     end)
 end
 
