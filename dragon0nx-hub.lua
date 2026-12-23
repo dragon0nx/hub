@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.1  |  press J to open / close
-local HUB_VER = "v7.1"
+-- dragon0nx hub  |  v7.2  |  press J to open / close
+local HUB_VER = "v7.2"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1029,6 +1029,8 @@ S.saveSettings = function()
     if #S.extraBg > 0 then table.insert(lines, "bgs=" .. table.concat(S.extraBg, ",")) end
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
     table.insert(lines, "bubble=" .. (B.bubbleOn and "1" or "0"))
+    table.insert(lines, "plates=" .. (B.plates and "1" or "0"))
+    table.insert(lines, "faceme=" .. (B.faceMe and "1" or "0"))
     table.insert(lines, "bubsize=" .. tostring(B.bubSizeKey or "m"))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
@@ -3987,6 +3989,10 @@ function mvDrop(p, quiet)
     B.mv[p] = nil
     local c = LP.Character
     -- jump scare is a one-shot: letting go puts me back where I started
+    -- anything that pinned the body has to be let go first, or it stays
+    -- frozen where it was left
+    local hr0 = c and c:FindFirstChild("HumanoidRootPart")
+    if hr0 then pcall(function() hr0.Anchored = false end) end
     if st.kind == "scare" and st.home then
         local hr = c and c:FindFirstChild("HumanoidRootPart")
         if hr then
@@ -3996,6 +4002,9 @@ function mvDrop(p, quiet)
                 hr.AssemblyAngularVelocity = Vector3.zero
             end)
         end
+        local hh = c and c:FindFirstChildOfClass("Humanoid")
+        local cam = workspace.CurrentCamera
+        if hh and cam then pcall(function() cam.CameraSubject = hh end) end
     end
     local h = c and c:FindFirstChildOfClass("Humanoid")
     if h then
@@ -4264,7 +4273,20 @@ function mvStep()
                 local e = 1 - (1 - up) * (1 - up) * (1 - up)
                 cf = CFrame.new(st.spot.X, st.fromY + (st.standY - st.fromY) * e, st.spot.Z) * st.rot
                 if up >= 1 then
-                    pcall(function() mhum:ChangeState(Enum.HumanoidStateType.Running) end)
+                    -- risen: pin the body where it stands so gravity, the
+                    -- humanoid and the game cannot drop it back down the hole
+                    if not st.held then
+                        st.held = true
+                        pcall(function()
+                            mhum.WalkSpeed = 0
+                            mhum.AutoRotate = false
+                            mhum:ChangeState(Enum.HumanoidStateType.Running)
+                            local cam = workspace.CurrentCamera
+                            if cam then cam.CameraSubject = mhum end
+                        end)
+                    end
+                    if not mroot.Anchored then pcall(function() mroot.Anchored = true end) end
+                    cf = CFrame.new(st.spot.X, st.standY, st.spot.Z) * st.rot
                 end
             end
             pcall(function()
@@ -5241,6 +5263,63 @@ B.cardMv.scare = scareRow
 packRow = card("Backpack", "clings to their back, facing away", function() mvCardClick("pack", packRow) end)
 B.cardMv.pack = packRow
 
+-- face me -----------------------------------------------------------
+B.faceMe = false
+B.faceMeConn = nil
+
+function faceMeStep()
+    local mc = LP.Character
+    local mroot = mc and mc:FindFirstChild("HumanoidRootPart")
+    local mhum = mc and mc:FindFirstChildOfClass("Humanoid")
+    if not mroot or not mhum then return end
+    local best, bestD = nil, math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and p.Character then
+            local hr = p.Character:FindFirstChild("HumanoidRootPart")
+            if hr then
+                local d = (hr.Position - mroot.Position).Magnitude
+                if d < bestD then bestD = d; best = hr end
+            end
+        end
+    end
+    if not best then return end
+    local d = best.Position - mroot.Position
+    local yaw = math.atan2(-d.X, -d.Z)
+    if B.invisActive then
+        B.gYaw = yaw
+    else
+        if mhum.AutoRotate then mhum.AutoRotate = false end
+        local at = mroot.Position
+        mroot.CFrame = CFrame.new(at) * CFrame.Angles(0, yaw, 0)
+    end
+end
+
+function setFaceMe(on, save)
+    on = on and true or false
+    B.faceMe = on
+    if faceRow then
+        faceRow:SetAttribute("on", on)
+        mark(faceRow, on and "ON" or "OFF", on)
+    end
+    if on then
+        if not B.faceMeConn then B.faceMeConn = RunService.Heartbeat:Connect(faceMeStep) end
+    else
+        if B.faceMeConn then pcall(function() B.faceMeConn:Disconnect() end) end
+        B.faceMeConn = nil
+        if not next(B.mv or {}) and not B.spyStart then
+            local mc = LP.Character
+            local mhum = mc and mc:FindFirstChildOfClass("Humanoid")
+            if mhum then pcall(function() mhum.AutoRotate = true end) end
+        end
+    end
+    if save and S.saveSettings then pcall(S.saveSettings) end
+end
+S.setFaceMe = setFaceMe
+
+faceRow = card("Face Me", "always looks at the nearest player", function()
+    setFaceMe(not B.faceMe, true)
+end)
+
 hitboxRow = card("Hitbox", "OFF", function()
     setHitbox(not B.hitboxOn)
     say(B.hitboxOn and "hitbox on" or "hitbox off - nobody can push you", true)
@@ -5650,6 +5729,12 @@ function bubblePaint()
         if st then st.Color = CLR.pink end
         local lbl = box:FindFirstChild("name")
         if lbl then lbl.TextColor3 = CLR.pink end
+        local row = box:FindFirstChild("row")
+        local chip = row and row:FindFirstChild("admin")
+        if chip then
+            chip.BackgroundColor3 = CLR.pink
+            chip.TextColor3 = CLR.bg
+        end
     end
     return true
 end
@@ -5807,7 +5892,7 @@ function buildBubble()
         local ts = game:GetService("TextService")
         local va = ts:GetTextSize(nm, B.bubbleText or 16, Enum.Font.GothamBold, Vector2.new(2400, 600))
         local vb = ts:GetTextSize("ping 999 ms", pingSize, Enum.Font.Gotham, Vector2.new(2400, 600))
-        need = math.max(va.X + 20, vb.X + 40)
+        need = math.max(va.X + 20 + math.floor((B.bubbleText or 16) * 2.4), vb.X + 40)
     end)
     if need > 20 then
         B.bubbleW = math.clamp(math.floor(need + 34), 140, 480)
@@ -5865,10 +5950,25 @@ function buildBubble()
     hexHost.Parent = box
     bubHexBuild(hexHost, B.bubbleW, B.bubbleH, math.max(8, math.floor(B.bubbleH * 0.24)))
 
+    local row = Instance.new("Frame")
+    row.Name = "row"
+    row.Size = UDim2.new(1, -22, 1, -(pingH + 4))
+    row.Position = UDim2.fromOffset(11, 0)
+    row.BackgroundTransparency = 1
+    row.ZIndex = 4
+    row.Parent = box
+    local rl = Instance.new("UIListLayout")
+    rl.FillDirection = Enum.FillDirection.Horizontal
+    rl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    rl.VerticalAlignment = Enum.VerticalAlignment.Center
+    rl.Padding = UDim.new(0, 6)
+    rl.SortOrder = Enum.SortOrder.LayoutOrder
+    rl.Parent = row
+
     local lbl = Instance.new("TextLabel")
     lbl.Name = "name"
-    lbl.Size = UDim2.new(1, -22, 1, -(pingH + 4))
-    lbl.Position = UDim2.fromOffset(11, 0)
+    lbl.Size = UDim2.new(0, 0, 1, 0)
+    lbl.AutomaticSize = Enum.AutomaticSize.X
     lbl.BackgroundTransparency = 1
     lbl.Font = Enum.Font.GothamBold
     lbl.TextSize = B.bubbleText or 16
@@ -5876,12 +5976,30 @@ function buildBubble()
     local outl = stroke(lbl, Color3.fromRGB(0, 0, 0), math.clamp(lbl.TextSize * 0.07, 1.6, 3.2))
     outl.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
     lbl.TextScaled = false
-    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.TextTruncate = Enum.TextTruncate.SplitWord
     lbl.TextXAlignment = Enum.TextXAlignment.Center
     lbl.TextYAlignment = Enum.TextYAlignment.Center
     lbl.ZIndex = 4
+    lbl.LayoutOrder = 1
     lbl.Text = nm
-    lbl.Parent = box
+    lbl.Parent = row
+
+    -- the little tag that sits right after the name
+    local chip = Instance.new("TextLabel")
+    chip.Name = "admin"
+    chip.Size = UDim2.fromOffset(math.max(40, math.floor((B.bubbleText or 16) * 2.1)), math.max(12, math.floor((B.bubbleText or 16) * 1.05)))
+    chip.BackgroundColor3 = CLR.pink
+    chip.BorderSizePixel = 0
+    chip.Font = Enum.Font.GothamBold
+    chip.TextSize = math.max(8, math.floor((B.bubbleText or 16) * 0.5))
+    chip.TextColor3 = CLR.bg
+    chip.Text = "ADMIN"
+    chip.TextXAlignment = Enum.TextXAlignment.Center
+    chip.TextYAlignment = Enum.TextYAlignment.Center
+    chip.ZIndex = 5
+    chip.LayoutOrder = 2
+    chip.Parent = row
+    corner(chip, 8)
     print("dragon0nx: name bubble " .. tostring(B.bubSizeKey) .. " - name text " .. tostring(lbl.TextSize) .. " px on a " .. tostring(B.bubbleW) .. " x " .. tostring(B.bubbleH) .. " pill (shrinks with the camera)")
 
     local pg = Instance.new("TextLabel")
@@ -5948,6 +6066,113 @@ espRow = card("ESP Players", "OFF", function()
     espRow:SetAttribute("on", on)
     setESP(on)
     mark(espRow, on and "ON" or "OFF", on)
+end)
+
+-- name plates over anyone else in the server running the hub --------
+S.peers = S.peers or {}
+B.plates = true
+B.plateGuis = {}
+B.plateTick = 0
+
+function platePaint()
+    for _, g in pairs(B.plateGuis) do
+        if g and g.Parent then
+            local t = g:FindFirstChild("tag")
+            if t then
+                t.BackgroundColor3 = CLR.bg
+                t.TextColor3 = CLR.pink
+                local bd = t:FindFirstChildOfClass("UIStroke")
+                if bd then bd.Color = CLR.pink end
+            end
+        end
+    end
+end
+
+function plateDropOne(plr)
+    local g = B.plateGuis[plr]
+    if not g then return end
+    B.plateGuis[plr] = nil
+    pcall(function() g:Destroy() end)
+end
+
+function plateDropAll()
+    for plr in pairs(B.plateGuis) do plateDropOne(plr) end
+    B.plateGuis = {}
+end
+
+function plateStep()
+    if not B.plates then return end
+    local now = os.clock()
+    if now - (B.plateTick or 0) < 0.3 then return end
+    B.plateTick = now
+    for plr in pairs(B.plateGuis) do
+        if not S.peers[plr] or not plr.Parent then plateDropOne(plr) end
+    end
+    for p, alive in pairs(S.peers) do
+        if alive and p ~= LP and p.Parent then
+            local c = p.Character
+            local head = c and (c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart"))
+            local g = B.plateGuis[p]
+            if head then
+                if not g or not g.Parent or g.Adornee ~= head then
+                    plateDropOne(p)
+                    g = Instance.new("BillboardGui")
+                    g.Name = "dragon0nxPlate"
+                    g.Size = UDim2.fromOffset(220, 34)
+                    g.StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0)
+                    g.AlwaysOnTop = true
+                    g.LightInfluence = 0
+                    g.MaxDistance = 300
+                    g.Adornee = head
+                    local t = Instance.new("TextLabel")
+                    t.Name = "tag"
+                    t.Size = UDim2.fromScale(1, 1)
+                    t.BackgroundColor3 = CLR.bg
+                    t.BackgroundTransparency = 0.15
+                    t.Font = Enum.Font.GothamBold
+                    t.TextSize = 16
+                    t.TextColor3 = CLR.pink
+                    t.BorderSizePixel = 0
+                    t.Text = (p.DisplayName ~= "" and p.DisplayName or p.Name)
+                    t.Parent = g
+                    corner(t, 10)
+                    stroke(t, CLR.pink, 1.5)
+                    g.Parent = c
+                    B.plateGuis[p] = g
+                end
+            elseif g then
+                plateDropOne(p)
+            end
+        end
+    end
+    platePaint()
+end
+
+function setPlates(on, save)
+    on = on and true or false
+    B.plates = on
+    if plateRow then
+        plateRow:SetAttribute("on", on)
+        mark(plateRow, on and "ON" or "OFF", on)
+    end
+    if on then
+        if not B.plateConn then B.plateConn = RunService.Heartbeat:Connect(plateStep) end
+    else
+        if B.plateConn then pcall(function() B.plateConn:Disconnect() end) end
+        B.plateConn = nil
+        pcall(plateDropAll)
+    end
+    if save and S.saveSettings then pcall(S.saveSettings) end
+end
+S.setPlates = setPlates
+
+plateRow = card("Hub Name Plates", "name over anyone else running the hub", function()
+    setPlates(not B.plates, true)
+end, nil, nil, nil, S.bodies.visuals)
+plateRow:SetAttribute("on", true)
+task.spawn(function()
+    task.wait(1)
+    pcall(setPlates, B.plates, false)
 end)
 
 
@@ -10095,6 +10320,12 @@ function boot()
     bubSetSize(bidx, false)
     if bubbleRow and S.setBubbleOn then
         S.setBubbleOn(S.saved.bubble ~= "0", false)
+    end
+    if plateRow and S.setPlates then
+        S.setPlates(S.saved.plates ~= "0", false)
+    end
+    if faceRow and S.setFaceMe then
+        S.setFaceMe(S.saved.faceme == "1", false)
     end
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
