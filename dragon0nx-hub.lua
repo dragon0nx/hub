@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v6.8  |  press J to open / close
-local HUB_VER = "v6.8"
+-- dragon0nx hub  |  v7.0  |  press J to open / close
+local HUB_VER = "v7.0"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -647,7 +647,27 @@ do
                 if r1 > m1 or (r1 == m1 and r2 > m2) then
                     pcall(function()
                         if B.ver and B.ver.Parent then
-                            B.ver.Text = B.ver.Text .. "  -  OUTDATED, reload"
+                            B.ver.Text = "OLD COPY " .. HUB_VER .. "  -  newest is v" .. tostring(r1) .. "." .. tostring(r2)
+                            B.ver.TextColor3 = CLR.red
+                            B.ver.TextSize = 12
+                        end
+                        if U.win then
+                            local w = Instance.new("TextLabel")
+                            w.Name = "OldCopyWarn"
+                            w.Size = UDim2.new(1, -30, 0, 40)
+                            w.Position = UDim2.fromOffset(15, 62)
+                            w.BackgroundColor3 = CLR.pinkDim
+                            w.BackgroundTransparency = 0.02
+                            w.BorderSizePixel = 0
+                            w.Font = Enum.Font.GothamBold
+                            w.TextSize = 12
+                            w.TextWrapped = true
+                            w.TextColor3 = CLR.red
+                            w.Text = "YOU ARE ON AN OLD COPY " .. HUB_VER .. ". Put ?v=" .. tostring(r1) .. "." .. tostring(r2) .. " on the end of the loadstring link, then rejoin."
+                            w.ZIndex = 60
+                            w.Parent = U.win
+                            corner(w, 8)
+                            stroke(w, CLR.red, 1)
                         end
                     end)
                 end
@@ -754,6 +774,67 @@ B.pageTitle.TextXAlignment = Enum.TextXAlignment.Left
 B.pageTitle.TextColor3 = CLR.txt
 B.pageTitle.Text = "home"
 B.pageTitle.Parent = B.main
+
+-- the two things nobody could ever find, pinned where they cannot be missed
+function S.puppetPaint()
+    if not B.bigCopy then return end
+    if B.puppetOn then
+        B.bigCopy.Text = "COPY ON"
+        B.bigCopy.TextColor3 = CLR.green
+        B.bigCopy.BackgroundColor3 = CLR.pinkDim
+    else
+        B.bigCopy.Text = "SERVER COPY"
+        B.bigCopy.TextColor3 = CLR.txt
+        B.bigCopy.BackgroundColor3 = CLR.card
+    end
+end
+
+B.bigCopy = Instance.new("TextButton")
+B.bigCopy.Size = UDim2.fromOffset(104, 20)
+B.bigCopy.Position = UDim2.new(1, -212, 0, 0)
+B.bigCopy.BackgroundColor3 = CLR.card
+B.bigCopy.BackgroundTransparency = 0.05
+B.bigCopy.BorderSizePixel = 0
+B.bigCopy.AutoButtonColor = false
+B.bigCopy.Font = Enum.Font.GothamBold
+B.bigCopy.TextSize = 10
+B.bigCopy.TextColor3 = CLR.txt
+B.bigCopy.Text = "SERVER COPY"
+B.bigCopy.ZIndex = 6
+B.bigCopy.Parent = B.main
+corner(B.bigCopy, 6)
+stroke(B.bigCopy, CLR.line, 1)
+
+B.bigFind = Instance.new("TextButton")
+B.bigFind.Size = UDim2.fromOffset(104, 20)
+B.bigFind.Position = UDim2.new(1, -104, 0, 0)
+B.bigFind.BackgroundColor3 = CLR.pinkDim
+B.bigFind.BackgroundTransparency = 0.05
+B.bigFind.BorderSizePixel = 0
+B.bigFind.AutoButtonColor = false
+B.bigFind.Font = Enum.Font.GothamBold
+B.bigFind.TextSize = 10
+B.bigFind.TextColor3 = CLR.pink
+B.bigFind.Text = "FIND SPAWNER"
+B.bigFind.ZIndex = 6
+B.bigFind.Parent = B.main
+corner(B.bigFind, 6)
+stroke(B.bigFind, CLR.pink, 1)
+
+B.bigCopy.MouseButton1Click:Connect(function()
+    if not S.puppetSet then say("still loading") return end
+    if not LP.Character then say("wait for your character") return end
+    pcall(S.puppetSet, not B.puppetOn)
+    if S.puppetPaint then pcall(S.puppetPaint) end
+end)
+
+B.bigFind.MouseButton1Click:Connect(function()
+    if not S.remGui then say("still loading") return end
+    S.remGui.Enabled = true
+    if S.remScan and #S.remFound == 0 then pcall(S.remScan) end
+    if S.remLogAllStart then pcall(S.remLogAllStart) end
+    say("watching every remote - now press the game own spawn button", true)
+end)
 
 U.searchBox = Instance.new("TextBox")
 U.searchBox.Name = "Search"
@@ -1010,6 +1091,7 @@ S.saveSettings = function()
     if #S.extraLn > 0 then table.insert(lines, "lns=" .. table.concat(S.extraLn, ",")) end
     table.insert(lines, "bubble=" .. (B.bubbleOn and "1" or "0"))
     table.insert(lines, "bubsize=" .. tostring(B.bubSizeKey or "m"))
+    table.insert(lines, "puppet=" .. (B.puppetOn and "1" or "0"))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -5608,6 +5690,106 @@ task.spawn(function()
         task.wait(0.6)
         if B.scaleIdx ~= 2 then pcall(S.scaleApply) end
     end
+end)
+
+-- Puppet ---------------------------------------------------------------
+-- a client hub cannot hand the server an instance, so anything the server
+-- must replicate has to be made by the server. but the engine hands network
+-- ownership of loose parts near you to your client, and while you own one,
+-- moving it does replicate - so grab the nearest loose parts and walk them
+-- round in a body shape. other people see a pile of furniture following you.
+B.puppetOn = false
+B.puppetParts = {}
+B.puppetConn = nil
+
+S.puppetSlots = {
+    { 0, 2.3 }, { 0, 1.3 }, { 0, 0.4 },
+    { -1.1, 1.4 }, { 1.1, 1.4 },
+    { -1.3, 0.7 }, { 1.3, 0.7 },
+    { -0.5, -0.6 }, { 0.5, -0.6 },
+    { -0.5, -1.6 }, { 0.5, -1.6 },
+    { 0, 1.9 },
+}
+
+function S.puppetGrab()
+    B.puppetParts = {}
+    local ch = LP.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return 0 end
+    local origin = root.Position
+    local cand = {}
+    for _, d in ipairs(game.Workspace:GetDescendants()) do
+        if d:IsA("BasePart") and d.Parent and not d:IsDescendantOf(ch) then
+            local okA, anch = pcall(function() return d.Anchored end)
+            local okO, own = pcall(function() return d:GetNetworkOwner() end)
+            if okA and okO and not anch and own == LP then
+                local dist = (d.Position - origin).Magnitude
+                if dist <= 40 then table.insert(cand, { part = d, dist = dist }) end
+            end
+        end
+    end
+    table.sort(cand, function(a, b) return a.dist < b.dist end)
+    for i = 1, math.min(#cand, 12) do
+        table.insert(B.puppetParts, cand[i].part)
+    end
+    return #B.puppetParts
+end
+
+function S.puppetStep()
+    if not B.puppetOn then return end
+    local ch = LP.Character
+    local root = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local live = {}
+    for i, p in ipairs(B.puppetParts) do
+        if p and p.Parent then
+            local slot = S.puppetSlots[i]
+            table.insert(live, p)
+            if slot then
+                local target = root.CFrame * CFrame.new(slot[1], slot[2], 0)
+                pcall(function()
+                    p.CFrame = target
+                    p.AssemblyLinearVelocity = Vector3.zero
+                    p.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+        end
+    end
+    if #live ~= #B.puppetParts then B.puppetParts = live end
+end
+
+function S.puppetSet(on, quiet)
+    if on then
+        local n = S.puppetGrab()
+        if n == 0 then
+            say("no loose parts near you - try near props")
+            B.puppetOn = false
+            if puppetRow then mark(puppetRow, "OFF", false) end
+            return
+        end
+        B.puppetOn = true
+        if puppetRow then mark(puppetRow, "ON - " .. n .. " part(s)", true) end
+        if S.puppetPaint then pcall(S.puppetPaint) end
+        say("puppet on with " .. n .. " part(s) - others can see this", true)
+        if not B.puppetConn then
+            B.puppetConn = RunService.Heartbeat:Connect(function() pcall(S.puppetStep) end)
+        end
+    else
+        B.puppetOn = false
+        B.puppetParts = {}
+        if B.puppetConn then
+            pcall(function() B.puppetConn:Disconnect() end)
+            B.puppetConn = nil
+        end
+        if puppetRow then mark(puppetRow, "OFF", false) end
+        if S.puppetPaint then pcall(S.puppetPaint) end
+        say("puppet off - parts released")
+    end
+    if not quiet and S.saveSettings then pcall(S.saveSettings) end
+end
+
+puppetRow = card("Puppet", "OFF", function()
+    pcall(S.puppetSet, not B.puppetOn)
 end)
 
 -- Clone ---------------------------------------------------------------
@@ -10483,6 +10665,9 @@ if S.owner then
     S.remWatchRem = nil
     S.remWatchConns = {}
     S.remWatchOld = nil
+    S.remLogAll = false
+    S.remAllConns = {}
+    S.remAllSeen = {}
 
     function S.remTrim(v)
         local t = typeof(v)
@@ -10506,7 +10691,7 @@ if S.owner then
         return "<" .. tostring(t) .. ">"
     end
 
-    function S.remPush(kind, rem, args, err)
+    function S.remPush(kind, rem, args, err, created)
         local bits = {}
         local n = #(args or {})
         for i = 1, math.min(n, 6) do
@@ -10518,6 +10703,7 @@ if S.owner then
             rem = rem,
             args = args,
             text = (err and ("ERR " .. err) or "(" .. table.concat(bits, ", ") .. ")"),
+            created = created,
         })
         while #S.remLog > 60 do table.remove(S.remLog) end
         if S.remDrawLog then pcall(S.remDrawLog) end
@@ -10561,12 +10747,75 @@ if S.owner then
         end
     end
 
+    function S.remSnap()
+        local t = {}
+        for _, d in ipairs(game.Workspace:GetDescendants()) do t[d] = true end
+        return t
+    end
+
+    function S.remDiff(snap)
+        local n = 0
+        for _, d in ipairs(game.Workspace:GetDescendants()) do
+            if not snap[d] then n = n + 1 end
+        end
+        return n
+    end
+
+    function S.remLogAllStop()
+        S.remLogAll = false
+        for _, c in ipairs(S.remAllConns) do pcall(function() c:Disconnect() end) end
+        S.remAllConns = {}
+        S.remAllSeen = {}
+        if S.remLogAllBtn then S.remLogAllBtn.Text = "WATCH ALL REMOTES" end
+    end
+
+    function S.remLogAllTick()
+        if not S.remLogAll then return end
+        for _, rem in ipairs(S.remFound or {}) do
+            if rem.Parent and not S.remAllSeen[rem] then
+                S.remAllSeen[rem] = true
+                if rem:IsA("RemoteEvent") then
+                    table.insert(S.remAllConns, rem.OnClientEvent:Connect(function(...)
+                        S.remPush("seen", rem, { ... })
+                    end))
+                elseif rem:IsA("RemoteFunction") then
+                    local old = rem.OnClientInvoke
+                    rem.OnClientInvoke = function(...)
+                        local args = { ... }
+                        S.remPush("seen", rem, args)
+                        if old then
+                            local ok, r = pcall(old, table.unpack(args))
+                            if ok then return r end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    function S.remLogAllStart()
+        S.remLogAll = true
+        if S.remLogAllBtn then S.remLogAllBtn.Text = "WATCHING - PRESS GAME BUTTON" end
+        pcall(S.remScan)
+        if not S.remAllLoop then
+            S.remAllLoop = task.spawn(function()
+                while S.remLogAll do
+                    pcall(S.remLogAllTick)
+                    task.wait(0.75)
+                end
+                S.remAllLoop = nil
+            end)
+        end
+        say("logging every remote - now press the game button once")
+    end
+
     function S.remPump()
         if S.remBusy then return end
         S.remBusy = true
         task.spawn(function()
             while #S.remQueue > 0 do
                 local job = table.remove(S.remQueue, 1)
+                local snap = S.remSnap()
                 local ok, err = pcall(function()
                     if job.rem:IsA("RemoteFunction") then
                         job.rem:InvokeServer(table.unpack(job.args))
@@ -10574,7 +10823,9 @@ if S.owner then
                         job.rem:FireServer(table.unpack(job.args))
                     end
                 end)
-                S.remPush(job.tag or "sent", job.rem, job.args, ok and nil or tostring(err))
+                local made = 0
+                pcall(function() made = S.remDiff(snap) end)
+                S.remPush(job.tag or "sent", job.rem, job.args, ok and nil or tostring(err), made)
                 task.wait(0.15)
             end
             S.remBusy = false
@@ -10607,6 +10858,7 @@ if S.owner then
             end
         end
         if S.remDrawList then pcall(S.remDrawList) end
+        pcall(S.remLogAllTick)
         say(#S.remFound .. " remote(s) found")
     end
 
@@ -10668,8 +10920,10 @@ if S.owner then
             txt.TextSize = 10
             txt.TextXAlignment = Enum.TextXAlignment.Left
             txt.TextTruncate = Enum.TextTruncate.AtEnd
-            txt.TextColor3 = e.kind == "sent" and CLR.green or CLR.txt
+            local made = tonumber(e.created) or 0
+            txt.TextColor3 = (made > 0) and CLR.green or (e.kind == "sent" and CLR.green or CLR.txt)
             txt.Text = tostring(ok and full or "?") .. "  " .. tostring(e.kind) .. " " .. tostring(e.text)
+            if made > 0 then txt.Text = txt.Text .. "   CREATED " .. made end
             txt.Parent = row
             local rb = Instance.new("TextButton")
             rb.Size = UDim2.new(0, 50, 0, 18)
@@ -10774,7 +11028,7 @@ if S.owner then
     remOpen.Font = Enum.Font.GothamBold
     remOpen.TextSize = 11
     remOpen.TextColor3 = CLR.pink
-    remOpen.Text = "remotes  -  spawn things people can see"
+    remOpen.Text = "REMOTES  -  make things other people can see"
     remOpen.Parent = devBox
     corner(remOpen, 7)
     stroke(remOpen, CLR.line, 1)
@@ -10789,7 +11043,7 @@ if S.owner then
 
     local rw = Instance.new("Frame")
     rw.Name = "Panel"
-    rw.Size = UDim2.fromOffset(424, 436)
+    rw.Size = UDim2.fromOffset(424, 470)
     rw.Position = UDim2.fromOffset(96, 72)
     rw.BackgroundColor3 = CLR.bg
     rw.BorderSizePixel = 0
@@ -10984,8 +11238,25 @@ if S.owner then
         say("watch off")
     end)
 
+    S.remLogAllBtn = Instance.new("TextButton")
+    S.remLogAllBtn.Position = UDim2.fromOffset(12, 378)
+    S.remLogAllBtn.Size = UDim2.fromOffset(168, 30)
+    S.remLogAllBtn.BackgroundColor3 = CLR.card
+    S.remLogAllBtn.BackgroundTransparency = 0.2
+    S.remLogAllBtn.BorderSizePixel = 0
+    S.remLogAllBtn.AutoButtonColor = false
+    S.remLogAllBtn.Font = Enum.Font.GothamBold
+    S.remLogAllBtn.TextSize = 10
+    S.remLogAllBtn.TextColor3 = CLR.green
+    S.remLogAllBtn.Text = "WATCH ALL REMOTES"
+    S.remLogAllBtn.Parent = rw
+    corner(S.remLogAllBtn, 6)
+    S.remLogAllBtn.MouseButton1Click:Connect(function()
+        if S.remLogAll then S.remLogAllStop() say("log all off") else pcall(S.remLogAllStart) end
+    end)
+
     S.remCountLbl = Instance.new("TextLabel")
-    S.remCountLbl.Position = UDim2.fromOffset(12, 382)
+    S.remCountLbl.Position = UDim2.fromOffset(12, 414)
     S.remCountLbl.Size = UDim2.new(1, -24, 0, 12)
     S.remCountLbl.BackgroundTransparency = 1
     S.remCountLbl.Font = Enum.Font.Code
@@ -10996,7 +11267,7 @@ if S.owner then
     S.remCountLbl.Parent = rw
 
     S.remReportBox = Instance.new("TextBox")
-    S.remReportBox.Position = UDim2.fromOffset(12, 396)
+    S.remReportBox.Position = UDim2.fromOffset(12, 428)
     S.remReportBox.Size = UDim2.new(1, -24, 0, 28)
     S.remReportBox.BackgroundColor3 = CLR.card
     S.remReportBox.BackgroundTransparency = 0.4
@@ -11614,6 +11885,9 @@ function boot()
     if bubbleRow and S.setBubbleOn then
         S.setBubbleOn(S.saved.bubble ~= "0", false)
     end
+    if S.saved.puppet == "1" and puppetRow then
+        task.spawn(function() task.wait(1.5) pcall(S.puppetSet, true, true) end)
+    end
     S.booted = true
     if next(S.saved) then print("dragon0nx: settings restored from disk") end
     STAGE = "boot: players"
@@ -11638,6 +11912,7 @@ LP.CharacterAdded:Connect(function()
     pcall(applyAll)
     pcall(applyHitbox)
     if NOFLY then pcall(stopFly) end
+    if B.puppetOn then task.spawn(function() task.wait(1.5) pcall(S.puppetGrab) end) end
     if S.booted and S.saveSettings then pcall(S.saveSettings) end
 end)
 LP.CharacterRemoving:Connect(function()
