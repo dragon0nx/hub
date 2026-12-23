@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.2  |  press J to open / close
-local HUB_VER = "v7.2"
+-- dragon0nx hub  |  v7.3  |  press J to open / close
+local HUB_VER = "v7.3"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -613,6 +613,37 @@ end
 B.brand.Parent = U.header
 B.brand.ZIndex = 5
 
+-- the two title-row buttons. They call through B because the functions they
+-- need (freecam, stop all) are defined much further down the file
+local fcBtn, stopBtn
+do
+    local function hdrBtn(txt, xoff, colour)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.fromOffset(74, 17)
+        b.Position = UDim2.fromOffset(xoff, 6)
+        b.BackgroundColor3 = CLR.bg
+        b.BackgroundTransparency = 0.2
+        b.BorderSizePixel = 0
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 10
+        b.TextColor3 = colour
+        b.Text = txt
+        b.AutoButtonColor = false
+        b.Parent = U.header
+        b.ZIndex = 7
+        corner(b, 5)
+        return b
+    end
+    stopBtn = hdrBtn("STOP ALL", 234, CLR.txt)
+    fcBtn = hdrBtn("FREECAM", 312, CLR.txt)
+    stopBtn.MouseButton1Click:Connect(function()
+        if B.stopAll then pcall(B.stopAll) end
+    end)
+    fcBtn.MouseButton1Click:Connect(function()
+        if B.fcToggle then pcall(B.fcToggle) end
+    end)
+end
+
 B.ver = Instance.new("TextLabel")
 B.ver.Size = UDim2.new(0, 330, 0, 12)
 B.ver.Position = UDim2.fromOffset(50, 24)
@@ -1032,6 +1063,7 @@ S.saveSettings = function()
     table.insert(lines, "plates=" .. (B.plates and "1" or "0"))
     table.insert(lines, "faceme=" .. (B.faceMe and "1" or "0"))
     table.insert(lines, "bubsize=" .. tostring(B.bubSizeKey or "m"))
+    table.insert(lines, "freecam=" .. (B.freeCam and "1" or "0"))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -1622,6 +1654,7 @@ function stopFly()
 end
 
 function startFly()
+    if B.freeCam then pcall(freeCamOff, true) end
     local c = LP.Character
     if not c then return end
     local root = c:FindFirstChild("HumanoidRootPart")
@@ -2634,6 +2667,7 @@ end
 
 -- runs straight after Roblox's own camera update every frame
 function invisShiftStep()
+    if B.freeCam then B.invisShift = false return end
     if not B.invisActive or B.spyCam then
         B.invisShift = false
         return
@@ -3162,6 +3196,7 @@ function invisHop()
 end
 
 function setInvisible(on)
+    if on and B.freeCam then pcall(freeCamOff, true) end
     B.invisActive = on
     sinkEnd()
     if not on then
@@ -3685,6 +3720,7 @@ LP.CharacterAdded:Connect(function(c)
     task.wait(0.4)
     applyAll()
     pcall(applyHitbox)
+    if B.freeCam then pcall(freeCamOff, true) end
     if B.invisActive then setInvisible(true) end
     if B.flyOn then buildPad() end
     if B.bubbleOn then pcall(buildBubble) end
@@ -6176,6 +6212,205 @@ task.spawn(function()
 end)
 
 
+-- STOP ALL / FREECAM ------------------------------------------------
+-- the two title-row buttons reach these through B
+B.freeCam = false
+B.fcHeld = {}
+B.fcSpeed = 45
+B.INV_DEPTH = B.INV_DEPTH or 12
+
+local function fcUnhook()
+    for _, c in ipairs(B.fcConns or {}) do pcall(function() c:Disconnect() end) end
+    B.fcConns = {}
+    pcall(function() RunService:UnbindFromRenderStep("dnxFreeCam") end)
+end
+
+local function fcPaint()
+    if not fcBtn then return end
+    if B.freeCam then
+        fcBtn.Text = "FREECAM ON"
+        fcBtn.TextColor3 = CLR.pink
+        fcBtn.BackgroundColor3 = CLR.pink
+        fcBtn.BackgroundTransparency = 0.72
+    else
+        fcBtn.Text = "FREECAM"
+        fcBtn.TextColor3 = CLR.txt
+        fcBtn.BackgroundColor3 = CLR.bg
+        fcBtn.BackgroundTransparency = 0.2
+    end
+end
+
+function freeCamOn()
+    if B.freeCam then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not (c and root and hum) then say("no character") return end
+
+    B.fcType = Camera.CameraType
+    B.fcSubject = Camera.CameraSubject
+    B.fcCam = Camera.CFrame
+    B.fcBody = root.CFrame
+    B.fcWalk = hum.WalkSpeed
+    -- if invisible already has the body buried, the camera is all we take
+    B.fcOwnBody = not B.invisActive
+
+    if B.fcOwnBody then
+        pcall(function()
+            for _, p in ipairs(c:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    p.CanCollide = false
+                    p.CanTouch = false
+                    p.CanQuery = false
+                end
+            end
+        end)
+        pcall(function() hum.WalkSpeed = 0 end)
+        pcall(function() end)
+        root.Anchored = true
+        local keep = root.CFrame - root.CFrame.Position
+        root.CFrame = CFrame.new(root.Position - Vector3.new(0, B.INV_DEPTH, 0)) * keep
+    end
+
+    local look = Camera.CFrame.LookVector
+    B.fcYaw = math.atan2(-look.X, -look.Z)
+    B.fcPitch = math.asin(math.clamp(look.Y, -1, 1))
+    B.fcPos = Camera.CFrame.Position
+    B.fcLast = os.clock()
+    B.fcHeld = {}
+    B.freeCam = true
+    fcUnhook()
+    table.insert(B.fcConns, UIS.InputBegan:Connect(function(i, proc)
+        if proc or not B.freeCam then return end
+        B.fcHeld[i.KeyCode] = true
+    end))
+    table.insert(B.fcConns, UIS.InputEnded:Connect(function(i)
+        B.fcHeld[i.KeyCode] = false
+    end))
+    table.insert(B.fcConns, UIS.InputChanged:Connect(function(i)
+        if not B.freeCam then return end
+        if i.UserInputType == Enum.UserInputType.MouseMovement then
+            B.fcYaw = B.fcYaw - i.Delta.X * 0.0035
+            B.fcPitch = math.clamp(B.fcPitch - i.Delta.Y * 0.0035, -1.45, 1.45)
+        elseif i.UserInputType == Enum.UserInputType.MouseWheel then
+            B.fcSpeed = math.clamp(B.fcSpeed + i.Position.Z * 8, 5, 250)
+        end
+    end))
+    RunService:BindToRenderStep("dnxFreeCam", Enum.RenderPriority.Camera.Value + 2, function()
+        if not B.freeCam then return end
+        local now = os.clock()
+        local dt = math.min(now - (B.fcLast or now), 0.1)
+        B.fcLast = now
+        if Camera.CameraType ~= Enum.CameraType.Scriptable then
+            Camera.CameraType = Enum.CameraType.Scriptable
+        end
+        local rot = CFrame.fromEulerAnglesYXZ(B.fcPitch, B.fcYaw, 0)
+        local move = Vector3.zero
+        local held = B.fcHeld
+        if held[Enum.KeyCode.W] then move = move + rot.LookVector end
+        if held[Enum.KeyCode.S] then move = move - rot.LookVector end
+        if held[Enum.KeyCode.D] then move = move + rot.RightVector end
+        if held[Enum.KeyCode.A] then move = move - rot.RightVector end
+        if held[Enum.KeyCode.Space] then move = move + Vector3.yAxis end
+        if held[Enum.KeyCode.LeftControl] or held[Enum.KeyCode.RightControl] then
+            move = move - Vector3.yAxis
+        end
+        if move.Magnitude > 0.01 then
+            B.fcPos = B.fcPos + move.Unit * B.fcSpeed * dt
+        end
+        Camera.CFrame = CFrame.new(B.fcPos) * rot
+    end)
+    fcPaint()
+    say("freecam on - wasd, space/ctrl, scroll to change speed", true)
+end
+
+function freeCamOff(quiet)
+    if not B.freeCam then return end
+    B.freeCam = false
+    B.fcHeld = {}
+    fcUnhook()
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if B.fcOwnBody then
+        if root then
+            pcall(function() if B.fcBody then root.CFrame = B.fcBody end end)
+            pcall(function() root.Anchored = false end)
+        end
+        if hum then
+            pcall(function()
+                local want = B.speedValue or 16
+                hum.WalkSpeed = (want > 0 and want or 16)
+            end)
+        end
+        pcall(function() if applyHitbox then applyHitbox() end end)
+        pcall(function() if invisCollide then invisCollide(true) end end)
+    end
+    pcall(function()
+        Camera.CameraSubject = B.fcSubject or (c and c:FindFirstChildOfClass("Humanoid")) or Camera.CameraSubject
+        Camera.CameraType = B.fcType or Enum.CameraType.Custom
+        if B.fcCam then Camera.CFrame = B.fcCam end
+    end)
+    fcPaint()
+    if not quiet then say("freecam off", false) end
+end
+B.fcToggle = function()
+    if B.freeCam then freeCamOff() else freeCamOn() end
+end
+
+function stopAll()
+    local function off(fn) pcall(fn) end
+    off(function() freeCamOff(true) end)
+    off(function() if B.spyCam then stopSpy() end end)
+    off(function() mvClear() end)
+    off(function() setRagdoll(false) end)
+    off(function() setFloppy(false) end)
+    off(function() if B.invisActive then setInvisible(false) end end)
+    off(function() if S.flying then stopFly() end end)
+    off(function() setNoclip(false) end)
+    off(function() setClickTP(false) end)
+    off(function() setAirWalk(false) end)
+    off(function() setInfJump(false) end)
+    off(function() setFaceMe(false) end)
+    off(function() setBright(false) end)
+    off(function() clearESP() end)
+    off(function() setPlates(false, true) end)
+    off(function() setHitbox(false) end)
+    off(function() B.scaleIdx = 2; S.scaleApply() end)
+    -- hard restore, whatever the setters managed to do
+    local c = LP.Character
+    if c then
+        local root = c:FindFirstChild("HumanoidRootPart")
+        local hum = c:FindFirstChildOfClass("Humanoid")
+        if root then off(function() root.Anchored = false end) end
+        if hum then
+            off(function() hum.PlatformStand = false end)
+            off(function() hum.Sit = false end)
+            off(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+        end
+    end
+    off(function() applySpeed() end)
+    off(function()
+        if LP.Character then
+            Camera.CameraSubject = LP.Character:FindFirstChildOfClass("Humanoid")
+        end
+        Camera.CameraType = Enum.CameraType.Custom
+    end)
+    off(function() if ghost then killGhost() end end)
+    off(function() clearAirPad() end)
+    B.espSolo = {}
+    fcPaint()
+    stopBtn.TextColor3 = CLR.txt
+    say("all scripts stopped", true)
+end
+B.stopAll = stopAll
+
+stopBtn.MouseEnter:Connect(function() stopBtn.TextColor3 = CLR.pink end)
+stopBtn.MouseLeave:Connect(function() stopBtn.TextColor3 = CLR.txt end)
+fcBtn.MouseEnter:Connect(function() if not B.freeCam then fcBtn.TextColor3 = CLR.pink end end)
+fcBtn.MouseLeave:Connect(function() if not B.freeCam then fcBtn.TextColor3 = CLR.txt end end)
+
+
 -- EMOTES -------------------------------------------------------------
 S.emotes = {}
 S.emoteChips = {}
@@ -8590,6 +8825,9 @@ S.restoreLook = function()
         for _, o in ipairs(arr) do
             if o.st.Parent then o.st.Color = CLR.line end
         end
+    end
+    if S.saved.freecam == "1" then
+        task.delay(2, function() pcall(function() if B.fcToggle then B.fcToggle() end end) end)
     end
 end
 
