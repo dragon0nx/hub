@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.7  |  press J to open / close
-local HUB_VER = "v7.7"
+-- dragon0nx hub  |  v7.8  |  press J to open / close
+local HUB_VER = "v7.8"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7436,7 +7436,7 @@ B.profGui.Parent = game.CoreGui
 
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
-profPanel.Size = UDim2.fromOffset(356, 470)
+profPanel.Size = UDim2.fromOffset(356, 640)
 profPanel.Position = UDim2.fromOffset(16, 64)
 profPanel.BackgroundColor3 = CLR.bg
 profPanel.BackgroundTransparency = 0
@@ -7456,7 +7456,7 @@ B.profHex.ClipsDescendants = true
 B.profHex.ZIndex = 40
 B.profHex.Parent = profPanel
 corner(B.profHex, 9)
-buildHexes(B.profHex, 366, 480, 24, S.hexProf)
+buildHexes(B.profHex, 366, 650, 24, S.hexProf)
 
 B.profBar = Instance.new("Frame")
 B.profBar.Name = "Bar"
@@ -7491,6 +7491,34 @@ profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
 profAvatar.Parent = profPanel
 corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
+
+-- what they are actually wearing, straight off the engine's thumb
+-- service so there is no web request to throttle or block
+profFit = Instance.new("ImageLabel")
+profFit.Name = "Fit"
+profFit.Size = UDim2.fromOffset(82, 108)
+profFit.Position = UDim2.fromOffset(15, 132)
+profFit.BackgroundColor3 = CLR.panel
+profFit.BackgroundTransparency = 0.25
+profFit.BorderSizePixel = 0
+profFit.ScaleType = Enum.ScaleType.Fit
+profFit.Image = ""
+profFit.ZIndex = 42
+profFit.Parent = profPanel
+corner(profFit, 8)
+stroke(profFit, CLR.line, 1)
+
+profFitLbl = Instance.new("TextLabel")
+profFitLbl.Size = UDim2.fromOffset(82, 14)
+profFitLbl.Position = UDim2.fromOffset(15, 244)
+profFitLbl.BackgroundTransparency = 1
+profFitLbl.Font = Enum.Font.GothamBold
+profFitLbl.TextSize = 10
+profFitLbl.TextXAlignment = Enum.TextXAlignment.Left
+profFitLbl.TextColor3 = CLR.muted
+profFitLbl.Text = "their fit"
+profFitLbl.ZIndex = 42
+profFitLbl.Parent = profPanel
 addFade(profPanel, 18, 18, 0.9)
 B.profBorder = Instance.new("Frame")
 B.profBorder.Name = "Border"
@@ -7545,7 +7573,7 @@ profFriendMode = "friends"
 B.profSw = {}
 profFriendTabs = Instance.new("Frame")
 profFriendTabs.Size = UDim2.fromOffset(240, 20)
-profFriendTabs.Position = UDim2.fromOffset(15, 130)
+profFriendTabs.Position = UDim2.fromOffset(15, 264)
 profFriendTabs.BackgroundTransparency = 1
 profFriendTabs.ZIndex = 42
 profFriendTabs.Parent = profPanel
@@ -7565,7 +7593,7 @@ paintTabs(B.profSw, profFriendMode)
 
 profFriendsHint = Instance.new("TextLabel")
 profFriendsHint.Size = UDim2.new(1, -30, 0, 26)
-profFriendsHint.Position = UDim2.fromOffset(15, 146)
+profFriendsHint.Position = UDim2.fromOffset(15, 288)
 profFriendsHint.BackgroundTransparency = 1
 profFriendsHint.Font = Enum.Font.Gotham
 profFriendsHint.TextSize = 11
@@ -7579,8 +7607,8 @@ profFriendsHint.Parent = profPanel
 
 profFriendsScroll = Instance.new("ScrollingFrame")
 profFriendsScroll.Name = "ProfList"
-profFriendsScroll.Size = UDim2.new(1, -30, 1, -278)
-profFriendsScroll.Position = UDim2.fromOffset(15, 180)
+profFriendsScroll.Size = UDim2.new(1, -30, 0, 132)
+profFriendsScroll.Position = UDim2.fromOffset(15, 316)
 profFriendsScroll.BackgroundTransparency = 1
 profFriendsScroll.BorderSizePixel = 0
 profFriendsScroll.ScrollBarThickness = 3
@@ -7592,6 +7620,49 @@ profFriendsScroll.ZIndex = 42
 profFriendsScroll.Parent = profPanel
 pad(profFriendsScroll, 0, 0, 6, 0)
 list(profFriendsScroll, 6)
+
+-- the SAVED FITS strip the loader writes into (it was referenced but
+-- never built, so every fits call was writing to nil)
+B.profFitsHead = Instance.new("TextLabel")
+B.profFitsHead.Size = UDim2.new(1, -30, 0, 16)
+B.profFitsHead.Position = UDim2.fromOffset(15, 456)
+B.profFitsHead.BackgroundTransparency = 1
+B.profFitsHead.Font = Enum.Font.GothamBold
+B.profFitsHead.TextSize = 11
+B.profFitsHead.TextXAlignment = Enum.TextXAlignment.Left
+B.profFitsHead.TextColor3 = CLR.pink
+B.profFitsHead.Text = "SAVED FITS"
+B.profFitsHead.ZIndex = 42
+B.profFitsHead.Parent = profPanel
+table.insert(S.themed, B.profFitsHead)
+
+profFitsHint = Instance.new("TextLabel")
+profFitsHint.Size = UDim2.new(1, -30, 0, 14)
+profFitsHint.Position = UDim2.fromOffset(15, 472)
+profFitsHint.BackgroundTransparency = 1
+profFitsHint.Font = Enum.Font.Gotham
+profFitsHint.TextSize = 10
+profFitsHint.TextXAlignment = Enum.TextXAlignment.Left
+profFitsHint.TextTruncate = Enum.TextTruncate.AtEnd
+profFitsHint.TextColor3 = CLR.muted
+profFitsHint.Text = ""
+profFitsHint.ZIndex = 42
+profFitsHint.Parent = profPanel
+
+profFitsScroll = Instance.new("ScrollingFrame")
+profFitsScroll.Name = "ProfFits"
+profFitsScroll.Size = UDim2.new(1, -30, 0, 60)
+profFitsScroll.Position = UDim2.fromOffset(15, 490)
+profFitsScroll.BackgroundTransparency = 1
+profFitsScroll.BorderSizePixel = 0
+profFitsScroll.ScrollBarThickness = 3
+profFitsScroll.ScrollBarImageColor3 = CLR.line
+profFitsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+profFitsScroll.ClipsDescendants = true
+profFitsScroll.ZIndex = 42
+profFitsScroll.Parent = profPanel
+pad(profFitsScroll, 0, 0, 6, 0)
+list(profFitsScroll, 6)
 
 function profButton(text, x, wide, click, row)
     local b = Instance.new("TextButton")
@@ -7761,6 +7832,41 @@ function profGet(url, auth)
     return nil, nil
 end
 
+-- A request that can never hang the caller: the fetch runs on its own
+-- thread and the caller stops waiting after `secs`, so a dead endpoint
+-- ends the line instead of spinning it forever.
+function profWaitGet(url, auth, secs)
+    local done, body, code = false, nil, nil
+    task.spawn(function()
+        local b, c = profGet(url, auth)
+        body, code, done = b, c, true
+    end)
+    local t0 = os.clock()
+    while not done and (os.clock() - t0) < (secs or 4) do task.wait(0.05) end
+    return body, code, done
+end
+
+profInfoCache = {}
+function profInfo(uid)
+    local hit = profInfoCache[tostring(uid)]
+    if hit then return hit end
+    local routes = {
+        { "https://users.roblox.com/v1/users/" .. uid, true },
+        { "https://users.roproxy.com/v1/users/" .. uid, false },
+    }
+    for _ = 1, 2 do
+        for _, r in ipairs(routes) do
+            local body, code = profWaitGet(r[1], r[2], 4)
+            if type(body) == "table" and body.name then
+                profInfoCache[tostring(uid)] = body
+                return body
+            end
+            if code == 429 then task.wait(1) end
+        end
+    end
+    return nil
+end
+
 -- One cached count request per user+list, shared by the counts line and
 -- the list loader so opening a profile doesn't fire duplicates into the
 -- friends host's 20-per-minute limit.
@@ -7849,6 +7955,7 @@ openProfile = function(p)
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
     if fillProfFits then fillProfFits(p) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
+    if profFit then profFit.Image = "rbxthumb://type=Avatar&id=" .. p.UserId .. "&w=352&h=352" end
     B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
     B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
     B.profWho = p
@@ -7856,20 +7963,38 @@ openProfile = function(p)
     shadowPaint()
 
     task.spawn(function()
-        local ok, info = pcall(function()
-            return B.HS:JSONDecode(game:HttpGet("https://users.roblox.com/v1/users/" .. p.UserId))
-        end)
+        if B.profStatsRetry then B.profStatsRetry:Destroy() B.profStatsRetry = nil end
+        local info = profInfo(p.UserId)
         if profTarget ~= p then return end
-        if ok and info and info.name then
+        if info and info.name then
             profName.Text = (info.displayName or info.name) .. "  (@" .. info.name .. ")"
         end
-        if ok and info and info.created then
+        if info and info.created then
             local y, m, d = string.match(info.created, "(%d+)-(%d+)-(%d+)")
             local joined = y and os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })
             local days = joined and math.max(0, math.floor((os.time() - joined) / 86400)) or 0
             profStats.Text = "joined " .. y .. "-" .. m .. "-" .. d .. "  -  " .. days .. " days on roblox"
         else
-            profStats.Text = "could not read account info"
+            profStats.Text = "roblox did not answer"
+            local rb = Instance.new("TextButton")
+            rb.Size = UDim2.fromOffset(46, 16)
+            rb.Position = UDim2.fromOffset(108, 104)
+            rb.BackgroundColor3 = CLR.panel
+            rb.BorderSizePixel = 0
+            rb.AutoButtonColor = false
+            rb.Font = Enum.Font.GothamBold
+            rb.TextSize = 10
+            rb.TextColor3 = CLR.txt
+            rb.Text = "retry"
+            rb.ZIndex = 44
+            rb.Parent = profPanel
+            corner(rb, 5)
+            stroke(rb, CLR.line, 1)
+            rb.MouseButton1Click:Connect(function()
+                profInfoCache[tostring(p.UserId)] = nil
+                if profTarget == p then openProfile(p) end
+            end)
+            B.profStatsRetry = rb
         end
 
         task.wait(0.5)
@@ -8173,9 +8298,17 @@ function fitsWear(id, btn)
         local char = LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local desc = nil
+        local AES = game:GetService("AvatarEditorService")
         local ok = pcall(function()
-            desc = Players:GetHumanoidDescriptionFromOutfitId(id)
+            if AES and AES.GetHumanoidDescriptionFromOutfitId then
+                desc = AES:GetHumanoidDescriptionFromOutfitId(id)
+            end
         end)
+        if not (ok and desc) then
+            ok = pcall(function()
+                desc = Players:GetHumanoidDescriptionFromOutfitId(id)
+            end)
+        end
         if ok and desc and hum then
             pcall(function() hum:ApplyDescription(desc) end)
             btn.Text = "worn"
@@ -9580,20 +9713,63 @@ function refreshServers()
             end
             U.serverHead.Text = "current server " .. tag .. "  -  scanning servers..."
         end
-        local ok, raw = pcall(function()
-            return game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&limit=100")
-        end)
-        if not ok or not raw then
-            U.serverHead.Text = "server list unavailable - press refresh"
-            return
+        -- the web host wants the universe id; the place id still works as
+        -- a fallback for the odd game that reports none
+        local uni = game.GameId
+        if type(uni) ~= "number" or uni <= 0 then uni = game.PlaceId end
+        B.srvCache = B.srvCache or {}
+        local data = nil
+        local lastCode = nil
+        local ck = tostring(uni)
+        local hit = B.srvCache[ck]
+        if hit and (os.clock() - hit.t) < 20 then
+            data = hit.d
+        else
+            local urls = {
+                "https://games.roblox.com/v1/games/" .. uni .. "/servers/Public?sortOrder=Desc&limit=100",
+                "https://games.roproxy.com/v1/games/" .. uni .. "/servers/Public?sortOrder=Desc&limit=100",
+            }
+            for _ = 1, 2 do
+                for _, u in ipairs(urls) do
+                    local body, code = profWaitGet(u, true, 6)
+                    lastCode = code
+                    if type(body) == "table" and type(body.data) == "table" then
+                        data = body
+                        break
+                    end
+                    if code == 429 then task.wait(1.2) else task.wait(0.3) end
+                end
+                if data then break end
+                task.wait(0.6)
+            end
+            if data then B.srvCache[ck] = { d = data, t = os.clock() } end
         end
-        local ok2, data = pcall(function() return B.HS:JSONDecode(raw) end)
-        if not ok2 or not data or not data.data then
-            U.serverHead.Text = "server list unavailable - press refresh"
+        if not data or type(data.data) ~= "table" then
+            clearServerBox()
+            U.serverHead.Text = "server list failed"
+                .. (lastCode and (" (status " .. tostring(lastCode) .. ")") or " (roblox did not answer)")
+            local rb = Instance.new("TextButton")
+            rb.Size = UDim2.new(1, 0, 0, 28)
+            rb.BackgroundColor3 = CLR.card
+            rb.BackgroundTransparency = 0.15
+            rb.BorderSizePixel = 0
+            rb.AutoButtonColor = false
+            rb.Font = Enum.Font.GothamBold
+            rb.TextSize = 11
+            rb.TextColor3 = CLR.txt
+            rb.Text = "retry"
+            rb.Parent = U.serverBox
+            corner(rb, 8)
+            table.insert(S.themed, rb)
+            table.insert(S.themedLines, stroke(rb, CLR.line, 1))
+            rb.MouseButton1Click:Connect(refreshServers)
             return
         end
         local wantFriends = S.srvTab == "friends"
         for _, srv in ipairs(data.data) do
+            local full = (type(srv.playing) == "number" and type(srv.maxPlayers) == "number"
+                and srv.maxPlayers > 0 and srv.playing >= srv.maxPlayers)
+            if not full then
             if srv.id ~= game.JobId then
                 if wantFriends then
                     local who = friendIn(srv)
@@ -9604,6 +9780,7 @@ function refreshServers()
                 else
                     table.insert(B.serverAll, srv)
                 end
+            end
             end
         end
         if #B.serverAll == 0 then
