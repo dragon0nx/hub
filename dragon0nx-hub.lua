@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.6  |  press J to open / close
-local HUB_VER = "v8.6"
+-- dragon0nx hub  |  v8.7  |  press J to open / close
+local HUB_VER = "v8.7"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7599,6 +7599,14 @@ function friendIn(srv)
         local nm = S.presence[srv.id]
         if nm then return nm end
     end
+    if S.presenceById then
+        for uid, gid in pairs(S.presenceById) do
+            if gid == srv.id then
+                local nm2 = S.friends and S.friends[uid]
+                if nm2 then return nm2 end
+            end
+        end
+    end
     local toks = srv.playerTokens
     if not toks or #toks == 0 or not S.friends then return nil end
     local seen = {}
@@ -7613,7 +7621,10 @@ function friendIn(srv)
     return nil
 end
 
--- where each online friend is right now (presence api: gameId is the job id)
+-- where each friend is right now (presence api: gameId is the job id).
+-- posts to roblox first and to the mirror second, keeps the first answer
+-- with a userPresences list, and records whether it worked so the server
+-- list can say "could not read where your friends are" out loud.
 function loadPresence(cb)
     local ids = {}
     for id in pairs(S.friends or {}) do
@@ -7621,6 +7632,7 @@ function loadPresence(cb)
     end
     S.presence = S.presence or {}
     S.presenceById = S.presenceById or {}
+    S.presenceOk = false
     local function finish()
         S.presenceReady = true
         if cb then cb() end
@@ -7628,35 +7640,44 @@ function loadPresence(cb)
     if #ids == 0 then return finish() end
     local fn = (syn and syn.request) or (http and http.request) or http_request or request
     if not fn then return finish() end
-    local function ping(tok)
-        local hdr = { ["Content-Type"] = "application/json" }
+    local function ping(host, tok)
+        local hdr = { ["Content-Type"] = "application/json", ["Accept"] = "application/json" }
         if tok then hdr["X-CSRF-TOKEN"] = tok end
-        return fn({ Url = "https://presence.roblox.com/v1/presence/users", Method = "POST", Body = B.HS:JSONEncode({ userIds = ids }), Headers = hdr })
+        return fn({ Url = host, Method = "POST", Body = B.HS:JSONEncode({ userIds = ids }), Headers = hdr })
     end
-    local ok, r = pcall(ping, nil)
-    if ok and r then
-        if type(r.Headers) == "table" then
-            for k, v in pairs(r.Headers) do
-                if string.lower(k) == "x-csrf-token" then
-                    local ok2, r2 = pcall(ping, v)
-                    if ok2 then r = r2 end
+    local hosts = {
+        "https://presence.roblox.com/v1/presence/users",
+        "https://presence.roproxy.com/v1/presence/users",
+    }
+    for _, host in ipairs(hosts) do
+        local ok, r = pcall(ping, host, nil)
+        if ok and r then
+            if type(r.Headers) == "table" then
+                for k, v in pairs(r.Headers) do
+                    if string.lower(k) == "x-csrf-token" then
+                        local ok2, r2 = pcall(ping, host, v)
+                        if ok2 then r = r2 end
+                        break
+                    end
+                end
+            end
+            if type(r.Body) == "string" then
+                local ok3, data = pcall(function() return B.HS:JSONDecode(r.Body) end)
+                if ok3 and data and data.userPresences then
+                    for _, pr in ipairs(data.userPresences) do
+                        local gid = pr.gameId
+                        local nm = S.friends[pr.userId]
+                        if gid and gid ~= "" and nm then
+                            S.presence[gid] = nm
+                            if pr.userId then S.presenceById[pr.userId] = gid end
+                        end
+                    end
+                    S.presenceOk = true
                     break
                 end
             end
         end
-        if type(r.Body) == "string" then
-            local ok3, data = pcall(function() return B.HS:JSONDecode(r.Body) end)
-            if ok3 and data and data.userPresences then
-                for _, pr in ipairs(data.userPresences) do
-                    local gid = pr.gameId
-                    local nm = S.friends[pr.userId]
-                    if gid and gid ~= "" and nm then
-                        S.presence[gid] = nm
-                        if pr.userId then S.presenceById[pr.userId] = gid end
-                    end
-                end
-            end
-        end
+        task.wait(0.2)
     end
     finish()
 end
@@ -10368,17 +10389,33 @@ table.insert(S.themed, U.serverRefresh)
 table.insert(S.themedLines, stroke(U.serverRefresh, CLR.line, 1))
 
 B.rejoinBusy = false
-B.joinFriend = function(gid)
+B.joinBusy = false
+function joinServerId(gid, label)
     if type(gid) ~= "string" or gid == "" then
         say("no server found for them")
         return
     end
-    say("joining their server...", true)
+    local short = string.sub(gid, 1, 8)
+    say("joining " .. (label or short) .. "...", true)
+    B.joinBusy = true
     task.spawn(function()
         pcall(function() queue_on_teleport(S.loadLine or "") end)
-        local ok = pcall(function() B.TS:TeleportToPlaceInstance(game.PlaceId, gid, LP) end)
-        if not ok then say("could not join that server", true) end
+        local function attempt()
+            return pcall(function()
+                B.TS:TeleportToPlaceInstance(game.PlaceId, gid, LP)
+            end)
+        end
+        local ok = attempt()
+        if not ok then
+            task.wait(1)
+            ok = attempt()
+        end
+        if not ok then say("could not join that server - try again", true) end
+        task.delay(4, function() B.joinBusy = false end)
     end)
+end
+B.joinFriend = function(gid)
+    joinServerId(gid, "their server")
 end
 
 B.rejoin = function()
@@ -10408,7 +10445,8 @@ B.rejoin = function()
 end
 pcall(function()
     game:GetService("TeleportService").TeleportInitFailed:Connect(function(_, _, msg)
-        if B.rejoinBusy then say("rejoin failed: " .. tostring(msg), false) end
+        if B.rejoinBusy then say("rejoin failed: " .. tostring(msg), false)
+        elseif B.joinBusy then say("could not join that server - try again", false) end
     end)
 end)
 
@@ -10496,6 +10534,72 @@ function clearServerBox()
     end
 end
 
+-- builds the shown list from a servers payload; returns how many servers
+-- were skipped because they are full
+function buildServerList(list)
+    B.serverAll = {}
+    local fullCount = 0
+    local wantFriends = S.srvTab == "friends"
+    for _, srv in ipairs(list) do
+        local full = (type(srv.playing) == "number" and type(srv.maxPlayers) == "number"
+            and srv.maxPlayers > 0 and srv.playing >= srv.maxPlayers)
+        if full then
+            fullCount = fullCount + 1
+        elseif srv.id ~= game.JobId then
+            if wantFriends then
+                local who = friendIn(srv)
+                if who then
+                    srv.who = who
+                    table.insert(B.serverAll, srv)
+                end
+            else
+                table.insert(B.serverAll, srv)
+            end
+        end
+    end
+    return fullCount
+end
+
+-- when the list comes back empty, say exactly why instead of one line
+-- that covers both a broken load and a full place
+function showServerReason(list, fullCount)
+    clearServerBox()
+    local here = #Players:GetPlayers()
+    serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function()
+        B.rejoin()
+    end, "rejoin")
+    local txt
+    if #list == 0 then
+        txt = "no other servers found for this place"
+    elseif S.srvTab == "friends" then
+        if S.friendsFailed or not S.friends or not next(S.friends) then
+            txt = "could not read your friends list - tap retry"
+        elseif S.presenceOk == false then
+            txt = "could not read where your friends are - tap retry"
+        elseif fullCount > 0 and fullCount >= (#list - 1) then
+            txt = "all servers are full right now"
+        else
+            txt = "no friends in other servers right now"
+        end
+    else
+        if fullCount > 0 and fullCount >= (#list - 1) then
+            txt = "all servers are full right now"
+        else
+            txt = "no other servers found for this place"
+        end
+    end
+    U.serverHead.Text = txt
+end
+
+function showServerList(list)
+    local fullCount = buildServerList(list)
+    if #B.serverAll == 0 then
+        showServerReason(list, fullCount)
+        return
+    end
+    renderServers()
+end
+
 function renderServers()
     clearServerBox()
     local tag = string.sub(game.JobId, 1, 8)
@@ -10511,8 +10615,7 @@ function renderServers()
         local id = srv.id
         local short = string.sub(id, 1, 8)
         serverRow(srv.who and ("friend: " .. srv.who) or ("server " .. short), (srv.playing or 0) .. " / " .. (srv.maxPlayers or 0) .. " players", function()
-            say("joining " .. short, true)
-            pcall(function() B.TS:TeleportToPlaceInstance(game.PlaceId, id, LP) end)
+            joinServerId(id, short)
         end)
     end
 
@@ -10545,66 +10648,84 @@ function refreshServers()
     B.serverShown = 15
     clearServerBox()
     local tag = string.sub(game.JobId, 1, 8)
+    B.srvGen = (B.srvGen or 0) + 1
+    local gen = B.srvGen
+    local tabNow = S.srvTab
+    local wantFriends = tabNow == "friends"
+    B.srvLastList = nil
     U.serverHead.Text = "current server " .. tag .. "  -  loading list..."
 
-    task.spawn(function()
-        if S.srvTab == "friends" then
-            if not S.friends then
-                U.serverHead.Text = "checking your friends..."
-                loadFriends()
-                local guard = 0
-                while S.friendBusy and guard < 40 do
-                    guard = guard + 1
-                    task.wait(0.25)
-                end
-            end
-            U.serverHead.Text = "current server " .. tag .. "  -  finding friends..."
-            S.presence = {}
-            S.presenceById = {}
-            S.presenceReady = false
+    if wantFriends then
+        -- friends and presence now load beside the server list instead of
+        -- in front of it; the list is re-checked the moment they arrive
+        if not S.friendBusy and not next(S.friends or {}) then loadFriends() end
+        S.presence = S.presence or {}
+        S.presenceById = S.presenceById or {}
+        S.presenceReady = false
+        S.presenceOk = false
+        task.spawn(function()
+            local guard = 0
+            while S.friendBusy and guard < 100 do guard = guard + 1; task.wait(0.25) end
+            if gen ~= B.srvGen or S.srvTab ~= "friends" then return end
             task.spawn(loadPresence)
-            local guard2 = 0
-            while not S.presenceReady and guard2 < 40 do
-                guard2 = guard2 + 1
-                task.wait(0.25)
-            end
-            U.serverHead.Text = "current server " .. tag .. "  -  scanning servers..."
-        end
-        -- the web host wants the universe id; the place id still works as
-        -- a fallback for the odd game that reports none
+            local g2 = 0
+            while not S.presenceReady and g2 < 100 do g2 = g2 + 1; task.wait(0.25) end
+            if gen ~= B.srvGen or S.srvTab ~= "friends" then return end
+            if B.srvLastList then showServerList(B.srvLastList) end
+        end)
+    end
+
+    task.spawn(function()
+        -- every address that can answer: universe id then place id, roblox's
+        -- own site then the mirror, with the login cookie then without. the
+        -- first answer that carries a server list wins.
+        local ids = {}
         local uni = game.GameId
-        if type(uni) ~= "number" or uni <= 0 then uni = game.PlaceId end
+        if type(uni) == "number" and uni > 0 then table.insert(ids, uni) end
+        if type(game.PlaceId) == "number" and game.PlaceId > 0 and game.PlaceId ~= uni then
+            table.insert(ids, game.PlaceId)
+        end
+        if #ids == 0 then table.insert(ids, game.PlaceId) end
+        local hosts = { "https://games.roblox.com", "https://games.roproxy.com" }
+        local tries = {}
+        for _, idv in ipairs(ids) do
+            for _, host in ipairs(hosts) do
+                local base = host .. "/v1/games/" .. tostring(idv) .. "/servers/Public?sortOrder=Desc&limit=100"
+                local hn = host:find("roproxy") and "mirror" or "roblox"
+                table.insert(tries, { u = base, auth = true, tag = tostring(idv) .. " " .. hn .. " +cookie" })
+                table.insert(tries, { u = base, auth = false, tag = tostring(idv) .. " " .. hn })
+            end
+        end
+        local total = #tries
         B.srvCache = B.srvCache or {}
         local data = nil
         local lastCode = nil
-        local ck = tostring(uni)
+        local lastTry = nil
+        local ck = tostring(ids[1])
         local hit = B.srvCache[ck]
         if hit and (os.clock() - hit.t) < 20 then
             data = hit.d
         else
-            local urls = {
-                "https://games.roblox.com/v1/games/" .. uni .. "/servers/Public?sortOrder=Desc&limit=100",
-                "https://games.roproxy.com/v1/games/" .. uni .. "/servers/Public?sortOrder=Desc&limit=100",
-            }
-            for _ = 1, 2 do
-                for _, u in ipairs(urls) do
-                    local body, code = profWaitGet(u, true, 6)
-                    lastCode = code
-                    if type(body) == "table" and type(body.data) == "table" then
-                        data = body
-                        break
-                    end
-                    if code == 429 then task.wait(1.2) else task.wait(0.3) end
+            for i, tr in ipairs(tries) do
+                if gen ~= B.srvGen then return end
+                U.serverHead.Text = "current server " .. tag .. "  -  trying server list " .. i .. "/" .. total .. "..."
+                local body, code = profWaitGet(tr.u, tr.auth, 10)
+                lastCode = code
+                lastTry = tr.tag
+                if type(body) == "table" and type(body.data) == "table" then
+                    data = body
+                    break
                 end
-                if data then break end
-                task.wait(0.6)
+                if code == 429 then task.wait(1.2) else task.wait(0.2) end
             end
             if data then B.srvCache[ck] = { d = data, t = os.clock() } end
         end
+        if gen ~= B.srvGen or S.srvTab ~= tabNow then return end
         if not data or type(data.data) ~= "table" then
             clearServerBox()
             U.serverHead.Text = "server list failed"
                 .. (lastCode and (" (status " .. tostring(lastCode) .. ")") or " (roblox did not answer)")
+                .. (lastTry and (" - last try: " .. lastTry) or "")
             local rb = Instance.new("TextButton")
             rb.Size = UDim2.new(1, 0, 0, 28)
             rb.BackgroundColor3 = CLR.card
@@ -10622,36 +10743,8 @@ function refreshServers()
             rb.MouseButton1Click:Connect(refreshServers)
             return
         end
-        local wantFriends = S.srvTab == "friends"
-        for _, srv in ipairs(data.data) do
-            local full = (type(srv.playing) == "number" and type(srv.maxPlayers) == "number"
-                and srv.maxPlayers > 0 and srv.playing >= srv.maxPlayers)
-            if not full then
-            if srv.id ~= game.JobId then
-                if wantFriends then
-                    local who = friendIn(srv)
-                    if who then
-                        srv.who = who
-                        table.insert(B.serverAll, srv)
-                    end
-                else
-                    table.insert(B.serverAll, srv)
-                end
-            end
-            end
-        end
-        if #B.serverAll == 0 then
-            clearServerBox()
-            local here = #Players:GetPlayers()
-            serverRow("this server", here .. " player" .. (here == 1 and "" or "s") .. "  -  you are here", function()
-        B.rejoin()
-    end, "rejoin")
-            U.serverHead.Text = (S.srvTab == "friends")
-                and "no friends in other servers right now"
-                or "no other servers found for this place"
-            return
-        end
-        renderServers()
+        B.srvLastList = data.data
+        showServerList(data.data)
     end)
 end
 B.refreshServers = refreshServers
