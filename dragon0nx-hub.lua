@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.2  |  press J to open / close
-local HUB_VER = "v8.2"
+-- dragon0nx hub  |  v8.3  |  press J to open / close
+local HUB_VER = "v8.3"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -6233,6 +6233,7 @@ function zoomDecorate(row)
         fill.BackgroundColor3 = CLR.pink
         dot.BackgroundColor3 = CLR.pink
         track.BackgroundColor3 = CLR.line
+        valLbl.TextColor3 = CLR.pink
         valLbl.Text = "x" .. tostring(B.zoomMult or 2)
         return true
     end
@@ -8488,27 +8489,56 @@ end
 function promptSaveDesc(desc, rig, settle)
     local AES = nil
     pcall(function() AES = game:GetService("AvatarEditorService") end)
-    local answered, saved = false, false
-    if AES and AES.PromptSaveAvatar then
-        local conn
-        local hook = function(res)
-            if answered then return end
-            answered = true
-            saved = (res == Enum.AvatarPromptResult.Success)
-        end
-        pcall(function() conn = AES.PromptSaveAvatarCompleted:Connect(hook) end)
-        local fired = pcall(function() AES:PromptSaveAvatar(desc, rig) end)
-        if fired then
-            local waited = 0
-            while not answered and waited < 25 do
-                task.wait(0.25)
-                waited = waited + 0.25
-            end
-        end
-        if conn then pcall(function() conn:Disconnect() end) end
+    if not (AES and AES.PromptSaveAvatar) then return "nobox" end
+
+    -- the answer comes back on its own event, and the enum is the first arg;
+    -- some builds hand the description first, so check both positions
+    local answered, got = false, nil
+    local conn
+    local hook = function(a, b)
+        if answered then return end
+        local res = a
+        if typeof(res) ~= "EnumItem" then res = b end
+        if typeof(res) ~= "EnumItem" then return end
+        answered = true
+        got = res
     end
-    if saved and (settle or 0) > 0 then task.wait(settle) end
-    return saved
+    pcall(function() conn = AES.PromptSaveAvatarCompleted:Connect(hook) end)
+
+    local code = "timeout"
+    local tries = 0
+    while tries < 2 do
+        tries = tries + 1
+        answered, got = false, nil
+        local fired = pcall(function() AES:PromptSaveAvatar(desc, rig) end)
+        if not fired then
+            code = "nobox"
+            break
+        end
+        local waited = 0
+        while not answered and waited < 90 do
+            task.wait(0.25)
+            waited = waited + 0.25
+        end
+        if not answered then
+            code = "timeout"
+            break
+        end
+        if got == Enum.AvatarPromptResult.Success then
+            code = "saved"
+            break
+        elseif got == Enum.AvatarPromptResult.Failed then
+            code = "failed"
+            if tries >= 2 then break end
+            task.wait(0.6)
+        else
+            code = "closed"
+            break
+        end
+    end
+    if conn then pcall(function() conn:Disconnect() end) end
+    if code == "saved" and (settle or 0) > 0 then task.wait(settle) end
+    return code
 end
 
 -- a saved fit only shows to everyone after the respawn, so put the body
@@ -8518,11 +8548,20 @@ function resetForSavedFit()
     pcall(function() setInvisible(false) end)
     pcall(function() setFly(false) end)
     task.wait(0.8)
-    local c2 = LP.Character
-    local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
-    if h2 then
-        pcall(function() h2.Health = 0 end)
-        pcall(function() c2:BreakJoints() end)
+    local before = LP.Character
+    pcall(function() LP:LoadCharacter() end)
+    for _ = 1, 12 do
+        task.wait(0.1)
+        if LP.Character and LP.Character ~= before then break end
+    end
+    if LP.Character == before then
+        -- LoadCharacter did nothing here: let the game rebuild the character
+        local c2 = LP.Character
+        local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
+        if h2 then
+            pcall(function() h2.Health = 0 end)
+            pcall(function() c2:BreakJoints() end)
+        end
     end
 end
 
@@ -8549,17 +8588,30 @@ function fitsWear(id, btn)
         local desc = nil
         local AES = nil
         pcall(function() AES = game:GetService("AvatarEditorService") end)
-        local ok = pcall(function()
-            if AES and AES.GetHumanoidDescriptionFromOutfitId then
-                desc = AES:GetHumanoidDescriptionFromOutfitId(id)
-            end
-        end)
-        if not (ok and desc) then
-            ok = pcall(function()
-                desc = Players:GetHumanoidDescriptionFromOutfitId(id)
+        B.fitsDescCache = B.fitsDescCache or {}
+        local cached = B.fitsDescCache[tostring(id)]
+        if cached then desc = cached end
+        if not desc then
+            local got = pcall(function()
+                if Players.GetHumanoidDescriptionFromOutfitIdAsync then
+                    desc = Players:GetHumanoidDescriptionFromOutfitIdAsync(id)
+                end
             end)
+            if not (got and desc) then
+                got = pcall(function()
+                    if AES and AES.GetHumanoidDescriptionFromOutfitId then
+                        desc = AES:GetHumanoidDescriptionFromOutfitId(id)
+                    end
+                end)
+            end
+            if not (got and desc) then
+                got = pcall(function()
+                    desc = Players:GetHumanoidDescriptionFromOutfitId(id)
+                end)
+            end
+            if desc then pcall(function() B.fitsDescCache[tostring(id)] = desc end) end
         end
-        if not (ok and desc and hum) then
+        if not (desc and hum) then
             finish("failed")
             return
         end
@@ -8575,17 +8627,27 @@ function fitsWear(id, btn)
         pcall(function() hum:ApplyDescription(desc) end)
         B.wornTryOn = id
 
-        local saved = promptSaveDesc(desc, rig, 1.4)
-        if not saved then
-            finish("worn - you only")
-            say("not saved - only you see it", true)
+        local code = promptSaveDesc(desc, rig, 1.4)
+        if code ~= "saved" then
+            if code == "closed" then
+                finish("not saved")
+                say("you closed the box - only you see it", true)
+            elseif code == "failed" then
+                finish("failed")
+                say("save failed - tap wear again", true)
+            elseif code == "timeout" then
+                finish("timed out")
+                say("timed out - tap wear again", true)
+            else
+                finish("no box")
+                say("no save box - tap wear again", true)
+            end
             return
         end
 
-        btn.Text = "worn"
-        say("fit saved - respawning so everyone sees it", true)
+        say("saved - respawning", true)
         resetForSavedFit()
-        finish("wear")
+        finish("worn")
     end)
 end
 
@@ -8609,12 +8671,18 @@ function myFitWear()
         local rig = Enum.HumanoidRigType.R15
         pcall(function() rig = hum.RigType end)
         pcall(function() hum:ApplyDescription(desc) end)
-        local saved = promptSaveDesc(desc, rig, 1.4)
-        if saved then
+        local code = promptSaveDesc(desc, rig, 1.4)
+        if code == "saved" then
             say("your own fit saved - respawning", true)
             resetForSavedFit()
+        elseif code == "closed" then
+            say("you closed the box - only you see it", true)
+        elseif code == "failed" then
+            say("save failed - tap my fit again", true)
+        elseif code == "timeout" then
+            say("timed out - tap my fit again", true)
         else
-            say("not saved - only you see it", true)
+            say("no save box - tap my fit again", true)
         end
         B.fitsBusy = false
         if btn then btn.Text = "my fit" end
