@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.0  |  press J to open / close
-local HUB_VER = "v8.0"
+-- dragon0nx hub  |  v8.1  |  press J to open / close
+local HUB_VER = "v8.1"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1068,6 +1068,7 @@ S.saveSettings = function()
     table.insert(lines, "bubsize=" .. tostring(B.bubSizeKey or "m"))
     table.insert(lines, "freecam=" .. (B.freeCam and "1" or "0"))
     table.insert(lines, "zoom=" .. (B.zoomOn and "1" or "0"))
+    table.insert(lines, "zoomm=" .. tostring(B.zoomMult or 2))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -4854,6 +4855,7 @@ rebuildFavorites = function()
         end
         local favRow = card(meta.name, st, S.cardActions[key], meta.isValue, meta.label, meta.def, U.favHolder, true)
         if favRow then
+            if key == "zoom" and zoomDecorate then pcall(zoomDecorate, favRow) end
             favRow:SetAttribute("favKey", key)
             favRow.LayoutOrder = i
             S.favRowByKey[key] = favRow
@@ -6092,12 +6094,15 @@ brightRow = card("Fullbright", "OFF", function()
     mark(brightRow, on and "ON" or "OFF", on)
 end, nil, nil, nil, S.bodies.visuals)
 
--- zoom out twice as far: doubles the game's own max zoom distance and
--- puts the original back the moment the card is switched off
+-- zoom: a snapping bar from 2x out to 20x. The switch turns the chosen
+-- distance on and off, and the game's own number is put back whenever it is off.
 B.zoomOn = false
 B.zoomSaved = nil
+B.zoomMult = 2
+B.zoomStops = { 2, 4, 6, 8, 10, 12, 14, 16, 18, 20 }
+S.zoomPainters = S.zoomPainters or {}
 
-function setZoomX2(on)
+function setZoom(on)
     on = on and true or false
     if on then
         if not B.zoomSaved then
@@ -6106,7 +6111,7 @@ function setZoomX2(on)
             B.zoomSaved = tonumber(cur) or 128
         end
         B.zoomOn = true
-        local want = math.max(B.zoomSaved * 2, 256)
+        local want = math.max(B.zoomSaved * (B.zoomMult or 2), 256)
         pcall(function() LP.CameraMaxZoomDistance = want end)
     else
         B.zoomOn = false
@@ -6117,12 +6122,13 @@ function setZoomX2(on)
         end
     end
 end
+setZoomX2 = setZoom
 
 task.spawn(function()
     while true do
         task.wait(0.5)
         if B.zoomOn and B.zoomSaved then
-            local want = math.max(B.zoomSaved * 2, 256)
+            local want = math.max(B.zoomSaved * (B.zoomMult or 2), 256)
             pcall(function()
                 if LP.CameraMaxZoomDistance ~= want then
                     LP.CameraMaxZoomDistance = want
@@ -6132,13 +6138,149 @@ task.spawn(function()
     end
 end)
 
-zoomRow = card("ZOOM x2", "OFF", function()
+-- repaints every zoom bar on screen at the stop the multiplier sits on
+function zoomPaint()
+    local keep = {}
+    for _, p in ipairs(S.zoomPainters) do
+        local ok, alive = pcall(p)
+        if ok and alive then table.insert(keep, p) end
+    end
+    S.zoomPainters = keep
+end
+
+-- puts a new multiplier into effect (clamped to a stop) and saves it
+function zoomSetMult(m)
+    m = tonumber(m) or 2
+    local best = B.zoomStops[1]
+    for _, v in ipairs(B.zoomStops) do
+        if math.abs(v - m) < math.abs(best - m) then best = v end
+    end
+    B.zoomMult = best
+    pcall(zoomPaint)
+    if B.zoomOn then pcall(setZoom, true) end
+    pcall(function() if S.saveSettings then S.saveSettings() end end)
+end
+
+-- builds the bar under a ZOOM card: track, fill, snapping dot and the value
+function zoomDecorate(row)
+    if not row or row:GetAttribute("zoomBar") then return end
+    row:SetAttribute("zoomBar", true)
+    row.Size = UDim2.new(1, 0, 0, 78)
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Name = "ZoomVal"
+    valLbl.Size = UDim2.fromOffset(50, 20)
+    valLbl.Position = UDim2.new(1, -166, 0, 10)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.TextSize = 12
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.TextColor3 = CLR.pink
+    valLbl.Text = "x" .. tostring(B.zoomMult or 2)
+    valLbl.ZIndex = 4
+    valLbl.Parent = row
+
+    local track = Instance.new("Frame")
+    track.Name = "ZoomTrack"
+    track.Position = UDim2.new(0, 16, 0, 50)
+    track.Size = UDim2.new(1, -32, 0, 8)
+    track.BackgroundColor3 = CLR.line
+    track.BackgroundTransparency = 0.25
+    track.BorderSizePixel = 0
+    track.ZIndex = 4
+    track.Parent = row
+    corner(track, 4)
+
+    local fill = Instance.new("Frame")
+    fill.Name = "ZoomFill"
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = CLR.pink
+    fill.BorderSizePixel = 0
+    fill.ZIndex = 5
+    fill.Parent = track
+    corner(fill, 4)
+
+    local dot = Instance.new("Frame")
+    dot.Name = "ZoomDot"
+    dot.AnchorPoint = Vector2.new(0.5, 0.5)
+    dot.Size = UDim2.fromOffset(16, 16)
+    dot.Position = UDim2.new(0, 0, 0.5, 0)
+    dot.BackgroundColor3 = CLR.pink
+    dot.BorderSizePixel = 0
+    dot.ZIndex = 6
+    dot.Parent = track
+    corner(dot, 8)
+
+    local barHit = Instance.new("TextButton")
+    barHit.Name = "ZoomHit"
+    barHit.Size = UDim2.new(1, -16, 0, 32)
+    barHit.Position = UDim2.new(0, 8, 0, 40)
+    barHit.BackgroundTransparency = 1
+    barHit.Text = ""
+    barHit.AutoButtonColor = false
+    barHit.ZIndex = 7
+    barHit.Parent = row
+
+    local function paint()
+        if not row.Parent then return false end
+        local i = 1
+        for k2, v in ipairs(B.zoomStops) do
+            if v == (B.zoomMult or 2) then i = k2 break end
+        end
+        local f = (i - 1) / math.max(#B.zoomStops - 1, 1)
+        fill.Size = UDim2.new(f, 0, 1, 0)
+        dot.Position = UDim2.new(f, 0, 0.5, 0)
+        fill.BackgroundColor3 = CLR.pink
+        dot.BackgroundColor3 = CLR.pink
+        track.BackgroundColor3 = CLR.line
+        valLbl.Text = "x" .. tostring(B.zoomMult or 2)
+        return true
+    end
+    table.insert(S.zoomPainters, paint)
+    S.tints[fill] = zoomPaint
+    S.tints[dot] = zoomPaint
+    S.tints[track] = zoomPaint
+    S.tints[valLbl] = zoomPaint
+    paint()
+
+    local function snap(px)
+        local ax = track.AbsolutePosition.X
+        local aw = math.max(track.AbsoluteSize.X, 1)
+        local f = math.clamp((px - ax) / aw, 0, 1)
+        local n = #B.zoomStops
+        local idx = math.clamp(math.floor(f * (n - 1) + 0.5) + 1, 1, n)
+        if B.zoomStops[idx] ~= B.zoomMult then
+            zoomSetMult(B.zoomStops[idx])
+        end
+    end
+
+    local held = false
+    barHit.MouseButton1Down:Connect(function(x)
+        held = true
+        snap(x)
+    end)
+    UIS.InputChanged:Connect(function(inp)
+        if not held then return end
+        if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+            snap(inp.Position.X)
+        end
+    end)
+    UIS.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            held = false
+        end
+    end)
+    pcall(layoutCard, row, true)
+end
+
+zoomRow = card("ZOOM", "OFF", function()
     local on = not zoomRow:GetAttribute("on")
     zoomRow:SetAttribute("on", on)
-    setZoomX2(on)
+    setZoom(on)
     mark(zoomRow, on and "ON" or "OFF", on)
-    if on then say("zoom doubled - scroll out", true) end
+    if on then say("zoom x" .. tostring(B.zoomMult or 2) .. " - scroll out", true) end
 end, nil, nil, nil, S.bodies.visuals)
+zoomDecorate(zoomRow)
 
 espRow = card("ESP Players", "OFF", function()
     local on = espRow:GetAttribute("on")
@@ -6448,7 +6590,7 @@ function stopAll()
         "fly", "noclip", "click tp", "air walk", "infinite jump", "face me",
         "invisible", "shadow", "orbit", "sit", "backpack", "jump scare",
         "blocky ragdoll", "floppy ragdoll", "hitbox", "fullbright",
-        "esp players", "hub name plates", "zoom x2",
+        "esp players", "hub name plates", "zoom",
     }) do
         local r = S.cardRows[key]
         if r and r.Parent then pcall(mark, r, "OFF", false) end
@@ -9273,6 +9415,20 @@ function addLnHex(hex)
 end
 
 S.restoreLook = function()
+    -- the zoom card used to be called "zoom x2": carry a star or a bound
+    -- key over to the new name so nothing gets left behind
+    pcall(function()
+        if B.hotkeys and B.hotkeys["zoom x2"] then
+            if not B.hotkeys["zoom"] then B.hotkeys["zoom"] = B.hotkeys["zoom x2"] end
+            B.hotkeys["zoom x2"] = nil
+            if repaintHotkeys then pcall(repaintHotkeys) end
+        end
+        if B.favorites and B.favorites["zoom x2"] then
+            B.favorites["zoom"] = true
+            B.favorites["zoom x2"] = nil
+            if rebuildFavorites then task.defer(function() pcall(rebuildFavorites) end) end
+        end
+    end)
     local wx, wy = S.splitPos(S.saved.win)
     if wx and wy then
         U.win.Position = UDim2.fromOffset(math.clamp(wx, -200, 2200), math.clamp(wy, 0, 1400))
@@ -9293,6 +9449,15 @@ S.restoreLook = function()
     end
     if S.saved.freecam == "1" then
         task.delay(2, function() pcall(function() if B.fcToggle then B.fcToggle() end end) end)
+    end
+    local zm = tonumber(S.saved.zoomm)
+    if zm and B.zoomStops then
+        local best = B.zoomStops[1]
+        for _, v in ipairs(B.zoomStops) do
+            if math.abs(v - zm) < math.abs(best - zm) then best = v end
+        end
+        B.zoomMult = best
+        pcall(zoomPaint)
     end
     if S.saved.zoom == "1" then
         task.delay(2, function()
