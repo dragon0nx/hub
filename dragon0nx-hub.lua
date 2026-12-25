@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.7  |  press J to open / close
-local HUB_VER = "v8.7"
+-- dragon0nx hub  |  v8.8  |  press J to open / close
+local HUB_VER = "v8.8"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7641,7 +7641,7 @@ function loadPresence(cb)
     local fn = (syn and syn.request) or (http and http.request) or http_request or request
     if not fn then return finish() end
     local function ping(host, tok)
-        local hdr = { ["Content-Type"] = "application/json", ["Accept"] = "application/json" }
+        local hdr = profHdr(false, { ["Content-Type"] = "application/json", ["Accept"] = "application/json" })
         if tok then hdr["X-CSRF-TOKEN"] = tok end
         return fn({ Url = host, Method = "POST", Body = B.HS:JSONEncode({ userIds = ids }), Headers = hdr })
     end
@@ -8195,10 +8195,33 @@ function profHeaders()
     return nil
 end
 
+-- Every roblox web call now goes out looking like a normal browser. Without
+-- a browser User-Agent the game's own tag ("Roblox/WinInet") is refused with
+-- a 403 (forbidden) by the server list. auth adds the login cookie when one
+-- could be read; extra merges any per-call headers on top.
+profUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+function profHdr(auth, extra)
+    local h = {
+        ["User-Agent"] = profUA,
+        ["Accept"] = "application/json, text/plain, */*",
+        ["Accept-Language"] = "en-US,en;q=0.9",
+        ["Referer"] = "https://www.roblox.com/",
+    }
+    if auth then
+        local c = profHeaders()
+        if c then
+            for k, v in pairs(c) do h[k] = v end
+        end
+    end
+    if type(extra) == "table" then
+        for k, v in pairs(extra) do h[k] = v end
+    end
+    return h
+end
+
 function profGet(url, auth)
     local fn = (syn and syn.request) or (http and http.request) or http_request or request
-    local hdr = nil
-    if auth then hdr = profHeaders() end
+    local hdr = profHdr(auth)
     if fn then
         local ok, r = pcall(fn, { Url = url, Method = "GET", Headers = hdr })
         if ok and type(r) == "table" and type(r.Body) == "string" then
@@ -8275,7 +8298,7 @@ function profNames(ids)
             local last = math.min(i + 49, #ids)
             for j = i, last do table.insert(chunk, ids[j]) end
             local function ask(tok)
-                local hdr = { ["Content-Type"] = "application/json" }
+                local hdr = profHdr(false, { ["Content-Type"] = "application/json" })
                 if tok then hdr["X-CSRF-TOKEN"] = tok end
                 return fn({ Url = "https://users.roblox.com/v1/users", Method = "POST",
                     Body = B.HS:JSONEncode({ userIds = chunk }), Headers = hdr })
@@ -10687,13 +10710,20 @@ function refreshServers()
         end
         if #ids == 0 then table.insert(ids, game.PlaceId) end
         local hosts = { "https://games.roblox.com", "https://games.roproxy.com" }
+        local routes = {
+            { p = "/servers/Public?sortOrder=Desc&limit=100", n = "list" },
+            { p = "/servers/0?limit=100&excludeFullGames=false", n = "servers/0" },
+        }
         local tries = {}
         for _, idv in ipairs(ids) do
-            for _, host in ipairs(hosts) do
-                local base = host .. "/v1/games/" .. tostring(idv) .. "/servers/Public?sortOrder=Desc&limit=100"
-                local hn = host:find("roproxy") and "mirror" or "roblox"
-                table.insert(tries, { u = base, auth = true, tag = tostring(idv) .. " " .. hn .. " +cookie" })
-                table.insert(tries, { u = base, auth = false, tag = tostring(idv) .. " " .. hn })
+            for _, rt in ipairs(routes) do
+                for _, host in ipairs(hosts) do
+                    local base = host .. "/v1/games/" .. tostring(idv) .. rt.p
+                    local hn = host:find("roproxy") and "mirror" or "roblox"
+                    local lbl = tostring(idv) .. " " .. rt.n .. " " .. hn
+                    table.insert(tries, { u = base, auth = false, tag = lbl })
+                    table.insert(tries, { u = base, auth = true, tag = lbl .. " +cookie" })
+                end
             end
         end
         local total = #tries
@@ -10701,6 +10731,7 @@ function refreshServers()
         local data = nil
         local lastCode = nil
         local lastTry = nil
+        local codeN = {}
         local ck = tostring(ids[1])
         local hit = B.srvCache[ck]
         if hit and (os.clock() - hit.t) < 20 then
@@ -10712,6 +10743,7 @@ function refreshServers()
                 local body, code = profWaitGet(tr.u, tr.auth, 10)
                 lastCode = code
                 lastTry = tr.tag
+                if code then codeN[tostring(code)] = (codeN[tostring(code)] or 0) + 1 end
                 if type(body) == "table" and type(body.data) == "table" then
                     data = body
                     break
@@ -10723,8 +10755,11 @@ function refreshServers()
         if gen ~= B.srvGen or S.srvTab ~= tabNow then return end
         if not data or type(data.data) ~= "table" then
             clearServerBox()
+            local parts = {}
+            for c, n in pairs(codeN) do table.insert(parts, tostring(c) .. " x" .. tostring(n)) end
+            table.sort(parts)
             U.serverHead.Text = "server list failed"
-                .. (lastCode and (" (status " .. tostring(lastCode) .. ")") or " (roblox did not answer)")
+                .. (#parts > 0 and (" (status " .. table.concat(parts, ", ") .. ")") or " (roblox did not answer)")
                 .. (lastTry and (" - last try: " .. lastTry) or "")
             local rb = Instance.new("TextButton")
             rb.Size = UDim2.new(1, 0, 0, 28)
