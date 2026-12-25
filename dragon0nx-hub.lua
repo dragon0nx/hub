@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.8  |  press J to open / close
-local HUB_VER = "v8.8"
+-- dragon0nx hub  |  v8.9  |  press J to open / close
+local HUB_VER = "v8.9"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -3067,6 +3067,9 @@ function invisStep(dt)
         if grounded and B.lift <= 0.02 then B.gJumpYaw = yaw end
     end
     B.gYaw = yaw
+    -- the last heading the copy actually faced: coming out of invisible
+    -- lands the real body on exactly this, so it never spins round on the way
+    B.gLastYaw = yaw
 
     local upright = CFrame.new(gx, holdY, gz) * CFrame.Angles(0, yaw, 0)
     root.CFrame = upright
@@ -3225,11 +3228,18 @@ function sinkEnd()
     pcall(animRestore)
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and (dropPos or B.invisBaseY) then
-        local look = root.CFrame.LookVector
-        local yaw = 0
-        if look.X * look.X + look.Z * look.Z > 0.0001 then
-            yaw = math.atan2(-look.X, -look.Z)
+        -- the heading the copy was facing on its last frame, so the body comes
+        -- back pointing where the user was walking - never a rebuilt angle,
+        -- never the camera. root.CFrame is read before the body is moved,
+        -- since the buried root still holds the take-off rotation
+        local yaw = B.lastYaw
+        if yaw == nil then
+            local look = root.CFrame.LookVector
+            if look.X * look.X + look.Z * look.Z > 0.0001 then
+                yaw = math.atan2(-look.X, -look.Z)
+            end
         end
+        if yaw == nil then yaw = B.gLastYaw or B.gYaw or 0 end
         local tx = dropPos and dropPos.X or root.Position.X
         local ty = dropPos and dropPos.Y or B.invisBaseY
         local tz = dropPos and dropPos.Z or root.Position.Z
@@ -3238,6 +3248,37 @@ function sinkEnd()
             root.AssemblyAngularVelocity = Vector3.zero
             root.CFrame = CFrame.new(tx, ty, tz) * CFrame.Angles(0, yaw, 0)
         end)
+        -- hold the heading for a few frames so the game's own turning cannot
+        -- swing the body round while it settles, then hand it back to WASD
+        if hum then
+            local wasAuto = hum.AutoRotate
+            hum.AutoRotate = false
+            local pivot = CFrame.new(tx, ty, tz) * CFrame.Angles(0, yaw, 0)
+            local pinLeft = 24
+            local pinStart = os.clock()
+            B.pinYaw = yaw
+            B.pinRoot = root
+            task.spawn(function()
+                while pinLeft > 0 do
+                    pinLeft = pinLeft - 1
+                    if not root.Parent or B.pinRoot ~= root then break end
+                    local now = os.clock()
+                    local px, pz = root.Position.X, root.Position.Z
+                    pcall(function()
+                        root.CFrame = CFrame.new(px, root.Position.Y, pz) * CFrame.Angles(0, yaw, 0)
+                        if hum.Parent then hum.AutoRotate = false end
+                    end)
+                    if now - pinStart > 1.6 then break end
+                    task.wait()
+                end
+                if B.pinRoot == root then
+                    B.pinRoot, B.pinYaw = nil, nil
+                    if root.Parent and hum.Parent then
+                        pcall(function() hum.AutoRotate = wasAuto end)
+                    end
+                end
+            end)
+        end
     end
     invisCollide(true)
     B.hitboxTick = 0
@@ -3249,6 +3290,9 @@ function sinkEnd()
     B.invisOffset = nil
     B.lidAt, B.lidY = nil, nil
     B.gDash = nil
+    B.gLastYaw = nil
+    B.lastYaw = nil
+    B.pinRoot, B.pinYaw = nil, nil
     -- fly has to be rebuilt either way: it drives the buried body normally and
     -- the copy while invisible
     if S.flying then
@@ -3291,6 +3335,16 @@ end
 function setInvisible(on)
     if on and B.freeCam then pcall(freeCamOff, true) end
     B.invisActive = on
+    do
+        local c0 = LP.Character
+        local r0 = c0 and c0:FindFirstChild("HumanoidRootPart")
+        if on and r0 then
+            local lk = r0.CFrame.LookVector
+            if lk.X * lk.X + lk.Z * lk.Z > 0.0001 then
+                B.lastYaw = math.atan2(-lk.X, -lk.Z)
+            end
+        end
+    end
     sinkEnd()
     if not on then
         if invisRow then mark(invisRow, "OFF", false) end
