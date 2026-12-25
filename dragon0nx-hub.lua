@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.9  |  press J to open / close
-local HUB_VER = "v8.9"
+-- dragon0nx hub  |  v8.10  |  press J to open / close
+local HUB_VER = "v8.10"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -3228,18 +3228,26 @@ function sinkEnd()
     pcall(animRestore)
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if root and (dropPos or B.invisBaseY) then
-        -- the heading the copy was facing on its last frame, so the body comes
-        -- back pointing where the user was walking - never a rebuilt angle,
-        -- never the camera. root.CFrame is read before the body is moved,
-        -- since the buried root still holds the take-off rotation
-        local yaw = B.lastYaw
+        -- coming out always faces the body the way the camera is pointing:
+        -- the camera's look is flattened to level so the body stands upright.
+        -- the walking heading and the current rotation are only fallbacks for
+        -- the rare frame where the camera has no usable direction
+        local yaw
+        do
+            local cam = workspace.CurrentCamera
+            local look = cam and cam.CFrame.LookVector
+            if look and look.X * look.X + look.Z * look.Z > 0.0001 then
+                yaw = math.atan2(-look.X, -look.Z)
+            end
+        end
+        if yaw == nil then yaw = B.gLastYaw or B.gYaw end
         if yaw == nil then
             local look = root.CFrame.LookVector
             if look.X * look.X + look.Z * look.Z > 0.0001 then
                 yaw = math.atan2(-look.X, -look.Z)
             end
         end
-        if yaw == nil then yaw = B.gLastYaw or B.gYaw or 0 end
+        if yaw == nil then yaw = 0 end
         local tx = dropPos and dropPos.X or root.Position.X
         local ty = dropPos and dropPos.Y or B.invisBaseY
         local tz = dropPos and dropPos.Z or root.Position.Z
