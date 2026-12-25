@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.9  |  press J to open / close
-local HUB_VER = "v7.9"
+-- dragon0nx hub  |  v8.0  |  press J to open / close
+local HUB_VER = "v8.0"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7657,6 +7657,9 @@ B.profFitsHead.Text = "SAVED FITS"
 B.profFitsHead.ZIndex = 42
 B.profFitsHead.Parent = profPanel
 table.insert(S.themed, B.profFitsHead)
+S.tints[B.profFitsHead] = function()
+    if B.profFitsHead.Parent then B.profFitsHead.TextColor3 = CLR.pink end
+end
 
 profFitsHint = Instance.new("TextLabel")
 profFitsHint.Size = UDim2.new(1, -30, 0, 14)
@@ -8314,8 +8317,23 @@ function fitsPreview(url, title)
 end
 
 function fitsWear(id, btn)
+    if B.fitsBusy then return end
+    B.fitsBusy = true
     btn.Text = "..."
     task.spawn(function()
+        local done = false
+        local function finish(label)
+            if done then return end
+            done = true
+            B.fitsBusy = false
+            if btn and btn.Parent then
+                btn.Text = label or "wear"
+                task.delay(2, function()
+                    if btn and btn.Parent then btn.Text = "wear" end
+                end)
+            end
+        end
+
         local char = LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local desc = nil
@@ -8330,15 +8348,53 @@ function fitsWear(id, btn)
                 desc = Players:GetHumanoidDescriptionFromOutfitId(id)
             end)
         end
-        if ok and desc and hum then
-            pcall(function() hum:ApplyDescription(desc) end)
-            btn.Text = "worn"
-        else
-            btn.Text = "failed"
+        if not (ok and desc and hum) then
+            finish("failed")
+            return
         end
-        task.delay(1.6, function()
-            if btn and btn.Parent then btn.Text = "wear (local)" end
-        end)
+
+        -- instant look on your own screen; the copy everyone else gets comes
+        -- from your Roblox avatar, which is why the save prompt has to be accepted
+        pcall(function() hum:ApplyDescription(desc) end)
+
+        local saved = false
+        if AES and AES.PromptSaveAvatar then
+            local conn
+            local answered = false
+            local hook = function(res)
+                if answered then return end
+                answered = true
+                saved = (res == Enum.AvatarPromptResult.Success)
+            end
+            pcall(function() conn = AES.PromptSaveAvatarCompleted:Connect(hook) end)
+            pcall(function() AES:PromptSaveAvatar(desc, hum.RigType) end)
+            local waited = 0
+            while not answered and waited < 25 do
+                task.wait(0.25)
+                waited = waited + 0.25
+            end
+            if conn then pcall(function() conn:Disconnect() end) end
+        end
+
+        if not saved then
+            finish("worn - you only")
+            say("save it in the Roblox prompt to show everyone", true)
+            return
+        end
+
+        btn.Text = "worn"
+        say("fit saved - respawning so everyone sees it", true)
+        pcall(function() if B.freeCam then freeCamOff(true) end end)
+        pcall(function() setInvisible(false) end)
+        pcall(function() setFly(false) end)
+        task.wait(0.6)
+        local c2 = LP.Character
+        local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
+        if h2 then
+            pcall(function() h2.Health = 0 end)
+            pcall(function() c2:BreakJoints() end)
+        end
+        finish("wear")
     end)
 end
 
@@ -8368,7 +8424,7 @@ function fitsRow(outfit, uid)
     corner(img, 6)
 
     local nm = Instance.new("TextLabel")
-    nm.Size = UDim2.new(1, -140, 0, 18)
+    nm.Size = UDim2.new(1, -152, 0, 18)
     nm.Position = UDim2.fromOffset(50, 5)
     nm.BackgroundTransparency = 1
     nm.Font = Enum.Font.GothamBold
@@ -8381,7 +8437,7 @@ function fitsRow(outfit, uid)
     nm.Parent = row
 
     local sub = Instance.new("TextLabel")
-    sub.Size = UDim2.new(1, -140, 0, 14)
+    sub.Size = UDim2.new(1, -152, 0, 14)
     sub.Position = UDim2.fromOffset(50, 24)
     sub.BackgroundTransparency = 1
     sub.Font = Enum.Font.Gotham
@@ -8393,15 +8449,15 @@ function fitsRow(outfit, uid)
     sub.Parent = row
 
     local wear = Instance.new("TextButton")
-    wear.Size = UDim2.fromOffset(74, 22)
-    wear.Position = UDim2.new(1, -80, 0, 12)
+    wear.Size = UDim2.fromOffset(44, 22)
+    wear.Position = UDim2.new(1, -92, 0, 12)
     wear.BackgroundColor3 = CLR.panel
     wear.BorderSizePixel = 0
     wear.AutoButtonColor = false
     wear.Font = Enum.Font.GothamBold
     wear.TextSize = 10
     wear.TextColor3 = CLR.txt
-    wear.Text = "wear (local)"
+    wear.Text = "wear"
     wear.ZIndex = 43
     wear.Parent = row
     corner(wear, 6)
@@ -8449,7 +8505,7 @@ fillProfFits = function(p)
             return
         end
         B.profFitsHead.Text = "SAVED FITS  -  " .. #got.list
-        profFitsHint.Text = "wear is local - only you see it"
+        profFitsHint.Text = "wear saves the fit to your avatar - everyone sees it"
         local rows = 0
         for _, outfit in ipairs(got.list) do
             if profTarget ~= mine then return end
