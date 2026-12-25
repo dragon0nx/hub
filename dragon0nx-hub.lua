@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v7.8  |  press J to open / close
-local HUB_VER = "v7.8"
+-- dragon0nx hub  |  v7.9  |  press J to open / close
+local HUB_VER = "v7.9"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1067,6 +1067,7 @@ S.saveSettings = function()
     table.insert(lines, "faceme=" .. (B.faceMe and "1" or "0"))
     table.insert(lines, "bubsize=" .. tostring(B.bubSizeKey or "m"))
     table.insert(lines, "freecam=" .. (B.freeCam and "1" or "0"))
+    table.insert(lines, "zoom=" .. (B.zoomOn and "1" or "0"))
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -6091,6 +6092,54 @@ brightRow = card("Fullbright", "OFF", function()
     mark(brightRow, on and "ON" or "OFF", on)
 end, nil, nil, nil, S.bodies.visuals)
 
+-- zoom out twice as far: doubles the game's own max zoom distance and
+-- puts the original back the moment the card is switched off
+B.zoomOn = false
+B.zoomSaved = nil
+
+function setZoomX2(on)
+    on = on and true or false
+    if on then
+        if not B.zoomSaved then
+            local cur = 128
+            pcall(function() cur = LP.CameraMaxZoomDistance end)
+            B.zoomSaved = tonumber(cur) or 128
+        end
+        B.zoomOn = true
+        local want = math.max(B.zoomSaved * 2, 256)
+        pcall(function() LP.CameraMaxZoomDistance = want end)
+    else
+        B.zoomOn = false
+        if B.zoomSaved then
+            local back = B.zoomSaved
+            pcall(function() LP.CameraMaxZoomDistance = back end)
+            B.zoomSaved = nil
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if B.zoomOn and B.zoomSaved then
+            local want = math.max(B.zoomSaved * 2, 256)
+            pcall(function()
+                if LP.CameraMaxZoomDistance ~= want then
+                    LP.CameraMaxZoomDistance = want
+                end
+            end)
+        end
+    end
+end)
+
+zoomRow = card("ZOOM x2", "OFF", function()
+    local on = not zoomRow:GetAttribute("on")
+    zoomRow:SetAttribute("on", on)
+    setZoomX2(on)
+    mark(zoomRow, on and "ON" or "OFF", on)
+    if on then say("zoom doubled - scroll out", true) end
+end, nil, nil, nil, S.bodies.visuals)
+
 espRow = card("ESP Players", "OFF", function()
     local on = espRow:GetAttribute("on")
     on = not on
@@ -6386,6 +6435,7 @@ function stopAll()
     off(function() setAirWalk(false) end)
     off(function() setInfJump(false) end)
     off(function() setFaceMe(false) end)
+    off(function() setZoomX2(false) end)
     off(function() setBright(false) end)
     off(function() clearESP() end)
     off(function() setPlates(false, true) end)
@@ -6398,7 +6448,7 @@ function stopAll()
         "fly", "noclip", "click tp", "air walk", "infinite jump", "face me",
         "invisible", "shadow", "orbit", "sit", "backpack", "jump scare",
         "blocky ragdoll", "floppy ragdoll", "hitbox", "fullbright",
-        "esp players", "hub name plates",
+        "esp players", "hub name plates", "zoom x2",
     }) do
         local r = S.cardRows[key]
         if r and r.Parent then pcall(mark, r, "OFF", false) end
@@ -7436,7 +7486,7 @@ B.profGui.Parent = game.CoreGui
 
 profPanel = Instance.new("Frame")
 profPanel.Name = "Panel"
-profPanel.Size = UDim2.fromOffset(356, 640)
+profPanel.Size = UDim2.fromOffset(356, 470)
 profPanel.Position = UDim2.fromOffset(16, 64)
 profPanel.BackgroundColor3 = CLR.bg
 profPanel.BackgroundTransparency = 0
@@ -7456,7 +7506,7 @@ B.profHex.ClipsDescendants = true
 B.profHex.ZIndex = 40
 B.profHex.Parent = profPanel
 corner(B.profHex, 9)
-buildHexes(B.profHex, 366, 650, 24, S.hexProf)
+buildHexes(B.profHex, 366, 480, 24, S.hexProf)
 
 B.profBar = Instance.new("Frame")
 B.profBar.Name = "Bar"
@@ -7491,34 +7541,6 @@ profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"
 profAvatar.Parent = profPanel
 corner(profAvatar, 8)
 stroke(profAvatar, CLR.line, 1)
-
--- what they are actually wearing, straight off the engine's thumb
--- service so there is no web request to throttle or block
-profFit = Instance.new("ImageLabel")
-profFit.Name = "Fit"
-profFit.Size = UDim2.fromOffset(82, 108)
-profFit.Position = UDim2.fromOffset(15, 132)
-profFit.BackgroundColor3 = CLR.panel
-profFit.BackgroundTransparency = 0.25
-profFit.BorderSizePixel = 0
-profFit.ScaleType = Enum.ScaleType.Fit
-profFit.Image = ""
-profFit.ZIndex = 42
-profFit.Parent = profPanel
-corner(profFit, 8)
-stroke(profFit, CLR.line, 1)
-
-profFitLbl = Instance.new("TextLabel")
-profFitLbl.Size = UDim2.fromOffset(82, 14)
-profFitLbl.Position = UDim2.fromOffset(15, 244)
-profFitLbl.BackgroundTransparency = 1
-profFitLbl.Font = Enum.Font.GothamBold
-profFitLbl.TextSize = 10
-profFitLbl.TextXAlignment = Enum.TextXAlignment.Left
-profFitLbl.TextColor3 = CLR.muted
-profFitLbl.Text = "their fit"
-profFitLbl.ZIndex = 42
-profFitLbl.Parent = profPanel
 addFade(profPanel, 18, 18, 0.9)
 B.profBorder = Instance.new("Frame")
 B.profBorder.Name = "Border"
@@ -7573,7 +7595,7 @@ profFriendMode = "friends"
 B.profSw = {}
 profFriendTabs = Instance.new("Frame")
 profFriendTabs.Size = UDim2.fromOffset(240, 20)
-profFriendTabs.Position = UDim2.fromOffset(15, 264)
+profFriendTabs.Position = UDim2.fromOffset(15, 138)
 profFriendTabs.BackgroundTransparency = 1
 profFriendTabs.ZIndex = 42
 profFriendTabs.Parent = profPanel
@@ -7593,7 +7615,7 @@ paintTabs(B.profSw, profFriendMode)
 
 profFriendsHint = Instance.new("TextLabel")
 profFriendsHint.Size = UDim2.new(1, -30, 0, 26)
-profFriendsHint.Position = UDim2.fromOffset(15, 288)
+profFriendsHint.Position = UDim2.fromOffset(15, 162)
 profFriendsHint.BackgroundTransparency = 1
 profFriendsHint.Font = Enum.Font.Gotham
 profFriendsHint.TextSize = 11
@@ -7607,8 +7629,8 @@ profFriendsHint.Parent = profPanel
 
 profFriendsScroll = Instance.new("ScrollingFrame")
 profFriendsScroll.Name = "ProfList"
-profFriendsScroll.Size = UDim2.new(1, -30, 0, 132)
-profFriendsScroll.Position = UDim2.fromOffset(15, 316)
+profFriendsScroll.Size = UDim2.new(1, -30, 0, 88)
+profFriendsScroll.Position = UDim2.fromOffset(15, 190)
 profFriendsScroll.BackgroundTransparency = 1
 profFriendsScroll.BorderSizePixel = 0
 profFriendsScroll.ScrollBarThickness = 3
@@ -7625,7 +7647,7 @@ list(profFriendsScroll, 6)
 -- never built, so every fits call was writing to nil)
 B.profFitsHead = Instance.new("TextLabel")
 B.profFitsHead.Size = UDim2.new(1, -30, 0, 16)
-B.profFitsHead.Position = UDim2.fromOffset(15, 456)
+B.profFitsHead.Position = UDim2.fromOffset(15, 286)
 B.profFitsHead.BackgroundTransparency = 1
 B.profFitsHead.Font = Enum.Font.GothamBold
 B.profFitsHead.TextSize = 11
@@ -7638,7 +7660,7 @@ table.insert(S.themed, B.profFitsHead)
 
 profFitsHint = Instance.new("TextLabel")
 profFitsHint.Size = UDim2.new(1, -30, 0, 14)
-profFitsHint.Position = UDim2.fromOffset(15, 472)
+profFitsHint.Position = UDim2.fromOffset(15, 302)
 profFitsHint.BackgroundTransparency = 1
 profFitsHint.Font = Enum.Font.Gotham
 profFitsHint.TextSize = 10
@@ -7652,7 +7674,7 @@ profFitsHint.Parent = profPanel
 profFitsScroll = Instance.new("ScrollingFrame")
 profFitsScroll.Name = "ProfFits"
 profFitsScroll.Size = UDim2.new(1, -30, 0, 60)
-profFitsScroll.Position = UDim2.fromOffset(15, 490)
+profFitsScroll.Position = UDim2.fromOffset(15, 320)
 profFitsScroll.BackgroundTransparency = 1
 profFitsScroll.BorderSizePixel = 0
 profFitsScroll.ScrollBarThickness = 3
@@ -7955,8 +7977,7 @@ openProfile = function(p)
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
     if fillProfFits then fillProfFits(p) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
-    if profFit then profFit.Image = "rbxthumb://type=Avatar&id=" .. p.UserId .. "&w=352&h=352" end
-    B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
+     B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
     B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
     B.profWho = p
     mvPaint()
@@ -9216,6 +9237,17 @@ S.restoreLook = function()
     end
     if S.saved.freecam == "1" then
         task.delay(2, function() pcall(function() if B.fcToggle then B.fcToggle() end end) end)
+    end
+    if S.saved.zoom == "1" then
+        task.delay(2, function()
+            pcall(function()
+                setZoomX2(true)
+                if zoomRow then
+                    zoomRow:SetAttribute("on", true)
+                    mark(zoomRow, "ON", true)
+                end
+            end)
+        end)
     end
 end
 
@@ -11020,6 +11052,7 @@ LP.CharacterAdded:Connect(function()
     task.wait(1.2)
     pcall(applyAll)
     pcall(applyHitbox)
+    if B.zoomOn then pcall(setZoomX2, true) end
     if NOFLY then pcall(stopFly) end
     if S.booted and S.saveSettings then pcall(S.saveSettings) end
 end)
