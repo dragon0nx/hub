@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.3  |  press J to open / close
-local HUB_VER = "v8.3"
+-- dragon0nx hub  |  v8.4  |  press J to open / close
+local HUB_VER = "v8.4"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1613,11 +1613,68 @@ end
 
 -- status line helpers
 local statusLabel
+
+-- a floating toast on its own layer above every window (the hub sits at 999
+-- and the profile window at 1001), so a message can never hide behind a
+-- profile again
+local toastGui, toastLbl, toastGen = nil, nil, 0
+local function toastShow(msg, good)
+    toastGen = toastGen + 1
+    local gen = toastGen
+    pcall(function()
+        if not (toastGui and toastGui.Parent) then
+            local old = game.CoreGui:FindFirstChild("dragon0nxToast")
+            if old then old:Destroy() end
+            toastGui = Instance.new("ScreenGui")
+            toastGui.Name = "dragon0nxToast"
+            toastGui.ResetOnSpawn = false
+            toastGui.IgnoreGuiInset = true
+            toastGui.DisplayOrder = 1003
+            toastGui.Parent = game.CoreGui
+            local box = Instance.new("Frame")
+            box.Name = "Toast"
+            box.AnchorPoint = Vector2.new(0.5, 0)
+            box.Position = UDim2.new(0.5, 0, 0, 14)
+            box.Size = UDim2.fromOffset(380, 28)
+            box.BackgroundColor3 = CLR.bg
+            box.BackgroundTransparency = 0.06
+            box.BorderSizePixel = 0
+            box.Visible = false
+            box.Parent = toastGui
+            corner(box, 8)
+            stroke(box, CLR.line, 1)
+            toastLbl = Instance.new("TextLabel")
+            toastLbl.Size = UDim2.new(1, -20, 1, 0)
+            toastLbl.Position = UDim2.fromOffset(10, 0)
+            toastLbl.BackgroundTransparency = 1
+            toastLbl.Font = Enum.Font.GothamBold
+            toastLbl.TextSize = 12
+            toastLbl.TextTruncate = Enum.TextTruncate.AtEnd
+            toastLbl.TextColor3 = CLR.txt
+            toastLbl.Text = ""
+            toastLbl.Parent = box
+        end
+        local box = toastGui and toastGui:FindFirstChild("Toast")
+        if box and toastLbl then
+            toastLbl.Text = tostring(msg or "")
+            toastLbl.TextColor3 = good and CLR.green or CLR.red
+            box.Visible = true
+        end
+        task.delay(4, function()
+            if toastGen == gen and toastGui and toastGui.Parent then
+                local b = toastGui:FindFirstChild("Toast")
+                if b then b.Visible = false end
+            end
+        end)
+    end)
+end
+
 function say(msg, good)
     if statusLabel then
         statusLabel.Text = msg
         statusLabel.TextColor3 = good and CLR.green or CLR.red
     end
+    toastShow(msg, good)
 end
 
 -- runs fn, and if it throws, puts the reason AND the exact line in the status
@@ -7823,10 +7880,37 @@ profFitsHint.Text = ""
 profFitsHint.ZIndex = 42
 profFitsHint.Parent = profPanel
 
+-- every step of a wear is written here, so the button can never look dead
+B.fitsStatus = Instance.new("TextLabel")
+B.fitsStatus.Name = "FitsStatus"
+B.fitsStatus.Size = UDim2.new(1, -30, 0, 12)
+B.fitsStatus.Position = UDim2.fromOffset(15, 194)
+B.fitsStatus.Visible = false
+B.fitsStatus.BackgroundTransparency = 1
+B.fitsStatus.Font = Enum.Font.GothamBold
+B.fitsStatus.TextSize = 10
+B.fitsStatus.TextXAlignment = Enum.TextXAlignment.Left
+B.fitsStatus.TextTruncate = Enum.TextTruncate.AtEnd
+B.fitsStatus.TextColor3 = CLR.pink
+B.fitsStatus.Text = ""
+B.fitsStatus.ZIndex = 42
+B.fitsStatus.Parent = profPanel
+table.insert(S.themed, B.fitsStatus)
+S.tints[B.fitsStatus] = function()
+    if B.fitsStatus.Parent then B.fitsStatus.TextColor3 = CLR.pink end
+end
+
+function fitsNote(msg)
+    local st = B.fitsStatus
+    if st and st.Parent then
+        pcall(function() st.Text = tostring(msg or "") end)
+    end
+end
+
 profFitsScroll = Instance.new("ScrollingFrame")
 profFitsScroll.Name = "ProfFits"
-profFitsScroll.Size = UDim2.new(1, -30, 0, 184)
-profFitsScroll.Position = UDim2.fromOffset(15, 196)
+profFitsScroll.Size = UDim2.new(1, -30, 0, 172)
+profFitsScroll.Position = UDim2.fromOffset(15, 208)
 profFitsScroll.Visible = false
 profFitsScroll.BackgroundTransparency = 1
 profFitsScroll.BorderSizePixel = 0
@@ -8145,6 +8229,7 @@ openProfile = function(p)
     if profFitsHint then
         profFitsHint.Text = ""
         if B.profFitsHead then B.profFitsHead.Text = "SAVED FITS" end
+        if B.fitsStatus then B.fitsStatus.Text = "" end
     end
     profFriendMode = "friends"
     if profShowTab then profShowTab("friends", true) else paintTabs(B.profSw, profFriendMode) end
@@ -8486,6 +8571,70 @@ function fitsPreview(url, title)
     close.MouseButton1Click:Connect(function() box:Destroy() end)
 end
 
+-- press the confirm button on Roblox's own Save Avatar box for the player.
+-- The box is CoreGui's prompt frame: Prompt > AlertContents > Footer >
+-- Buttons > "2" is the one that saves. If Roblox ever renames any of it,
+-- this quietly gives up and the 90 second manual wait still applies.
+local function autoClickSave(isDone)
+    local CG, VIM, GS = nil, nil, nil
+    pcall(function() CG = game:GetService("CoreGui") end)
+    pcall(function() VIM = game:GetService("VirtualInputManager") end)
+    pcall(function() GS = game:GetService("GuiService") end)
+    if not (CG and VIM) then return end
+
+    local function confirmBtn()
+        local pf = CG:FindFirstChild("PromptFrame", true)
+        if not pf then return nil end
+        local prompt = pf:FindFirstChild("Prompt")
+        if not prompt then return nil end
+        local ac = prompt:FindFirstChild("AlertContents")
+        local footer = ac and ac:FindFirstChild("Footer")
+        local btns = footer and footer:FindFirstChild("Buttons")
+        local cand
+        if btns then
+            cand = btns:FindFirstChild("2")
+            if not (cand and cand:IsA("GuiButton")) then cand = nil end
+        end
+        if not cand then
+            for _, b in ipairs(prompt:GetDescendants()) do
+                if b:IsA("GuiButton") and b.Visible then
+                    local t = ""
+                    pcall(function() t = string.lower(tostring(b.Text)) end)
+                    if t == "save" or t == "save avatar" or t == "ok" or t == "confirm" or t == "yes" then
+                        cand = b
+                        break
+                    end
+                end
+            end
+        end
+        if cand and cand.Visible and cand.AbsoluteSize.X > 4 and cand.AbsoluteSize.Y > 4 then
+            return cand
+        end
+        return nil
+    end
+
+    local until_ = os.clock() + 8
+    while os.clock() < until_ do
+        if isDone and isDone() then return end
+        local b = confirmBtn()
+        if b then
+            local ok = pcall(function()
+                local p = b.AbsolutePosition + b.AbsoluteSize / 2
+                if GS then
+                    local ins = GS:GetGuiInset()
+                    if typeof(ins) == "Vector2" then p = p + ins end
+                end
+                VIM:SendMouseButtonEvent(p.X, p.Y, 0, true, b, 1)
+                task.wait(0.06)
+                VIM:SendMouseButtonEvent(p.X, p.Y, 0, false, b, 1)
+            end)
+            task.wait(ok and 0.45 or 0.25)
+        else
+            task.wait(0.2)
+        end
+    end
+end
+
 function promptSaveDesc(desc, rig, settle)
     local AES = nil
     pcall(function() AES = game:GetService("AvatarEditorService") end)
@@ -8510,15 +8659,20 @@ function promptSaveDesc(desc, rig, settle)
     while tries < 2 do
         tries = tries + 1
         answered, got = false, nil
+        fitsNote(tries == 1 and "opened the save box - pressing save" or "trying the save box again")
         local fired = pcall(function() AES:PromptSaveAvatar(desc, rig) end)
         if not fired then
             code = "nobox"
             break
         end
+        -- press the box's own save button for the player; if it misses, the
+        -- box stays open and they can press it themselves
+        task.spawn(function() pcall(autoClickSave, function() return answered end) end)
         local waited = 0
         while not answered and waited < 90 do
             task.wait(0.25)
             waited = waited + 0.25
+            B.fitsBeat = os.clock()
         end
         if not answered then
             code = "timeout"
@@ -8541,8 +8695,9 @@ function promptSaveDesc(desc, rig, settle)
     return code
 end
 
--- a saved fit only shows to everyone after the respawn, so put the body
--- down and let the game rebuild it from the account's new avatar -----
+-- a saved fit only shows to everyone after the respawn, so put the body down
+-- and let the game rebuild it from the account's new avatar. Returns true
+-- only when a new body actually arrived.
 function resetForSavedFit()
     pcall(function() if B.freeCam then freeCamOff(true) end end)
     pcall(function() setInvisible(false) end)
@@ -8550,11 +8705,12 @@ function resetForSavedFit()
     task.wait(0.8)
     local before = LP.Character
     pcall(function() LP:LoadCharacter() end)
-    for _ = 1, 12 do
+    local rebuilt = false
+    for _ = 1, 40 do
         task.wait(0.1)
-        if LP.Character and LP.Character ~= before then break end
+        if LP.Character and LP.Character ~= before then rebuilt = true break end
     end
-    if LP.Character == before then
+    if not rebuilt then
         -- LoadCharacter did nothing here: let the game rebuild the character
         local c2 = LP.Character
         local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
@@ -8562,130 +8718,265 @@ function resetForSavedFit()
             pcall(function() h2.Health = 0 end)
             pcall(function() c2:BreakJoints() end)
         end
+        for _ = 1, 120 do
+            task.wait(0.1)
+            if LP.Character and LP.Character ~= before and LP.Character ~= c2 then rebuilt = true break end
+        end
     end
+    return rebuilt
+end
+
+-- read one saved outfit's description from Roblox. The Avatar Editor service
+-- call is the documented route; the older Players calls are tried only when
+-- it answers nothing. Every miss records why.
+function fitsOutfitDesc(id)
+    local AES = nil
+    pcall(function() AES = game:GetService("AvatarEditorService") end)
+    local why = {}
+    local got
+    local function try(fn, tag)
+        local ok, r = pcall(fn)
+        if ok and typeof(r) == "Instance" and r:IsA("HumanoidDescription") then
+            got = r
+            return true
+        end
+        table.insert(why, ok and (tag .. " empty") or (tag .. " error"))
+        return false
+    end
+    if AES and AES.GetHumanoidDescriptionFromOutfitId then
+        if try(function() return AES:GetHumanoidDescriptionFromOutfitId(id) end, "service") then return got end
+    else
+        table.insert(why, "no service call")
+    end
+    if Players.GetHumanoidDescriptionFromOutfitIdAsync then
+        if try(function() return Players:GetHumanoidDescriptionFromOutfitIdAsync(id) end, "players async") then return got end
+    end
+    if Players.GetHumanoidDescriptionFromOutfitId then
+        if try(function() return Players:GetHumanoidDescriptionFromOutfitId(id) end, "players") then return got end
+    end
+    if #why == 0 then table.insert(why, "roblox gave nothing") end
+    return nil, table.concat(why, ", ")
+end
+
+-- frees the wear flag if a job ever stops answering: the button can never be
+-- left stuck on "..." again
+local function busyWatch(gen, btn, label, resetText)
+    task.spawn(function()
+        while B.fitsGen == gen and B.fitsBusy do
+            task.wait(5)
+            if B.fitsGen ~= gen or not B.fitsBusy then break end
+            if (os.clock() - (B.fitsBeat or 0)) > 100 then
+                B.fitsBusy = false
+                B.fitsGen = gen + 1
+                fitsNote(label .. " timed out")
+                if btn and btn.Parent and btn.Text == "..." then btn.Text = resetText end
+                say(label .. " timed out - tap it again", false)
+                break
+            end
+        end
+    end)
 end
 
 function fitsWear(id, btn)
     if B.fitsBusy then return end
     B.fitsBusy = true
-    btn.Text = "..."
+    B.fitsGen = (B.fitsGen or 0) + 1
+    local gen = B.fitsGen
+    B.fitsBeat = os.clock()
+    if btn then btn.Text = "..." end
+    fitsNote("reading outfit")
+    busyWatch(gen, btn, "wear", "wear")
     task.spawn(function()
         local done = false
         local function finish(label)
             if done then return end
             done = true
-            B.fitsBusy = false
-            if btn and btn.Parent then
+            if B.fitsGen == gen then B.fitsBusy = false end
+            if btn and btn.Parent and btn.Text == "..." then
                 btn.Text = label or "wear"
                 task.delay(2, function()
-                    if btn and btn.Parent then btn.Text = "wear" end
+                    if btn and btn.Parent and btn.Text == (label or "wear") then btn.Text = "wear" end
                 end)
             end
         end
 
-        local char = LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local desc = nil
-        local AES = nil
-        pcall(function() AES = game:GetService("AvatarEditorService") end)
-        B.fitsDescCache = B.fitsDescCache or {}
-        local cached = B.fitsDescCache[tostring(id)]
-        if cached then desc = cached end
-        if not desc then
-            local got = pcall(function()
-                if Players.GetHumanoidDescriptionFromOutfitIdAsync then
-                    desc = Players:GetHumanoidDescriptionFromOutfitIdAsync(id)
+        local ok, err = xpcall(function()
+            B.fitsBeat = os.clock()
+            -- the body can be dead for a moment at respawn; give it 3 seconds
+            local hum, char
+            for _ = 1, 12 do
+                char = LP.Character
+                hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then break end
+                task.wait(0.25)
+            end
+            if not hum then
+                fitsNote("no body right now - reset then tap wear")
+                say("no body yet - reset then tap wear", false)
+                finish("no body")
+                return
+            end
+
+            B.fitsDescCache = B.fitsDescCache or {}
+            local desc = B.fitsDescCache[tostring(id)]
+            if not desc then
+                fitsNote("reading outfit")
+                local why
+                desc, why = fitsOutfitDesc(id)
+                if desc then
+                    pcall(function() B.fitsDescCache[tostring(id)] = desc end)
+                else
+                    fitsNote("no outfit data - " .. tostring(why or "roblox gave nothing"))
+                    say("no outfit data - tap wear again", false)
+                    finish("no data")
+                    return
                 end
-            end)
-            if not (got and desc) then
-                got = pcall(function()
-                    if AES and AES.GetHumanoidDescriptionFromOutfitId then
-                        desc = AES:GetHumanoidDescriptionFromOutfitId(id)
-                    end
-                end)
             end
-            if not (got and desc) then
-                got = pcall(function()
-                    desc = Players:GetHumanoidDescriptionFromOutfitId(id)
-                end)
+
+            local rig = Enum.HumanoidRigType.R15
+            pcall(function() rig = hum.RigType end)
+            -- only ever keep the real avatar as "my fit", never a try-on
+            if not B.myFitDesc and not B.wornTryOn then
+                pcall(function() B.myFitDesc = hum:GetAppliedDescription() end)
             end
-            if desc then pcall(function() B.fitsDescCache[tostring(id)] = desc end) end
-        end
-        if not (desc and hum) then
-            finish("failed")
-            return
-        end
 
-        local rig = Enum.HumanoidRigType.R15
-        pcall(function() rig = hum.RigType end)
-        if not B.myFitDesc then
-            pcall(function() B.myFitDesc = hum:GetAppliedDescription() end)
-        end
+            fitsNote("putting it on")
+            B.fitsBeat = os.clock()
+            local applied = pcall(function() hum:ApplyDescription(desc) end)
+            if not applied then
+                applied = pcall(function() hum:ApplyDescription(desc, rig) end)
+            end
+            if not applied then
+                fitsNote("could not put it on - saving it anyway")
+            end
+            B.wornTryOn = id
 
-        -- instant look on your own screen; what everyone else sees comes from
-        -- your Roblox avatar, so the save prompt has to be accepted
-        pcall(function() hum:ApplyDescription(desc) end)
-        B.wornTryOn = id
+            -- get the hub and the profile out of the way of Roblox's box
+            local hubWas = U.win and U.win.Visible
+            local profWas = profPanel and profPanel.Visible
+            pcall(function() if U.win then U.win.Visible = false end end)
+            pcall(function() if profPanel then profPanel.Visible = false end end)
 
-        local code = promptSaveDesc(desc, rig, 1.4)
-        if code ~= "saved" then
-            if code == "closed" then
-                finish("not saved")
-                say("you closed the box - only you see it", true)
-            elseif code == "failed" then
-                finish("failed")
-                say("save failed - tap wear again", true)
-            elseif code == "timeout" then
-                finish("timed out")
-                say("timed out - tap wear again", true)
+            local code = promptSaveDesc(desc, rig, 1.4)
+
+            pcall(function() if U.win and hubWas then U.win.Visible = true end end)
+            pcall(function() if profPanel and profWas then profPanel.Visible = true end end)
+            B.fitsBeat = os.clock()
+
+            if code ~= "saved" then
+                if code == "closed" then
+                    fitsNote("you closed the box - only you see the fit")
+                    say("you closed the box - only you see it", true)
+                    finish("not saved")
+                elseif code == "failed" then
+                    fitsNote("save failed - tap wear again")
+                    say("save failed - tap wear again", false)
+                    finish("failed")
+                elseif code == "timeout" then
+                    fitsNote("timed out - tap wear again")
+                    say("timed out - tap wear again", false)
+                    finish("timed out")
+                else
+                    fitsNote("no save box - tap wear again")
+                    say("no save box - tap wear again", false)
+                    finish("no box")
+                end
+                return
+            end
+
+            fitsNote("saved - respawning")
+            say("saved - respawning", true)
+            if resetForSavedFit() then
+                fitsNote("saved - you are wearing it now")
+                say("saved - you are wearing it now", true)
             else
-                finish("no box")
-                say("no save box - tap wear again", true)
+                fitsNote("saved - rejoin or reset to see it")
+                say("saved - rejoin or reset to see it", true)
             end
-            return
-        end
+            finish("worn")
+        end, function(m)
+            return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]"
+        end)
 
-        say("saved - respawning", true)
-        resetForSavedFit()
-        finish("worn")
+        if not ok then
+            fitsNote("wear error - " .. tostring(err))
+            say("wear error - tap wear again", false)
+            print("dragon0nx: wear error - " .. tostring(err))
+        end
+        if not done then finish("wear") end
+        B.fitsBeat = os.clock()
     end)
 end
 
 function myFitWear()
     if B.fitsBusy then return end
     B.fitsBusy = true
+    B.fitsGen = (B.fitsGen or 0) + 1
+    local gen = B.fitsGen
+    B.fitsBeat = os.clock()
     local btn = B.profMyFit
     if btn then btn.Text = "..." end
+    fitsNote("putting your own fit on")
+    busyWatch(gen, btn, "my fit", "my fit")
     task.spawn(function()
-        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-        local desc = B.myFitDesc
-        if not desc then
-            pcall(function() desc = Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+        local okAll, errAll = xpcall(function()
+            B.fitsBeat = os.clock()
+            local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+            local desc = B.myFitDesc
+            if not desc then
+                pcall(function() desc = Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+            end
+            if not (desc and hum) then
+                fitsNote("could not read your avatar")
+                say("could not read your avatar", true)
+                return
+            end
+            local rig = Enum.HumanoidRigType.R15
+            pcall(function() rig = hum.RigType end)
+            pcall(function() hum:ApplyDescription(desc) end)
+            local hubWas = U.win and U.win.Visible
+            local profWas = profPanel and profPanel.Visible
+            pcall(function() if U.win then U.win.Visible = false end end)
+            pcall(function() if profPanel then profPanel.Visible = false end end)
+            local code = promptSaveDesc(desc, rig, 1.4)
+            pcall(function() if U.win and hubWas then U.win.Visible = true end end)
+            pcall(function() if profPanel and profWas then profPanel.Visible = true end end)
+            B.fitsBeat = os.clock()
+            if code == "saved" then
+                B.wornTryOn = nil
+                fitsNote("saved - respawning")
+                say("your own fit saved - respawning", true)
+                if resetForSavedFit() then
+                    fitsNote("saved - you are wearing it now")
+                    say("saved - you are wearing it now", true)
+                else
+                    fitsNote("saved - rejoin or reset to see it")
+                    say("saved - rejoin or reset to see it", true)
+                end
+            elseif code == "closed" then
+                fitsNote("you closed the box - only you see it")
+                say("you closed the box - only you see it", true)
+            elseif code == "failed" then
+                fitsNote("save failed - tap my fit again")
+                say("save failed - tap my fit again", false)
+            elseif code == "timeout" then
+                fitsNote("timed out - tap my fit again")
+                say("timed out - tap my fit again", false)
+            else
+                fitsNote("no save box - tap my fit again")
+                say("no save box - tap my fit again", false)
+            end
+        end, function(m)
+            return tostring(m) .. "  [line " .. tostring(debug.info(2, "l")) .. "]"
+        end)
+        if not okAll then
+            fitsNote("my fit error - " .. tostring(errAll))
+            say("my fit error - tap it again", false)
+            print("dragon0nx: my fit error - " .. tostring(errAll))
         end
-        if not (desc and hum) then
-            B.fitsBusy = false
-            if btn then btn.Text = "my fit" end
-            say("could not read your avatar", true)
-            return
-        end
-        local rig = Enum.HumanoidRigType.R15
-        pcall(function() rig = hum.RigType end)
-        pcall(function() hum:ApplyDescription(desc) end)
-        local code = promptSaveDesc(desc, rig, 1.4)
-        if code == "saved" then
-            say("your own fit saved - respawning", true)
-            resetForSavedFit()
-        elseif code == "closed" then
-            say("you closed the box - only you see it", true)
-        elseif code == "failed" then
-            say("save failed - tap my fit again", true)
-        elseif code == "timeout" then
-            say("timed out - tap my fit again", true)
-        else
-            say("no save box - tap my fit again", true)
-        end
-        B.fitsBusy = false
+        if B.fitsGen == gen then B.fitsBusy = false end
         if btn then btn.Text = "my fit" end
+        B.fitsBeat = os.clock()
     end)
 end
 
@@ -8817,6 +9108,7 @@ function profShowTab(mode, noLoad)
     paintTabs(B.profSw, mode)
     if B.profFitsHead then B.profFitsHead.Visible = isFits end
     if profFitsHint then profFitsHint.Visible = isFits end
+    if B.fitsStatus then B.fitsStatus.Visible = isFits end
     if profFitsScroll then profFitsScroll.Visible = isFits end
     if B.profMyFit then B.profMyFit.Visible = isFits end
     profFriendsScroll.Visible = not isFits
