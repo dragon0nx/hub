@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.5  |  press J to open / close
-local HUB_VER = "v8.5"
+-- dragon0nx hub  |  v8.6  |  press J to open / close
+local HUB_VER = "v8.6"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -39,6 +39,9 @@ if workspace:FindFirstChild("dragon0nxAirPad") then
 end
 if game.CoreGui:FindFirstChild("dragon0nxProfile") then
     game.CoreGui.dragon0nxProfile:Destroy()
+end
+if game.CoreGui:FindFirstChild("dragon0nxToast") then
+    game.CoreGui.dragon0nxToast:Destroy()
 end
 if game.CoreGui:FindFirstChild("dragon0nxClones") then
     game.CoreGui.dragon0nxClones:Destroy()
@@ -1674,9 +1677,8 @@ function say(msg, good, pop)
         statusLabel.Text = msg
         statusLabel.TextColor3 = good and CLR.green or CLR.red
     end
-    -- cheat on/off lines stay in the hub's own strip now; only a failure or a
-    -- message that asks to pop (wear) floats at the top of the screen
-    if pop or good == false then toastShow(msg, good) end
+    -- every message stays in the hub's own strip now - nothing floats at the
+    -- top of the screen any more
 end
 
 -- runs fn, and if it throws, puts the reason AND the exact line in the status
@@ -2369,8 +2371,8 @@ function invisTag(host)
     t.TextSize = 11
     t.Text = "INVISIBLE"
     t.TextColor3 = Color3.fromRGB(236, 236, 242)
-    t.TextTransparency = 0.82
-    t.TextStrokeTransparency = 0.86
+    t.TextTransparency = 0.41
+    t.TextStrokeTransparency = 0.43
     t.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
     t.Parent = bb
 end
