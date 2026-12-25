@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.1  |  press J to open / close
-local HUB_VER = "v8.1"
+-- dragon0nx hub  |  v8.2  |  press J to open / close
+local HUB_VER = "v8.2"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -7736,21 +7736,25 @@ profCounts.Parent = profPanel
 profFriendMode = "friends"
 B.profSw = {}
 profFriendTabs = Instance.new("Frame")
-profFriendTabs.Size = UDim2.fromOffset(240, 20)
+profFriendTabs.Size = UDim2.fromOffset(326, 20)
 profFriendTabs.Position = UDim2.fromOffset(15, 138)
 profFriendTabs.BackgroundTransparency = 1
 profFriendTabs.ZIndex = 42
 profFriendTabs.Parent = profPanel
 list(profFriendTabs, 6, true)
 
-for _, def in ipairs({ { "friends", "friends" }, { "followers", "followers" }, { "following", "following" } }) do
+for _, def in ipairs({ { "friends", "friends" }, { "followers", "followers" }, { "following", "following" }, { "fits", "fits" } }) do
     b = tabBtn(profFriendTabs, def[2])
     b.ZIndex = 43
+    b.TextSize = 12
+    local p0 = b:FindFirstChildOfClass("UIPadding")
+    if p0 then
+        p0.PaddingLeft = UDim.new(0, 8)
+        p0.PaddingRight = UDim.new(0, 8)
+    end
     B.profSw[def[1]] = b
     b.MouseButton1Click:Connect(function()
-        profFriendMode = def[1]
-        paintTabs(B.profSw, profFriendMode)
-        if fillProfFriends then fillProfFriends(profTarget, profFriendMode) end
+        if profShowTab then profShowTab(def[1]) end
     end)
 end
 paintTabs(B.profSw, profFriendMode)
@@ -7771,7 +7775,7 @@ profFriendsHint.Parent = profPanel
 
 profFriendsScroll = Instance.new("ScrollingFrame")
 profFriendsScroll.Name = "ProfList"
-profFriendsScroll.Size = UDim2.new(1, -30, 0, 88)
+profFriendsScroll.Size = UDim2.new(1, -30, 0, 186)
 profFriendsScroll.Position = UDim2.fromOffset(15, 190)
 profFriendsScroll.BackgroundTransparency = 1
 profFriendsScroll.BorderSizePixel = 0
@@ -7789,7 +7793,8 @@ list(profFriendsScroll, 6)
 -- never built, so every fits call was writing to nil)
 B.profFitsHead = Instance.new("TextLabel")
 B.profFitsHead.Size = UDim2.new(1, -30, 0, 16)
-B.profFitsHead.Position = UDim2.fromOffset(15, 286)
+B.profFitsHead.Position = UDim2.fromOffset(15, 162)
+B.profFitsHead.Visible = false
 B.profFitsHead.BackgroundTransparency = 1
 B.profFitsHead.Font = Enum.Font.GothamBold
 B.profFitsHead.TextSize = 11
@@ -7805,7 +7810,8 @@ end
 
 profFitsHint = Instance.new("TextLabel")
 profFitsHint.Size = UDim2.new(1, -30, 0, 14)
-profFitsHint.Position = UDim2.fromOffset(15, 302)
+profFitsHint.Position = UDim2.fromOffset(15, 180)
+profFitsHint.Visible = false
 profFitsHint.BackgroundTransparency = 1
 profFitsHint.Font = Enum.Font.Gotham
 profFitsHint.TextSize = 10
@@ -7818,8 +7824,9 @@ profFitsHint.Parent = profPanel
 
 profFitsScroll = Instance.new("ScrollingFrame")
 profFitsScroll.Name = "ProfFits"
-profFitsScroll.Size = UDim2.new(1, -30, 0, 60)
-profFitsScroll.Position = UDim2.fromOffset(15, 320)
+profFitsScroll.Size = UDim2.new(1, -30, 0, 184)
+profFitsScroll.Position = UDim2.fromOffset(15, 196)
+profFitsScroll.Visible = false
 profFitsScroll.BackgroundTransparency = 1
 profFitsScroll.BorderSizePixel = 0
 profFitsScroll.ScrollBarThickness = 3
@@ -7830,6 +7837,26 @@ profFitsScroll.ZIndex = 42
 profFitsScroll.Parent = profPanel
 pad(profFitsScroll, 0, 0, 6, 0)
 list(profFitsScroll, 6)
+
+B.profMyFit = Instance.new("TextButton")
+B.profMyFit.Name = "MyFit"
+B.profMyFit.Size = UDim2.fromOffset(58, 16)
+B.profMyFit.Position = UDim2.fromOffset(283, 161)
+B.profMyFit.BackgroundColor3 = CLR.panel
+B.profMyFit.BorderSizePixel = 0
+B.profMyFit.AutoButtonColor = false
+B.profMyFit.Font = Enum.Font.GothamBold
+B.profMyFit.TextSize = 10
+B.profMyFit.TextColor3 = CLR.txt
+B.profMyFit.Text = "my fit"
+B.profMyFit.Visible = false
+B.profMyFit.ZIndex = 43
+B.profMyFit.Parent = profPanel
+corner(B.profMyFit, 6)
+stroke(B.profMyFit, CLR.line, 1)
+B.profMyFit.MouseButton1Click:Connect(function()
+    if myFitWear then myFitWear() end
+end)
 
 function profButton(text, x, wide, click, row)
     local b = Instance.new("TextButton")
@@ -8118,9 +8145,9 @@ openProfile = function(p)
         profFitsHint.Text = ""
         if B.profFitsHead then B.profFitsHead.Text = "SAVED FITS" end
     end
-    paintTabs(B.profSw, profFriendMode)
+    profFriendMode = "friends"
+    if profShowTab then profShowTab("friends", true) else paintTabs(B.profSw, profFriendMode) end
     if fillProfFriends then fillProfFriends(p, profFriendMode) end
-    if fillProfFits then fillProfFits(p) end
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
      B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
     B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
@@ -8458,6 +8485,47 @@ function fitsPreview(url, title)
     close.MouseButton1Click:Connect(function() box:Destroy() end)
 end
 
+function promptSaveDesc(desc, rig, settle)
+    local AES = nil
+    pcall(function() AES = game:GetService("AvatarEditorService") end)
+    local answered, saved = false, false
+    if AES and AES.PromptSaveAvatar then
+        local conn
+        local hook = function(res)
+            if answered then return end
+            answered = true
+            saved = (res == Enum.AvatarPromptResult.Success)
+        end
+        pcall(function() conn = AES.PromptSaveAvatarCompleted:Connect(hook) end)
+        local fired = pcall(function() AES:PromptSaveAvatar(desc, rig) end)
+        if fired then
+            local waited = 0
+            while not answered and waited < 25 do
+                task.wait(0.25)
+                waited = waited + 0.25
+            end
+        end
+        if conn then pcall(function() conn:Disconnect() end) end
+    end
+    if saved and (settle or 0) > 0 then task.wait(settle) end
+    return saved
+end
+
+-- a saved fit only shows to everyone after the respawn, so put the body
+-- down and let the game rebuild it from the account's new avatar -----
+function resetForSavedFit()
+    pcall(function() if B.freeCam then freeCamOff(true) end end)
+    pcall(function() setInvisible(false) end)
+    pcall(function() setFly(false) end)
+    task.wait(0.8)
+    local c2 = LP.Character
+    local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
+    if h2 then
+        pcall(function() h2.Health = 0 end)
+        pcall(function() c2:BreakJoints() end)
+    end
+end
+
 function fitsWear(id, btn)
     if B.fitsBusy then return end
     B.fitsBusy = true
@@ -8479,7 +8547,8 @@ function fitsWear(id, btn)
         local char = LP.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local desc = nil
-        local AES = game:GetService("AvatarEditorService")
+        local AES = nil
+        pcall(function() AES = game:GetService("AvatarEditorService") end)
         local ok = pcall(function()
             if AES and AES.GetHumanoidDescriptionFromOutfitId then
                 desc = AES:GetHumanoidDescriptionFromOutfitId(id)
@@ -8495,48 +8564,60 @@ function fitsWear(id, btn)
             return
         end
 
-        -- instant look on your own screen; the copy everyone else gets comes
-        -- from your Roblox avatar, which is why the save prompt has to be accepted
-        pcall(function() hum:ApplyDescription(desc) end)
-
-        local saved = false
-        if AES and AES.PromptSaveAvatar then
-            local conn
-            local answered = false
-            local hook = function(res)
-                if answered then return end
-                answered = true
-                saved = (res == Enum.AvatarPromptResult.Success)
-            end
-            pcall(function() conn = AES.PromptSaveAvatarCompleted:Connect(hook) end)
-            pcall(function() AES:PromptSaveAvatar(desc, hum.RigType) end)
-            local waited = 0
-            while not answered and waited < 25 do
-                task.wait(0.25)
-                waited = waited + 0.25
-            end
-            if conn then pcall(function() conn:Disconnect() end) end
+        local rig = Enum.HumanoidRigType.R15
+        pcall(function() rig = hum.RigType end)
+        if not B.myFitDesc then
+            pcall(function() B.myFitDesc = hum:GetAppliedDescription() end)
         end
 
+        -- instant look on your own screen; what everyone else sees comes from
+        -- your Roblox avatar, so the save prompt has to be accepted
+        pcall(function() hum:ApplyDescription(desc) end)
+        B.wornTryOn = id
+
+        local saved = promptSaveDesc(desc, rig, 1.4)
         if not saved then
             finish("worn - you only")
-            say("save it in the Roblox prompt to show everyone", true)
+            say("not saved - only you see it", true)
             return
         end
 
         btn.Text = "worn"
         say("fit saved - respawning so everyone sees it", true)
-        pcall(function() if B.freeCam then freeCamOff(true) end end)
-        pcall(function() setInvisible(false) end)
-        pcall(function() setFly(false) end)
-        task.wait(0.6)
-        local c2 = LP.Character
-        local h2 = c2 and c2:FindFirstChildOfClass("Humanoid")
-        if h2 then
-            pcall(function() h2.Health = 0 end)
-            pcall(function() c2:BreakJoints() end)
-        end
+        resetForSavedFit()
         finish("wear")
+    end)
+end
+
+function myFitWear()
+    if B.fitsBusy then return end
+    B.fitsBusy = true
+    local btn = B.profMyFit
+    if btn then btn.Text = "..." end
+    task.spawn(function()
+        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        local desc = B.myFitDesc
+        if not desc then
+            pcall(function() desc = Players:GetHumanoidDescriptionFromUserId(LP.UserId) end)
+        end
+        if not (desc and hum) then
+            B.fitsBusy = false
+            if btn then btn.Text = "my fit" end
+            say("could not read your avatar", true)
+            return
+        end
+        local rig = Enum.HumanoidRigType.R15
+        pcall(function() rig = hum.RigType end)
+        pcall(function() hum:ApplyDescription(desc) end)
+        local saved = promptSaveDesc(desc, rig, 1.4)
+        if saved then
+            say("your own fit saved - respawning", true)
+            resetForSavedFit()
+        else
+            say("not saved - only you see it", true)
+        end
+        B.fitsBusy = false
+        if btn then btn.Text = "my fit" end
     end)
 end
 
@@ -8658,6 +8739,26 @@ fillProfFits = function(p)
         end
         profFitsScroll.CanvasSize = UDim2.new(0, 0, 0, rows * 50)
     end)
+end
+
+-- the profile's tab strip: friends / followers / following show the
+-- list, fits swaps the same space over to their saved outfits ------
+function profShowTab(mode, noLoad)
+    local isFits = (mode == "fits")
+    profFriendMode = mode
+    paintTabs(B.profSw, mode)
+    if B.profFitsHead then B.profFitsHead.Visible = isFits end
+    if profFitsHint then profFitsHint.Visible = isFits end
+    if profFitsScroll then profFitsScroll.Visible = isFits end
+    if B.profMyFit then B.profMyFit.Visible = isFits end
+    profFriendsScroll.Visible = not isFits
+    if isFits then profFriendsHint.Visible = false end
+    if noLoad then return end
+    if isFits then
+        if fillProfFits and profTarget then fillProfFits(profTarget) end
+    else
+        if fillProfFriends and profTarget then fillProfFriends(profTarget, mode) end
+    end
 end
 
 
@@ -11271,6 +11372,7 @@ end)
 
 LP.CharacterAdded:Connect(function()
     task.wait(1.2)
+    B.wornTryOn = nil
     pcall(applyAll)
     pcall(applyHitbox)
     if B.zoomOn then pcall(setZoomX2, true) end
