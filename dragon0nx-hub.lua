@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.10  |  press J to open / close
-local HUB_VER = "v8.10"
+-- dragon0nx hub  |  v8.11  |  press J to open / close
+local HUB_VER = "v8.11"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2811,6 +2811,22 @@ function invisPinStep()
     end
 end
 
+-- true while a movement key is down: the heading hold after landing lets go
+-- the instant the player steers, so WASD turns the body as normal again
+function pinHeld()
+    local ok, keys = pcall(function() return UIS:GetKeysPressed() end)
+    if not ok or type(keys) ~= "table" then return false end
+    for _, k in ipairs(keys) do
+        local kc = k.KeyCode
+        if kc == Enum.KeyCode.W or kc == Enum.KeyCode.A or kc == Enum.KeyCode.S or kc == Enum.KeyCode.D
+            or kc == Enum.KeyCode.Up or kc == Enum.KeyCode.Down
+            or kc == Enum.KeyCode.Left or kc == Enum.KeyCode.Right then
+            return true
+        end
+    end
+    return false
+end
+
 function invisStep(dt)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
@@ -3062,7 +3078,20 @@ function invisStep(dt)
             if md.X * md.X + md.Z * md.Z > 0.01 then look = md end
         end
         if look then
-            yaw = math.atan2(-look.X, -look.Z)
+            -- a keyboard only ever reports eight ways to walk, so taking the
+            -- facing straight from it snapped the copy between them. the
+            -- wanted heading is the same, but the copy turns toward it by a
+            -- small step every frame, the short way round, so it swings
+            -- through every angle in between and settles instead of jumping
+            local want = math.atan2(-look.X, -look.Z)
+            local turn = B.gTurnStep or 0.25
+            local diff = (want - yaw + math.pi) % (2 * math.pi) - math.pi
+            if math.abs(diff) <= turn then
+                yaw = want
+            else
+                yaw = yaw + (diff > 0 and turn or -turn)
+            end
+            yaw = (yaw + math.pi) % (2 * math.pi) - math.pi
         end
         if grounded and B.lift <= 0.02 then B.gJumpYaw = yaw end
     end
@@ -3256,27 +3285,28 @@ function sinkEnd()
             root.AssemblyAngularVelocity = Vector3.zero
             root.CFrame = CFrame.new(tx, ty, tz) * CFrame.Angles(0, yaw, 0)
         end)
-        -- hold the heading for a few frames so the game's own turning cannot
-        -- swing the body round while it settles, then hand it back to WASD
+        -- hold the heading only for the frame the body lands on, so the
+        -- game's own turning cannot swing it while it settles, then let go
+        -- the instant a movement key is touched
         if hum then
             local wasAuto = hum.AutoRotate
             hum.AutoRotate = false
             local pivot = CFrame.new(tx, ty, tz) * CFrame.Angles(0, yaw, 0)
-            local pinLeft = 24
             local pinStart = os.clock()
             B.pinYaw = yaw
             B.pinRoot = root
             task.spawn(function()
-                while pinLeft > 0 do
-                    pinLeft = pinLeft - 1
+                while true do
                     if not root.Parent or B.pinRoot ~= root then break end
-                    local now = os.clock()
+                    -- short ceiling so the hold can never stick by itself
+                    if os.clock() - pinStart > 0.35 then break end
                     local px, pz = root.Position.X, root.Position.Z
                     pcall(function()
                         root.CFrame = CFrame.new(px, root.Position.Y, pz) * CFrame.Angles(0, yaw, 0)
                         if hum.Parent then hum.AutoRotate = false end
                     end)
-                    if now - pinStart > 1.6 then break end
+                    -- the moment the player steers, the game gets the body back
+                    if pinHeld() then break end
                     task.wait()
                 end
                 if B.pinRoot == root then
