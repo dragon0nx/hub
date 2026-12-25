@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.11  |  press J to open / close
-local HUB_VER = "v8.11"
+-- dragon0nx hub  |  v8.12  |  press J to open / close
+local HUB_VER = "v8.12"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -3186,6 +3186,19 @@ function invisStep(dt)
     end
 end
 
+-- belt and braces after any invisible / spy / shadow exit: a second later, if
+-- the body still cannot turn and nothing else is holding its heading, switch
+-- its own turning back on. nothing in the hub may leave the player frozen
+function invisReleaseWatch()
+    task.delay(1, function()
+        if B.pinRoot or B.invisActive or B.faceMe or B.spyTarget or B.shadowTarget then return end
+        if next(B.mv or {}) then return end
+        local c = LP.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if h and not h.AutoRotate then pcall(function() h.AutoRotate = true end) end
+    end)
+end
+
 function sinkEnd()
     if B.spyCam then
         B.spyCam = nil
@@ -3289,32 +3302,37 @@ function sinkEnd()
         -- game's own turning cannot swing it while it settles, then let go
         -- the instant a movement key is touched
         if hum then
-            local wasAuto = hum.AutoRotate
-            hum.AutoRotate = false
-            local pivot = CFrame.new(tx, ty, tz) * CFrame.Angles(0, yaw, 0)
-            local pinStart = os.clock()
+            -- the hold lasts only for the frame the body lands on. it always
+            -- ends with the humanoid's own turning switched back ON - not with
+            -- whatever it was before landing, which may already be off, and
+            -- that is what used to leave the body frozen facing one way
             B.pinYaw = yaw
             B.pinRoot = root
+            hum.AutoRotate = false
+            local pinStart = os.clock()
             task.spawn(function()
-                while true do
-                    if not root.Parent or B.pinRoot ~= root then break end
-                    -- short ceiling so the hold can never stick by itself
-                    if os.clock() - pinStart > 0.35 then break end
-                    local px, pz = root.Position.X, root.Position.Z
-                    pcall(function()
-                        root.CFrame = CFrame.new(px, root.Position.Y, pz) * CFrame.Angles(0, yaw, 0)
-                        if hum.Parent then hum.AutoRotate = false end
-                    end)
-                    -- the moment the player steers, the game gets the body back
-                    if pinHeld() then break end
-                    task.wait()
-                end
-                if B.pinRoot == root then
-                    B.pinRoot, B.pinYaw = nil, nil
-                    if root.Parent and hum.Parent then
-                        pcall(function() hum.AutoRotate = wasAuto end)
+                -- an error inside the loop must never escape without releasing
+                xpcall(function()
+                    while true do
+                        if B.pinRoot and B.pinRoot ~= root then break end
+                        if not root.Parent or not hum.Parent then break end
+                        -- short ceiling so the hold can never stick by itself
+                        if os.clock() - pinStart > 0.35 then break end
+                        local px, pz = root.Position.X, root.Position.Z
+                        pcall(function()
+                            root.CFrame = CFrame.new(px, root.Position.Y, pz) * CFrame.Angles(0, yaw, 0)
+                            if hum.Parent then hum.AutoRotate = false end
+                        end)
+                        -- the moment the player steers, the game gets the body back
+                        if pinHeld() then break end
+                        task.wait()
                     end
-                end
+                end, function(e) warn("dragon0nx release: " .. tostring(e)) end)
+                -- release: drop the hold first, then hand turning back
+                -- unconditionally, so a second exit or a respawn cannot skip it
+                B.pinRoot, B.pinYaw = nil, nil
+                pcall(function() hum.AutoRotate = true end)
+                invisReleaseWatch()
             end)
         end
     end
@@ -6787,6 +6805,7 @@ function stopAll()
         if hum then
             off(function() hum.PlatformStand = false end)
             off(function() hum.Sit = false end)
+            off(function() hum.AutoRotate = true end)
             off(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
         end
     end
@@ -12098,6 +12117,10 @@ LP.CharacterAdded:Connect(function()
     B.wornTryOn = nil
     pcall(applyAll)
     pcall(applyHitbox)
+    pcall(function()
+        local rh = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if rh then rh.AutoRotate = true end
+    end)
     if B.zoomOn then pcall(setZoomX2, true) end
     if NOFLY then pcall(stopFly) end
     if S.booted and S.saveSettings then pcall(S.saveSettings) end
