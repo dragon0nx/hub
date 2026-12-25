@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.4  |  press J to open / close
-local HUB_VER = "v8.4"
+-- dragon0nx hub  |  v8.5  |  press J to open / close
+local HUB_VER = "v8.5"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1669,12 +1669,14 @@ local function toastShow(msg, good)
     end)
 end
 
-function say(msg, good)
+function say(msg, good, pop)
     if statusLabel then
         statusLabel.Text = msg
         statusLabel.TextColor3 = good and CLR.green or CLR.red
     end
-    toastShow(msg, good)
+    -- cheat on/off lines stay in the hub's own strip now; only a failure or a
+    -- message that asks to pop (wear) floats at the top of the screen
+    if pop or good == false then toastShow(msg, good) end
 end
 
 -- runs fn, and if it throws, puts the reason AND the exact line in the status
@@ -3995,7 +3997,7 @@ B.shadowGap = 3.4
 shadowPaint = function()
     if not B.profShadow then return end
     pcall(function()
-        if B.shadowTarget then
+        if B.shadowTarget and B.shadowConn and B.shadowConn.Connected then
             B.profShadow.Text = "stop"
             B.profShadow.BackgroundColor3 = CLR.pink
             B.profShadow.TextColor3 = CLR.pinkDim
@@ -4047,10 +4049,19 @@ function shadowStep()
     end)
 end
 
+local shadowErrs = 0
+local function shadowStepSafe()
+    local ok, err = pcall(shadowStep)
+    if not ok then
+        shadowErrs = shadowErrs + 1
+        if shadowErrs <= 3 then print("dragon0nx: shadow step - " .. tostring(err)) end
+    end
+end
+
 print("[dnx] step 7 (line 2802)")
 function startShadow(p, quiet)
     if not p then return false end
-    if B.shadowTarget == p and B.shadowConn then return true end
+    if B.shadowTarget == p and B.shadowConn and B.shadowConn.Connected then return true end
     local tc = p.Character
     local troot = tc and tc:FindFirstChild("HumanoidRootPart")
     local thum = tc and tc:FindFirstChildOfClass("Humanoid")
@@ -4071,8 +4082,8 @@ function startShadow(p, quiet)
     if h then pcall(function() h.AutoRotate = false end) end
     shadowPaint()
     if shadowRow then mark(shadowRow, "ON", true) end
-    B.shadowConn = RunService.RenderStepped:Connect(shadowStep)
-    shadowStep()
+    B.shadowConn = RunService.RenderStepped:Connect(shadowStepSafe)
+    shadowStepSafe()
     if not quiet then say("shadow - locked to " .. p.Name .. "'s right", true) end
     return true
 end
@@ -4092,7 +4103,7 @@ mvKindList = { "orbit", "sit", "scare", "pack" }
 
 function mvPaint()
     for kind, btn in pairs(B.profMv) do
-        local on = B.profWho ~= nil and B.mv[B.profWho] ~= nil and B.mv[B.profWho].kind == kind
+        local on = B.profWho ~= nil and B.mv[B.profWho] ~= nil and B.mv[B.profWho].kind == kind and B.mvConn ~= nil and B.mvConn.Connected
         pcall(function()
             btn.Text = on and (kind == "scare" and "back" or "stop") or kind
             btn.BackgroundColor3 = on and CLR.pink or CLR.panel
@@ -4424,6 +4435,15 @@ function mvStep()
     end
 end
 
+local mvErrs = 0
+local function mvStepSafe()
+    local ok, err = pcall(mvStep)
+    if not ok then
+        mvErrs = mvErrs + 1
+        if mvErrs <= 3 then print("dragon0nx: orbit step - " .. tostring(err)) end
+    end
+end
+
 function mvStart(p, kind, quiet)
     if not p then return false end
     local mc = LP.Character
@@ -4487,7 +4507,7 @@ function mvStart(p, kind, quiet)
         end)
     end
     pcall(function() mhum.AutoRotate = false end)
-    if not B.mvConn then B.mvConn = RunService.RenderStepped:Connect(mvStep) end
+    if not B.mvConn then B.mvConn = RunService.RenderStepped:Connect(mvStepSafe) end
     mvPaint()
     if not quiet then say(kind .. " - " .. p.Name, true) end
     return true
@@ -4531,13 +4551,22 @@ end
 function teleportTo(target)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
-    if not root then say("no character") return end
-    if typeof(target) == "Vector3" then
-        root.CFrame = CFrame.new(target + Vector3.new(0, 3, 0))
-    else
-        root.CFrame = target + Vector3.new(0, 3, 0)
+    if not root then say("no character") return false end
+    local cf = CFrame.new(target + Vector3.new(0, 3, 0))
+    if typeof(target) ~= "Vector3" then cf = target + Vector3.new(0, 3, 0) end
+    -- move the whole body, not just the root: the limbs and anything welded
+    -- on come with PivotTo
+    local moved = false
+    if c.PivotTo then moved = pcall(function() c:PivotTo(cf) end) end
+    if not moved then moved = pcall(function() root.CFrame = cf end) end
+    if moved then
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
     end
-    say("teleported", true)
+    say(moved and "teleported" or "teleport failed - try again", moved)
+    return moved
 end
 
 B.landing = {}
@@ -7963,18 +7992,62 @@ function profButton(text, x, wide, click, row)
     return b
 end
 
-B.profTp = profButton("teleport", 15, 74, function()
-    if not profTarget then return end
-    local c = profTarget.Character
+-- a profile can outlive the object it was opened for (a respawn, a tab
+-- switch, a list that rebuilt itself), so every button looks the person up
+-- again instead of returning with nothing to say
+local function profWho()
+    local t = profTarget
+    if type(t) == "table" then
+        local live = asPlayerRef(t)
+        if live then return live end
+        return t
+    end
+    if t and t.Parent then return t end
+    if B.profUid then
+        local plr = Players:GetPlayerByUserId(B.profUid)
+        if plr then return plr end
+    end
+    return nil
+end
+
+local function profBody(t)
+    local c = t and t.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
-    if root then teleportTo(root.CFrame) else say("no character") end
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if root and hum and hum.Health > 0 then return root, hum, c end
+    return nil
+end
+
+local function profWhy(t)
+    if not t then return "open a profile first" end
+    if not Players:GetPlayerByUserId(t.UserId) then
+        return (t.Name or "they") .. " is not in this server"
+    end
+    return (t.Name or "they") .. " has no body right now"
+end
+
+local function mvFind(t)
+    if not t then return nil end
+    if B.mv[t] then return t end
+    for k in pairs(B.mv) do
+        if k.UserId == t.UserId then return k end
+    end
+    return nil
+end
+
+B.profTp = profButton("teleport", 15, 74, function()
+    local t = profWho()
+    local root = profBody(t)
+    if not root then say(profWhy(t), false) return end
+    if not teleportTo(root.CFrame) then say("could not teleport - try again", false) end
 end, -82)
 
 B.profSpy = profButton("spy", 95, 56, function()
-    if not profTarget then return end
-    local sp = asPlayerRef(profTarget)
-    if not (sp and sp.Character) then say("they are not in this server") return end
-    if B.spyTarget == profTarget or B.spyTarget == sp then
+    local t = profWho()
+    local sp = t and asPlayerRef(t)
+    if not sp then say(profWhy(t), false) return end
+    if not profBody(sp) then say(profWhy(sp), false) return end
+    if B.spyTarget and (B.spyTarget == profTarget or B.spyTarget == t or B.spyTarget == sp) then
         stopSpy()
         B.profSpy.Text = "spy"
     else
@@ -7984,42 +8057,47 @@ B.profSpy = profButton("spy", 95, 56, function()
 end, -82)
 
 B.profShadow = profButton("shadow", 15, 66, function()
-    if not profTarget then return end
-    if B.shadowTarget == profTarget then
+    local t = profWho()
+    local sp = t and asPlayerRef(t)
+    if not sp then say(profWhy(t), false) return end
+    if not profBody(sp) then say(profWhy(sp), false) return end
+    local live = B.shadowConn ~= nil and B.shadowConn.Connected
+    if live and (B.shadowTarget == sp or B.shadowTarget == t) then
         stopShadow()
     else
-        startShadow(profTarget)
+        startShadow(sp)
     end
 end, -47)
 
-B.profMv.orbit = profButton("orbit", 86, 56, function()
-    if not profTarget then return end
-    if B.mv[profTarget] and B.mv[profTarget].kind == "orbit" then mvDrop(profTarget) else mvStart(profTarget, "orbit") end
-end, -47)
+local function mvProfClick(kind)
+    return function()
+        local t = profWho()
+        local sp = t and asPlayerRef(t)
+        if not sp then say(profWhy(t), false) return end
+        if not profBody(sp) then say(profWhy(sp), false) return end
+        local key = mvFind(sp) or mvFind(t)
+        local st = key and B.mv[key]
+        local live = st ~= nil and st.kind == kind and B.mvConn ~= nil and B.mvConn.Connected
+        if live then mvDrop(key) else mvStart(sp, kind) end
+    end
+end
 
-B.profMv.sit = profButton("sit", 147, 56, function()
-    if not profTarget then return end
-    if B.mv[profTarget] and B.mv[profTarget].kind == "sit" then mvDrop(profTarget) else mvStart(profTarget, "sit") end
-end, -47)
-
-B.profMv.scare = profButton("scare", 208, 56, function()
-    if not profTarget then return end
-    if B.mv[profTarget] and B.mv[profTarget].kind == "scare" then mvDrop(profTarget) else mvStart(profTarget, "scare") end
-end, -47)
-
-B.profMv.pack = profButton("pack", 269, 56, function()
-    if not profTarget then return end
-    if B.mv[profTarget] and B.mv[profTarget].kind == "pack" then mvDrop(profTarget) else mvStart(profTarget, "pack") end
-end, -47)
+B.profMv.orbit = profButton("orbit", 86, 56, mvProfClick("orbit"), -47)
+B.profMv.sit = profButton("sit", 147, 56, mvProfClick("sit"), -47)
+B.profMv.scare = profButton("scare", 208, 56, mvProfClick("scare"), -47)
+B.profMv.pack = profButton("pack", 269, 56, mvProfClick("pack"), -47)
 
 B.profEsp = profButton("esp", 219, 56, function()
-    if not profTarget then return end
-    if not profTarget.Character then say("they are not in this server") return end
-    if B.espSolo[profTarget] then
-        soloESP(profTarget, false)
+    local t = profWho()
+    local sp = t and asPlayerRef(t)
+    if not sp then say(profWhy(t), false) return end
+    if not profBody(sp) then say(profWhy(sp), false) return end
+    if B.espSolo[sp] or (t ~= nil and B.espSolo[t]) then
+        soloESP(sp, false)
+        if t ~= nil and t ~= sp then pcall(function() soloESP(t, false) end) end
         B.profEsp.Text = "esp"
     else
-        soloESP(profTarget, true)
+        soloESP(sp, true)
         B.profEsp.Text = "stop"
     end
 end, -82)
@@ -8220,6 +8298,7 @@ openProfile = function(p)
         p = { UserId = p.UserId, Name = p.Name, DisplayName = p.DisplayName }
     end
     profTarget = p
+    B.profUid = p.UserId
     if S.profPos then profPanel.Position = UDim2.fromOffset(S.profPos.X, S.profPos.Y) end
     profPanel.Visible = true
     profName.Text = p.DisplayName .. "  (@" .. p.Name .. ")"
@@ -8237,7 +8316,7 @@ openProfile = function(p)
     profAvatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. p.UserId .. "&w=150&h=150"
      B.profSpy.Text = (B.spyTarget == p or B.spyTarget == asPlayerRef(p)) and "stop spy" or "spy"
     B.profEsp.Text = B.espSolo[p] and "stop" or "esp"
-    B.profWho = p
+    B.profWho = asPlayerRef(p) or p
     mvPaint()
     shadowPaint()
 
@@ -8726,9 +8805,67 @@ function resetForSavedFit()
     return rebuilt
 end
 
--- read one saved outfit's description from Roblox. The Avatar Editor service
--- call is the documented route; the older Players calls are tried only when
--- it answers nothing. Every miss records why.
+-- asset type name -> HumanoidDescription property, for the fallback that
+-- builds the outfit from Roblox's own outfit page
+FIT_PROP = {
+    ["Head"] = "Head", ["Torso"] = "Torso", ["Left Arm"] = "LeftArm", ["Right Arm"] = "RightArm",
+    ["Left Leg"] = "LeftLeg", ["Right Leg"] = "RightLeg", ["Face"] = "Face",
+    ["T-Shirt"] = "GraphictShirt", ["Shirt"] = "Shirt", ["Pants"] = "Pants",
+    ["Hair"] = "HairAccessory", ["Hat"] = "HatAccessory", ["Face Accessory"] = "FaceAccessory",
+    ["Neck Accessory"] = "NeckAccessory", ["Shoulder Accessory"] = "ShoulderAccessory",
+    ["Front Accessory"] = "FrontAccessory", ["Back Accessory"] = "BackAccessory",
+    ["Waist Accessory"] = "WaistAccessory", ["TShirt Accessory"] = "TShirtAccessory",
+    ["Shirt Accessory"] = "ShirtAccessory", ["Pants Accessory"] = "PantsAccessory",
+    ["Jacket Accessory"] = "JacketAccessory", ["Sweater Accessory"] = "SweaterAccessory",
+    ["Shorts Accessory"] = "ShortsAccessory", ["Dress Skirt Accessory"] = "DressSkirtAccessory",
+    ["Eyebrow Accessory"] = "EyebrowAccessory", ["Eyelash Accessory"] = "EyelashAccessory",
+}
+
+-- last resort: read the outfit page ourselves and build the description, so a
+-- rename on Roblox's side can never kill the wear button again
+function fitDescFromWeb(id)
+    local raw = game:HttpGet("https://avatar.roblox.com/v1/outfits/" .. tostring(id) .. "/details")
+    local data = B.HS:JSONDecode(raw)
+    if type(data) ~= "table" then return nil, "outfit page empty" end
+    local hd = Instance.new("HumanoidDescription")
+    local pieces = 0
+    for _, a in ipairs(data.assets or {}) do
+        local nm = type(a) == "table" and a.assetType and a.assetType.name
+        local prop = nm and FIT_PROP[nm]
+        if prop and a.id then
+            if pcall(function() hd[prop] = tostring(a.id) end) then pieces = pieces + 1 end
+        end
+    end
+    local bc = data.bodyColors
+    if type(bc) == "table" then
+        local cols = {
+            { "headColorId", "HeadColor" }, { "torsoColorId", "TorsoColor" },
+            { "leftArmColorId", "LeftArmColor" }, { "rightArmColorId", "RightArmColor" },
+            { "leftLegColorId", "LeftLegColor" }, { "rightLegColorId", "RightLegColor" },
+        }
+        for _, c in ipairs(cols) do
+            local n = bc[c[1]]
+            if type(n) == "number" then
+                pcall(function() hd[c[2]] = BrickColor.new(n).Color end)
+            end
+        end
+    end
+    local sc = data.scales
+    if type(sc) == "table" then
+        local sm = { height = "HeightScale", width = "WidthScale", head = "HeadScale", proportion = "ProportionScale", bodyType = "BodyTypeScale" }
+        for k, prop in pairs(sm) do
+            local n = sc[k]
+            if type(n) == "number" then pcall(function() hd[prop] = n end) end
+        end
+    end
+    if pieces == 0 then return nil, "outfit page had no pieces" end
+    return hd
+end
+
+-- read one saved outfit's description. Players:GetHumanoidDescriptionFromOutfitIdAsync
+-- is the current documented name (Dec 2025); the old Players call without Async,
+-- the Avatar Editor service and then the outfit page itself follow, so nothing
+-- on Roblox's side can quietly break wear. Every miss records the real text.
 function fitsOutfitDesc(id)
     local AES = nil
     pcall(function() AES = game:GetService("AvatarEditorService") end)
@@ -8740,20 +8877,24 @@ function fitsOutfitDesc(id)
             got = r
             return true
         end
-        table.insert(why, ok and (tag .. " empty") or (tag .. " error"))
+        table.insert(why, tag .. ": " .. (ok and "empty" or tostring(r)))
         return false
     end
-    if AES and AES.GetHumanoidDescriptionFromOutfitId then
-        if try(function() return AES:GetHumanoidDescriptionFromOutfitId(id) end, "service") then return got end
-    else
-        table.insert(why, "no service call")
-    end
     if Players.GetHumanoidDescriptionFromOutfitIdAsync then
-        if try(function() return Players:GetHumanoidDescriptionFromOutfitIdAsync(id) end, "players async") then return got end
+        if try(function() return Players:GetHumanoidDescriptionFromOutfitIdAsync(id) end, "outfit async") then return got end
+    else
+        table.insert(why, "no async call")
     end
     if Players.GetHumanoidDescriptionFromOutfitId then
-        if try(function() return Players:GetHumanoidDescriptionFromOutfitId(id) end, "players") then return got end
+        if try(function() return Players:GetHumanoidDescriptionFromOutfitId(id) end, "outfit old") then return got end
     end
+    if AES and AES.GetOutfitDetailsAsync then
+        local okD, det = pcall(function() return AES:GetOutfitDetailsAsync(id) end)
+        if not okD then table.insert(why, "details: " .. tostring(det)) end
+    end
+    local okW, hd, whyW = pcall(function() return fitDescFromWeb(id) end)
+    if okW and hd then return hd end
+    table.insert(why, "outfit page: " .. tostring(okW and (whyW or "empty") or hd))
     if #why == 0 then table.insert(why, "roblox gave nothing") end
     return nil, table.concat(why, ", ")
 end
@@ -8866,7 +9007,7 @@ function fitsWear(id, btn)
             if code ~= "saved" then
                 if code == "closed" then
                     fitsNote("you closed the box - only you see the fit")
-                    say("you closed the box - only you see it", true)
+                    say("you closed the box - only you see it", true, true)
                     finish("not saved")
                 elseif code == "failed" then
                     fitsNote("save failed - tap wear again")
@@ -8885,13 +9026,13 @@ function fitsWear(id, btn)
             end
 
             fitsNote("saved - respawning")
-            say("saved - respawning", true)
+            say("saved - respawning", true, true)
             if resetForSavedFit() then
                 fitsNote("saved - you are wearing it now")
-                say("saved - you are wearing it now", true)
+                say("saved - you are wearing it now", true, true)
             else
                 fitsNote("saved - rejoin or reset to see it")
-                say("saved - rejoin or reset to see it", true)
+                say("saved - rejoin or reset to see it", true, true)
             end
             finish("worn")
         end, function(m)
@@ -8928,7 +9069,7 @@ function myFitWear()
             end
             if not (desc and hum) then
                 fitsNote("could not read your avatar")
-                say("could not read your avatar", true)
+                say("could not read your avatar", false, true)
                 return
             end
             local rig = Enum.HumanoidRigType.R15
@@ -8945,17 +9086,17 @@ function myFitWear()
             if code == "saved" then
                 B.wornTryOn = nil
                 fitsNote("saved - respawning")
-                say("your own fit saved - respawning", true)
+                say("your own fit saved - respawning", true, true)
                 if resetForSavedFit() then
                     fitsNote("saved - you are wearing it now")
-                    say("saved - you are wearing it now", true)
+                    say("saved - you are wearing it now", true, true)
                 else
                     fitsNote("saved - rejoin or reset to see it")
-                    say("saved - rejoin or reset to see it", true)
+                    say("saved - rejoin or reset to see it", true, true)
                 end
             elseif code == "closed" then
                 fitsNote("you closed the box - only you see it")
-                say("you closed the box - only you see it", true)
+                say("you closed the box - only you see it", true, true)
             elseif code == "failed" then
                 fitsNote("save failed - tap my fit again")
                 say("save failed - tap my fit again", false)
