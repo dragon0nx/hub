@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.12  |  press J to open / close
-local HUB_VER = "v8.12"
+-- dragon0nx hub  |  v8.13  |  press J to open / close
+local HUB_VER = "v8.13"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -10810,61 +10810,79 @@ function refreshServers()
     end
 
     task.spawn(function()
-        -- every address that can answer: universe id then place id, roblox's
-        -- own site then the mirror, with the login cookie then without. the
-        -- first answer that carries a server list wins.
-        local ids = {}
-        local uni = game.GameId
-        if type(uni) == "number" and uni > 0 then table.insert(ids, uni) end
-        if type(game.PlaceId) == "number" and game.PlaceId > 0 and game.PlaceId ~= uni then
-            table.insert(ids, game.PlaceId)
-        end
-        if #ids == 0 then table.insert(ids, game.PlaceId) end
-        local hosts = { "https://games.roblox.com", "https://games.roproxy.com" }
-        local routes = {
-            { p = "/servers/Public?sortOrder=Desc&limit=100", n = "list" },
-            { p = "/servers/0?limit=100&excludeFullGames=false", n = "servers/0" },
+        -- the server list takes the PLACE id (a universe id is refused with
+        -- 400 "the place is invalid"), it wants a logged-in caller (403
+        -- without the login cookie) and it only allows a few asks a minute
+        -- (429) - so: place id only, cookie first, and a 429 waits on the
+        -- same address instead of rushing on to the next one.
+        local pid = game.PlaceId
+        local base = "https://games.roblox.com/v1/games/" .. tostring(pid)
+        local mirror = "https://games.roproxy.com/v1/games/" .. tostring(pid)
+        local tries = {
+            { u = base .. "/servers/Public?sortOrder=Asc&limit=100", auth = true, tag = "list roblox +cookie" },
+            { u = base .. "/servers/0?limit=100&excludeFullGames=false", auth = true, tag = "servers/0 roblox +cookie" },
+            { u = base .. "/servers/Public?sortOrder=Asc&limit=100", auth = false, tag = "list roblox" },
+            { u = mirror .. "/servers/Public?sortOrder=Asc&limit=100", auth = false, tag = "list mirror" },
+            { u = mirror .. "/servers/0?limit=100&excludeFullGames=false", auth = false, tag = "servers/0 mirror" },
         }
-        local tries = {}
-        for _, idv in ipairs(ids) do
-            for _, rt in ipairs(routes) do
-                for _, host in ipairs(hosts) do
-                    local base = host .. "/v1/games/" .. tostring(idv) .. rt.p
-                    local hn = host:find("roproxy") and "mirror" or "roblox"
-                    local lbl = tostring(idv) .. " " .. rt.n .. " " .. hn
-                    table.insert(tries, { u = base, auth = false, tag = lbl })
-                    table.insert(tries, { u = base, auth = true, tag = lbl .. " +cookie" })
-                end
-            end
-        end
         local total = #tries
         B.srvCache = B.srvCache or {}
+        local ck = tostring(pid)
+        local cached = B.srvCache[ck]
         local data = nil
         local lastCode = nil
         local lastTry = nil
         local codeN = {}
-        local ck = tostring(ids[1])
-        local hit = B.srvCache[ck]
-        if hit and (os.clock() - hit.t) < 20 then
-            data = hit.d
+        if cached and cached.d and (os.clock() - cached.t) < 60 then
+            data = cached.d
         else
+            local reqs = 0
+            local waits = { 5, 9 }
             for i, tr in ipairs(tries) do
                 if gen ~= B.srvGen then return end
+                if reqs >= 12 then break end
                 U.serverHead.Text = "current server " .. tag .. "  -  trying server list " .. i .. "/" .. total .. "..."
-                local body, code = profWaitGet(tr.u, tr.auth, 10)
-                lastCode = code
-                lastTry = tr.tag
-                if code then codeN[tostring(code)] = (codeN[tostring(code)] or 0) + 1 end
-                if type(body) == "table" and type(body.data) == "table" then
-                    data = body
-                    break
+                local n429 = 0
+                while true do
+                    reqs = reqs + 1
+                    local body, code = profWaitGet(tr.u, tr.auth, 10)
+                    lastCode = code
+                    lastTry = tr.tag
+                    if code then codeN[tostring(code)] = (codeN[tostring(code)] or 0) + 1 end
+                    if type(body) == "table" and type(body.data) == "table" then
+                        data = body
+                        break
+                    end
+                    if code == 429 and n429 < 2 and reqs < 12 then
+                        -- rate limited: wait on THIS address, then ask again
+                        n429 = n429 + 1
+                        local w = waits[n429] or 9
+                        U.serverHead.Text = "current server " .. tag .. "  -  roblox busy, waiting " .. tostring(w) .. "s..."
+                        local t0 = os.clock()
+                        while (os.clock() - t0) < w do
+                            if gen ~= B.srvGen then return end
+                            task.wait(0.1)
+                        end
+                        if gen ~= B.srvGen then return end
+                        U.serverHead.Text = "current server " .. tag .. "  -  trying server list " .. i .. "/" .. total .. "..."
+                    else
+                        break
+                    end
                 end
-                if code == 429 then task.wait(1.2) else task.wait(0.2) end
+                if data then break end
+                task.wait(0.4)
             end
             if data then B.srvCache[ck] = { d = data, t = os.clock() } end
         end
         if gen ~= B.srvGen or S.srvTab ~= tabNow then return end
         if not data or type(data.data) ~= "table" then
+            local old = cached and cached.d and cached.d.data
+            if type(old) == "table" and #old > 0 then
+                B.srvLastList = old
+                showServerList(old)
+                U.serverHead.Text = "current server " .. tag .. "  -  old list - roblox busy"
+                return
+            end
             clearServerBox()
             local parts = {}
             for c, n in pairs(codeN) do table.insert(parts, tostring(c) .. " x" .. tostring(n)) end
