@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.13  |  press J to open / close
-local HUB_VER = "v8.13"
+-- dragon0nx hub  |  v8.14  |  press J to open / close
+local HUB_VER = "v8.14"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -10675,8 +10675,9 @@ function buildServerList(list)
     local fullCount = 0
     local wantFriends = S.srvTab == "friends"
     for _, srv in ipairs(list) do
+        -- strict: any server with no free slot at all is dropped
         local full = (type(srv.playing) == "number" and type(srv.maxPlayers) == "number"
-            and srv.maxPlayers > 0 and srv.playing >= srv.maxPlayers)
+            and srv.playing >= srv.maxPlayers)
         if full then
             fullCount = fullCount + 1
         elseif srv.id ~= game.JobId then
@@ -10691,6 +10692,17 @@ function buildServerList(list)
             end
         end
     end
+    -- biggest first: most players at the top, then the larger server,
+    -- then by server id so the order never shuffles between loads
+    table.sort(B.serverAll, function(a, b)
+        local ap = (type(a.playing) == "number") and a.playing or -1
+        local bp = (type(b.playing) == "number") and b.playing or -1
+        if ap ~= bp then return ap > bp end
+        local am = (type(a.maxPlayers) == "number") and a.maxPlayers or 0
+        local bm = (type(b.maxPlayers) == "number") and b.maxPlayers or 0
+        if am ~= bm then return am > bm end
+        return tostring(a.id) < tostring(b.id)
+    end)
     return fullCount
 end
 
