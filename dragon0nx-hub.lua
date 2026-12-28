@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.14  |  press J to open / close
-local HUB_VER = "v8.14"
+-- dragon0nx hub  |  v8.15  |  press J to open / close
+local HUB_VER = "v8.15"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2358,7 +2358,7 @@ function invisTag(host)
     local bb = Instance.new("BillboardGui")
     bb.Name = "dragon0nxInvisTag"
     bb.Size = UDim2.fromOffset(130, 18)
-    bb.StudsOffsetWorldSpace = Vector3.new(0, 2.7, 0)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 1.35, 0)
     bb.AlwaysOnTop = true
     bb.LightInfluence = 0
     bb.MaxDistance = 500
@@ -2371,8 +2371,8 @@ function invisTag(host)
     t.TextSize = 11
     t.Text = "INVISIBLE"
     t.TextColor3 = Color3.fromRGB(236, 236, 242)
-    t.TextTransparency = 0.41
-    t.TextStrokeTransparency = 0.43
+    t.TextTransparency = 0.205
+    t.TextStrokeTransparency = 0.215
     t.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
     t.Parent = bb
 end
