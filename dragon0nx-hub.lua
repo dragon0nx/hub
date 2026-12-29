@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.16  |  press J to open / close
-local HUB_VER = "v8.16"
+-- dragon0nx hub  |  v8.17  |  press J to open / close
+local HUB_VER = "v8.17"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2774,11 +2774,26 @@ B.slZoomStep = 0.12
 
 function slZoomSeed()
     if B.slZoom then return B.slZoom end
+    -- start where the camera actually is right now: the gap between the camera
+    -- and the copy's head (the point shift lock orbits), so switching shift
+    -- lock on holds position instead of jumping out to the far limit
     local d = nil
-    pcall(function()
-        local v = LP.CameraMaxZoomDistance
-        if type(v) == "number" and v > 0 then d = v end
+    local ok = pcall(function()
+        local focus = (ghostHead and ghostHead.Parent and ghostHead.Position)
+            or (ghostRoot and ghostRoot.Parent and (ghostRoot.Position + Vector3.new(0, 1.5, 0)))
+        if focus then
+            local gap = (Camera.CFrame.Position - focus).Magnitude
+            if gap > 0.6 and gap < 100000 then d = gap end
+        end
     end)
+    if not ok then d = nil end
+    if not d then
+        -- last resort: what Roblox says the zoom was
+        pcall(function()
+            local v = LP.CameraMaxZoomDistance
+            if type(v) == "number" and v > 0 then d = math.min(v, 12.5) end
+        end)
+    end
     d = tonumber(d) or 12.5
     B.slZoom = math.clamp(d, 0.5, slZoomMax())
     return B.slZoom
@@ -2794,7 +2809,7 @@ function invisWheel(input)
     local step = math.max(cur * (B.slZoomStep or 0.12), 1.5)
     -- wheel in (positive) pulls the camera closer, wheel out pushes it away
     local nxt = cur - input.Position.Z * step
-    B.slZoom = math.clamp(nxt, 0.5, cap)
+    B.slZoom = math.clamp(nxt, 0.5, math.max(cap, cur + 1))
 end
 
 -- runs straight after Roblox's own camera update every frame
@@ -2809,6 +2824,7 @@ function invisShiftStep()
         B.slZoom = nil
         return
     end
+    if not B.slZoom then slZoomSeed() end
     if not (ghost and ghostRoot and ghostRoot.Parent) then return end
     -- the body turns to face the camera while this is set
     B.invisShift = true
@@ -2823,7 +2839,8 @@ function invisShiftStep()
     local focus = (ghostHead and ghostHead.Parent and ghostHead.Position)
         or (ghostRoot.Position + Vector3.new(0, 1.5, 0))
     local right = Vector3.new(-flat.Z, 0, flat.X)
-    local dist = math.clamp(slZoomSeed(), 0.5, slZoomMax())
+    local dist = B.slZoom
+    if not dist then dist = slZoomSeed() end
     local pos = focus + right * 1.75 - look * dist
     Camera.CFrame = CFrame.new(pos) * (camCF - camCF.Position)
 end
