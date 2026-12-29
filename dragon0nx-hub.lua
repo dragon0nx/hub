@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.15  |  press J to open / close
-local HUB_VER = "v8.15"
+-- dragon0nx hub  |  v8.16  |  press J to open / close
+local HUB_VER = "v8.16"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2755,7 +2755,46 @@ function invisZoomDist()
     end)
     if ok and type(v) == "number" and v > 0 then d = v end
     if not d then d = 12.5 end
-    return math.clamp(d, 0.5, 40)
+    return math.clamp(d, 0.5, slZoomMax())
+end
+
+-- how far out the invisible shift-lock camera may go: the same limit normal
+-- zoom uses, which the ZOOM slider lifts to max(zoomSaved * multiplier, 256)
+function slZoomMax()
+    local m = 128
+    pcall(function() m = LP.CameraMaxZoomDistance end)
+    m = tonumber(m) or 128
+    if m < 40 then m = 40 end
+    return m
+end
+
+-- the shift-lock distance while invisible, kept apart from Roblox's own one
+B.slZoom = nil
+B.slZoomStep = 0.12
+
+function slZoomSeed()
+    if B.slZoom then return B.slZoom end
+    local d = nil
+    pcall(function()
+        local v = LP.CameraMaxZoomDistance
+        if type(v) == "number" and v > 0 then d = v end
+    end)
+    d = tonumber(d) or 12.5
+    B.slZoom = math.clamp(d, 0.5, slZoomMax())
+    return B.slZoom
+end
+
+function invisWheel(input)
+    if not B.invisActive then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+    if mouseOverHubUi() then return end
+    if not shiftLockOn() then return end
+    local cur = slZoomSeed()
+    local cap = slZoomMax()
+    local step = math.max(cur * (B.slZoomStep or 0.12), 1.5)
+    -- wheel in (positive) pulls the camera closer, wheel out pushes it away
+    local nxt = cur - input.Position.Z * step
+    B.slZoom = math.clamp(nxt, 0.5, cap)
 end
 
 -- runs straight after Roblox's own camera update every frame
@@ -2767,6 +2806,7 @@ function invisShiftStep()
     end
     if not shiftLockOn() then
         B.invisShift = false
+        B.slZoom = nil
         return
     end
     if not (ghost and ghostRoot and ghostRoot.Parent) then return end
@@ -2783,7 +2823,7 @@ function invisShiftStep()
     local focus = (ghostHead and ghostHead.Parent and ghostHead.Position)
         or (ghostRoot.Position + Vector3.new(0, 1.5, 0))
     local right = Vector3.new(-flat.Z, 0, flat.X)
-    local dist = invisZoomDist()
+    local dist = math.clamp(slZoomSeed(), 0.5, slZoomMax())
     local pos = focus + right * 1.75 - look * dist
     Camera.CFrame = CFrame.new(pos) * (camCF - camCF.Position)
 end
@@ -3218,6 +3258,7 @@ function sinkEnd()
         B.invisBound = false
     end
     B.invisShift = false
+    B.slZoom = nil
     pcall(function() RunService:UnbindFromRenderStep("dnxInvisCam") end)
     if B.pinConn then
         pcall(function() B.pinConn:Disconnect() end)
@@ -3519,6 +3560,8 @@ function setInvisible(on)
     B.liftVel = 0
     if ghostRoot then Camera.CameraSubject = ghostRoot end
     pcall(function() B.bodySet = animBuildSet(c, c) end)
+    B.slZoom = nil
+    B.slWheelOn = true
     B.jumpConn = UIS.InputBegan:Connect(function(input, processed)
         if processed then return end
         if input.KeyCode == Enum.KeyCode.Space then invisHop() end
@@ -3783,6 +3826,11 @@ function spyCamOn()
     end)
     B.spyConn = RunService.RenderStepped:Connect(spyCamPaint)
     B.spyWheel = UIS.InputChanged:Connect(spyCamWheel)
+    pcall(function()
+        if not B.slWheelConn then
+            B.slWheelConn = UIS.InputChanged:Connect(invisWheel)
+        end
+    end)
     B.spyLook = UIS.InputChanged:Connect(spyCamLook)
     B.spyKey = UIS.InputBegan:Connect(function(input)
         if not B.spyCam then return end
