@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.17  |  press J to open / close
-local HUB_VER = "v8.17"
+-- dragon0nx hub  |  v8.18  |  press J to open / close
+local HUB_VER = "v8.18"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2741,108 +2741,30 @@ function shiftLockOn()
     return ok2 and mb == Enum.MouseBehavior.LockCenter
 end
 
-function invisZoomDist()
-    local d = nil
-    local ok, v = pcall(function()
-        local cams = B.slCams
-        if not cams then return nil end
-        local fn = cams.GetZoom
-        if type(fn) == "function" then
-            local a, b = pcall(fn, cams)
-            if a and type(b) == "number" then return b end
-        end
-        return nil
-    end)
-    if ok and type(v) == "number" and v > 0 then d = v end
-    if not d then d = 12.5 end
-    return math.clamp(d, 0.5, slZoomMax())
-end
-
--- how far out the invisible shift-lock camera may go: the same limit normal
--- zoom uses, which the ZOOM slider lifts to max(zoomSaved * multiplier, 256)
-function slZoomMax()
-    local m = 128
-    pcall(function() m = LP.CameraMaxZoomDistance end)
-    m = tonumber(m) or 128
-    if m < 40 then m = 40 end
-    return m
-end
-
--- the shift-lock distance while invisible, kept apart from Roblox's own one
-B.slZoom = nil
-B.slZoomStep = 0.12
-
-function slZoomSeed()
-    if B.slZoom then return B.slZoom end
-    -- start where the camera actually is right now: the gap between the camera
-    -- and the copy's head (the point shift lock orbits), so switching shift
-    -- lock on holds position instead of jumping out to the far limit
-    local d = nil
-    local ok = pcall(function()
-        local focus = (ghostHead and ghostHead.Parent and ghostHead.Position)
-            or (ghostRoot and ghostRoot.Parent and (ghostRoot.Position + Vector3.new(0, 1.5, 0)))
-        if focus then
-            local gap = (Camera.CFrame.Position - focus).Magnitude
-            if gap > 0.6 and gap < 100000 then d = gap end
-        end
-    end)
-    if not ok then d = nil end
-    if not d then
-        -- last resort: what Roblox says the zoom was
-        pcall(function()
-            local v = LP.CameraMaxZoomDistance
-            if type(v) == "number" and v > 0 then d = math.min(v, 12.5) end
-        end)
-    end
-    d = tonumber(d) or 12.5
-    B.slZoom = math.clamp(d, 0.5, slZoomMax())
-    return B.slZoom
-end
-
-function invisWheel(input)
-    if not B.invisActive then return end
-    if input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
-    if mouseOverHubUi() then return end
-    if not shiftLockOn() then return end
-    local cur = slZoomSeed()
-    local cap = slZoomMax()
-    local step = math.max(cur * (B.slZoomStep or 0.12), 1.5)
-    -- wheel in (positive) pulls the camera closer, wheel out pushes it away
-    local nxt = cur - input.Position.Z * step
-    B.slZoom = math.clamp(nxt, 0.5, math.max(cap, cur + 1))
-end
-
--- runs straight after Roblox's own camera update every frame
+-- the camera while invisible is Roblox's own: it orbits the copy above ground
+-- (Camera.CameraSubject is the copy's Humanoid), so shift lock, mouse turning
+-- and the scroll wheel behave exactly as they do when the player is visible.
+-- this only marks whether shift lock is on, so the copy turns to face the
+-- camera the way the real body does
 function invisShiftStep()
-    if B.freeCam then B.invisShift = false return end
-    if not B.invisActive or B.spyCam then
+    if B.freeCam or not B.invisActive or B.spyCam then
         B.invisShift = false
         return
     end
-    if not shiftLockOn() then
-        B.invisShift = false
-        B.slZoom = nil
-        return
+    B.invisShift = shiftLockOn() and true or false
+end
+
+-- what Roblox's own camera should orbit while invisible: the copy's Humanoid
+-- above ground, so the default camera, shift lock and zoom work on it exactly
+-- as they work on the real character
+function ghostSubject()
+    if ghost and ghost.Parent then
+        local gh = ghost:FindFirstChildOfClass("Humanoid")
+        if gh and gh.Parent then return gh end
+        if ghostHead and ghostHead.Parent then return ghostHead end
+        if ghostRoot and ghostRoot.Parent then return ghostRoot end
     end
-    if not B.slZoom then slZoomSeed() end
-    if not (ghost and ghostRoot and ghostRoot.Parent) then return end
-    -- the body turns to face the camera while this is set
-    B.invisShift = true
-    if Camera.CameraType ~= Enum.CameraType.Custom then return end
-    local camCF = Camera.CFrame
-    local look = camCF.LookVector
-    local flat = Vector3.new(look.X, 0, look.Z)
-    if flat.Magnitude < 0.0001 then return end
-    flat = flat.Unit
-    -- the copy's head pushed 1.75 studs to its right - the point a normal
-    -- shift lock orbits, which puts the copy on the left of the screen
-    local focus = (ghostHead and ghostHead.Parent and ghostHead.Position)
-        or (ghostRoot.Position + Vector3.new(0, 1.5, 0))
-    local right = Vector3.new(-flat.Z, 0, flat.X)
-    local dist = B.slZoom
-    if not dist then dist = slZoomSeed() end
-    local pos = focus + right * 1.75 - look * dist
-    Camera.CFrame = CFrame.new(pos) * (camCF - camCF.Position)
+    return nil
 end
 
 -- runs before physics as well as after it: nothing can lift the buried body
@@ -3235,9 +3157,9 @@ function invisStep(dt)
             end
         end
         if not B.spyTarget then
-            local subject = ghostHead or ghostRoot
-            if Camera.CameraSubject ~= subject then
-                Camera.CameraSubject = subject
+            local subject = ghostSubject()
+            if subject and Camera.CameraSubject ~= subject then
+                pcall(function() Camera.CameraSubject = subject end)
             end
         end
     end
@@ -3575,7 +3497,10 @@ function setInvisible(on)
     end
     B.lift = 0
     B.liftVel = 0
-    if ghostRoot then Camera.CameraSubject = ghostRoot end
+    do
+        local gs = ghostSubject()
+        if gs then pcall(function() Camera.CameraSubject = gs end) end
+    end
     pcall(function() B.bodySet = animBuildSet(c, c) end)
     B.slZoom = nil
     B.slWheelOn = true
@@ -3843,11 +3768,6 @@ function spyCamOn()
     end)
     B.spyConn = RunService.RenderStepped:Connect(spyCamPaint)
     B.spyWheel = UIS.InputChanged:Connect(spyCamWheel)
-    pcall(function()
-        if not B.slWheelConn then
-            B.slWheelConn = UIS.InputChanged:Connect(invisWheel)
-        end
-    end)
     B.spyLook = UIS.InputChanged:Connect(spyCamLook)
     B.spyKey = UIS.InputBegan:Connect(function(input)
         if not B.spyCam then return end
