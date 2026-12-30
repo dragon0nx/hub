@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.18  |  press J to open / close
-local HUB_VER = "v8.18"
+-- dragon0nx hub  |  v8.19  |  press J to open / close
+local HUB_VER = "v8.19"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2657,6 +2657,12 @@ function makeGhost()
     end)
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
+    -- the clone was made from the buried body, which carries the hub's own
+    -- camera lift: clear it here so Roblox's camera starts at the copy's head
+    pcall(function()
+        local ghum = g:FindFirstChildOfClass("Humanoid")
+        if ghum then ghum.CameraOffset = Vector3.zero end
+    end)
     pcall(invisTag, ghostHead or gRoot)
     B.ghostFor = LP.Character
     g.Parent = workspace
@@ -3157,6 +3163,12 @@ function invisStep(dt)
             end
         end
         if not B.spyTarget then
+            -- the dummy must sit at the same height as the real character does:
+            -- clear the camera lift it inherited from the buried body
+            local ghum = ghost:FindFirstChildOfClass("Humanoid")
+            if ghum and ghum.CameraOffset.Magnitude > 0.01 then
+                pcall(function() ghum.CameraOffset = Vector3.zero end)
+            end
             local subject = ghostSubject()
             if subject and Camera.CameraSubject ~= subject then
                 pcall(function() Camera.CameraSubject = subject end)
