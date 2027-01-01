@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.19  |  press J to open / close
-local HUB_VER = "v8.19"
+-- dragon0nx hub  |  v8.20  |  press J to open / close
+local HUB_VER = "v8.20"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -2657,6 +2657,13 @@ function makeGhost()
     end)
     ghost, ghostRoot = g, gRoot
     ghostHead = g:FindFirstChild("Head")
+    -- the copy turns to face the camera while shift locked, the way the real
+    -- character does; its own physics is switched off below, so this only
+    -- affects the direction the hub writes onto it
+    pcall(function()
+        local gh = g:FindFirstChildOfClass("Humanoid")
+        if gh then gh.AutoRotate = false end
+    end)
     -- the clone was made from the buried body, which carries the hub's own
     -- camera lift: clear it here so Roblox's camera starts at the copy's head
     pcall(function()
@@ -2742,9 +2749,13 @@ function shiftLockOn()
         end)
         if ok and v ~= nil then return v and true or false end
     end
-    -- backup: roblox locks the cursor to the middle of the screen for shift lock
+    -- backup: roblox locks the cursor to the middle of the screen for shift
+    -- lock. a mouse button on screen also leaves the cursor unlocked, so this
+    -- reading is only trusted when it clearly says locked; otherwise nil means
+    -- "could not read", and the shift key decides instead
     local ok2, mb = pcall(function() return UIS.MouseBehavior end)
-    return ok2 and mb == Enum.MouseBehavior.LockCenter
+    if ok2 and mb == Enum.MouseBehavior.LockCenter then return true end
+    return nil
 end
 
 -- the camera while invisible is Roblox's own: it orbits the copy above ground
@@ -2752,12 +2763,40 @@ end
 -- and the scroll wheel behave exactly as they do when the player is visible.
 -- this only marks whether shift lock is on, so the copy turns to face the
 -- camera the way the real body does
+-- the shift key itself: roblox toggles its own or shift lock with this key,
+-- and some games swap the camera module out, so the key edge is tracked here
+-- as the backup signal that shift lock is on while invisible
+pcall(function()
+    if B.shiftInputConn then B.shiftInputConn:Disconnect() end
+    B.shiftInputConn = UIS.InputBegan:Connect(function(input, processed)
+        local k = input.KeyCode
+        if k == Enum.KeyCode.LeftShift or k == Enum.KeyCode.RightShift then
+            B.shiftHeld = true
+        end
+    end)
+    if B.shiftInputEnd then B.shiftInputEnd:Disconnect() end
+    B.shiftInputEnd = UIS.InputEnded:Connect(function(input)
+        local k = input.KeyCode
+        if k == Enum.KeyCode.LeftShift or k == Enum.KeyCode.RightShift then
+            B.shiftHeld = false
+        end
+    end)
+end)
+
 function invisShiftStep()
     if B.freeCam or not B.invisActive or B.spyCam then
         B.invisShift = false
         return
     end
-    B.invisShift = shiftLockOn() and true or false
+    -- what roblox's own shift lock says. nil means the camera module could
+    -- not be read at all (a game swapped it) - only then does the key decide,
+    -- so a held shift can never disagree with the real shift lock
+    local sl = shiftLockOn()
+    if sl == nil then
+        B.invisShift = B.shiftHeld and true or false
+    else
+        B.invisShift = sl and true or false
+    end
 end
 
 -- what Roblox's own camera should orbit while invisible: the copy's Humanoid
@@ -3014,9 +3053,12 @@ function invisStep(dt)
     -- re-assert the focus lift every frame; a game camera script that writes
     -- the subject back to the humanoid gets the same view as the copy, and the
     -- hop rides along so jumping still looks like jumping
-    local wantOff = Vector3.new(0, (feet + off) - holdY, 0)
-    if (hum.CameraOffset - wantOff).Magnitude > 0.01 then
-        hum.CameraOffset = wantOff
+    -- the copy above ground is the camera subject, and a humanoid's
+    -- CameraOffset is added only in third person - in shift lock roblox skips
+    -- it. a lift left on either humanoid is what threw the view 12 studs into
+    -- the sky when shift lock was pressed, so both are held at zero here
+    if hum.CameraOffset.Magnitude > 0.01 then
+        hum.CameraOffset = Vector3.zero
     end
     if hum.JumpPower ~= 0 then pcall(function() hum.JumpPower = 0 end) end
     if hum.UseJumpPower == false and hum.JumpHeight ~= 0 then
@@ -3163,10 +3205,14 @@ function invisStep(dt)
             end
         end
         if not B.spyTarget then
-            -- the dummy must sit at the same height as the real character does:
-            -- clear the camera lift it inherited from the buried body
+            -- the copy is the camera's subject. roblox adds a humanoid's
+            -- CameraOffset only in third person and skips it in shift lock, so
+            -- any lift here would make the shift-lock view snap 12 studs up
+            -- into the sky the moment shift is pressed. keep it at zero: the
+            -- shift-lock camera then sits on the copy's head, exactly where the
+            -- normal camera sits when the player is visible
             local ghum = ghost:FindFirstChildOfClass("Humanoid")
-            if ghum and ghum.CameraOffset.Magnitude > 0.01 then
+            if ghum and ghum.CameraOffset.Magnitude > 0.0001 then
                 pcall(function() ghum.CameraOffset = Vector3.zero end)
             end
             local subject = ghostSubject()
@@ -3240,7 +3286,9 @@ function sinkEnd()
     local hum = c and c:FindFirstChildOfClass("Humanoid")
     if hum then
         hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
-        hum.CameraOffset = Vector3.new(0, 0, 0)
+        hum.CameraOffset = B.invisLiftBack or Vector3.zero
+        B.invisLiftBack = nil
+        pcall(function() hum.AutoRotate = true end)
         Camera.CameraSubject = hum
         if B.jumpPower0 ~= nil then
             pcall(function()
@@ -3444,7 +3492,13 @@ function setInvisible(on)
     end
 
     hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    hum.CameraOffset = Vector3.new(0, B.INV_DEPTH, 0)
+    -- the buried body is not the camera subject any more: the copy above
+    -- ground is. roblox's camera adds a humanoid's CameraOffset only in third
+    -- person and ignores it in shift lock, so leaving the lift on would make
+    -- the view jump 12 studs the moment shift lock turned on. zero it here,
+    -- at the same moment the body sinks, before the camera ever reads it
+    B.invisLiftBack = hum.CameraOffset
+    hum.CameraOffset = Vector3.zero
     Camera.CameraSubject = hum
 
     -- the buried body only walks: switching its own jump off means space hops
