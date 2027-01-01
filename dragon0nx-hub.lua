@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.21  |  press J to open / close
-local HUB_VER = "v8.21"
+-- dragon0nx hub  |  v8.22  |  press J to open / close
+local HUB_VER = "v8.22"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1733,7 +1733,6 @@ function startFly()
     -- that holds it at its depth). the invis step does all the flying.
     if B.invisActive then return end
     hum.PlatformStand = true
-    S.flyEmote = S.emoteActive
 
     flyBV = Instance.new("BodyVelocity")
     flyBV.Name = "dragon0nxFly"
@@ -3401,10 +3400,22 @@ function sinkEnd()
     end
 end
 
+-- while flying, a fresh space press is the jump: it ends an emote (and
+-- nothing else does - plain WASD flight and rising on held space keep it)
+function flyHop()
+    if S.emoteActive ~= nil then
+        S.emoteActive = nil
+        S.stopEmote()
+        return true
+    end
+    return false
+end
+
 -- one hop per press: the copy up top jumps like a normal jump, the body down
 -- the hole only walks (and has a lid over its head so it stays down there)
 function invisHop()
-    if not B.invisActive or S.flying then return end
+    if not B.invisActive then return end
+    if S.flying then return flyHop() end
     -- the Infinite Jump card lets the copy keep hopping in mid-air, one
     -- normal-height jump per fresh press, exactly like the card does on the
     -- real body
@@ -7176,11 +7187,9 @@ S.watchEmote = function()
         local h = humanoid()
         if not h then return end
         if S.flying then
-            -- in the air the only thing that ends an emote is a jump
-            if B.gVy and B.gVy > 1 then
-                S.emoteActive = nil
-                S.stopEmote()
-            end
+            -- in the air the only thing that ends an emote is a fresh space
+            -- press, and that is counted where the space key is read: flying
+            -- with WASD or rising on held space never touches the emote
             return
         end
         -- real walk input only: residual velocity after a jump was lighting
