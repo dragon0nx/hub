@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.23  |  press J to open / close
-local HUB_VER = "v8.23"
+-- Onyx hub  |  v8.24  |  press J to open / close
+local HUB_VER = "v8.24"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -576,7 +576,7 @@ B.logoText.BackgroundTransparency = 1
 B.logoText.Font = Enum.Font.GothamBold
 B.logoText.TextSize = 12
 B.logoText.TextColor3 = CLR.pink
-B.logoText.Text = "d"
+B.logoText.Text = "o"
 B.logoText.Parent = B.logo
 B.logoText.ZIndex = 6
 
@@ -589,30 +589,9 @@ B.brand.TextSize = 13
 B.brand.TextXAlignment = Enum.TextXAlignment.Left
 B.brand.TextColor3 = CLR.txt
 B.brand.TextTruncate = Enum.TextTruncate.AtEnd
--- the header shows whoever is running the hub, not a fixed name
-local function runnerName()
-    local me = Players.LocalPlayer
-    if me then
-        local dn = me.DisplayName
-        if dn and dn ~= "" then return dn end
-        if me.Name and me.Name ~= "" then return me.Name end
-    end
-    return nil
-end
-B.brand.Text = runnerName() or "dragon0nx"
-if not Players.LocalPlayer then
-    -- loaded before the local player existed: fill it in as soon as it does
-    task.spawn(function()
-        for _ = 1, 100 do
-            local n = runnerName()
-            if n then
-                B.brand.Text = n
-                return
-            end
-            task.wait(0.1)
-        end
-    end)
-end
+-- the hub's own name, fixed (no longer the runner's display name)
+local HUB_NAME = "Onyx"
+B.brand.Text = HUB_NAME
 B.brand.Parent = U.header
 B.brand.ZIndex = 5
 
@@ -5035,7 +5014,7 @@ B.welcome.Font = Enum.Font.GothamBold
 B.welcome.TextSize = 15
 B.welcome.TextXAlignment = Enum.TextXAlignment.Left
 B.welcome.TextColor3 = CLR.txt
-B.welcome.Text = "dragon0nx hub"
+B.welcome.Text = "Onyx"
 B.welcome.Parent = B.titleBox
 
 sub = Instance.new("TextLabel")
@@ -12126,7 +12105,7 @@ S.authBuildLock = function()
     dl.Font = Enum.Font.GothamBold
     dl.TextSize = 18
     dl.TextColor3 = CLR.pink
-    dl.Text = "d"
+    dl.Text = "o"
     dl.Parent = logo
 
     local title = Instance.new("TextLabel")
@@ -12137,7 +12116,7 @@ S.authBuildLock = function()
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = CLR.txt
-    title.Text = "dragon0nx"
+    title.Text = "Onyx"
     title.Parent = lk
 
     local who = Instance.new("TextLabel")
@@ -12161,7 +12140,7 @@ S.authBuildLock = function()
     S.lockStat.TextXAlignment = Enum.TextXAlignment.Left
     S.lockStat.TextYAlignment = Enum.TextYAlignment.Top
     S.lockStat.TextColor3 = CLR.txt
-    S.lockStat.Text = "waiting for dragon0nx to let you in..."
+    S.lockStat.Text = "waiting for Onyx to let you in..."
     S.lockStat.Parent = lk
 
     S.lockSub = Instance.new("TextLabel")
@@ -12194,7 +12173,7 @@ S.authPoll = function()
     local d = S.authDecode(S.authHttp("GET", S.authRoot .. "/" .. S.authNS .. "/status"))
     if not d then
         if not S.authOK then
-            S.authFace("waiting for dragon0nx to let you in...", "approval list is not answering - still trying", CLR.txt)
+            S.authFace("waiting for Onyx to let you in...", "approval list is not answering - still trying", CLR.txt)
         end
         return
     end
@@ -12212,14 +12191,14 @@ S.authPoll = function()
             S.authOK = false
             if U.win then U.win.Visible = false end
             pcall(function() if profPanel then profPanel.Visible = false end end)
-            S.authFace("dragon0nx has taken it away", "ask them for access again - this box checks on its own", CLR.red)
+            S.authFace("Onyx has taken it away", "ask them for access again - this box checks on its own", CLR.red)
             print("dragon0nx: access taken away")
         else
-            S.authFace("not accepted", "dragon0nx has not let you in - still watching for the check mark", CLR.red)
+            S.authFace("not accepted", "Onyx has not let you in - still watching for the check mark", CLR.red)
         end
     else
         if not S.authOK then
-            S.authFace("waiting for dragon0nx to let you in...", "this box unlocks the second they press the check mark", CLR.txt)
+            S.authFace("waiting for Onyx to let you in...", "this box unlocks the second they press the check mark", CLR.txt)
         end
     end
 end
@@ -12244,7 +12223,7 @@ S.authDeny = function()
         if S.authBuildLock then pcall(S.authBuildLock) end
     end
     if S.lockFrame then S.lockFrame.Visible = true end
-    S.authFace("not accepted", "dragon0nx has not let you in - still watching for the check mark", CLR.red)
+    S.authFace("not accepted", "Onyx has not let you in - still watching for the check mark", CLR.red)
 end
 
 S.authStart = function()
