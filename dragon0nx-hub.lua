@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.20  |  press J to open / close
-local HUB_VER = "v8.20"
+-- dragon0nx hub  |  v8.21  |  press J to open / close
+local HUB_VER = "v8.21"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1712,6 +1712,7 @@ function stopFly()
     if flyBV then flyBV:Destroy() flyBV = nil end
     if flyBG then flyBG:Destroy() flyBG = nil end
     B.gDash = nil
+    S.flyEmote = nil
     local c = LP.Character
     if c and not B.invisActive then
         local h = c:FindFirstChildOfClass("Humanoid")
@@ -1732,6 +1733,7 @@ function startFly()
     -- that holds it at its depth). the invis step does all the flying.
     if B.invisActive then return end
     hum.PlatformStand = true
+    S.flyEmote = S.emoteActive
 
     flyBV = Instance.new("BodyVelocity")
     flyBV.Name = "dragon0nxFly"
@@ -3421,6 +3423,10 @@ function invisHop()
     end
     if v < 20 then v = 20 end
     if v > 140 then v = 140 end
+    if S.emoteActive ~= nil then
+        S.emoteActive = nil
+        S.stopEmote()
+    end
     B.gJumpYaw = B.gYaw
     B.gVy = v
     B.gGrounded = false
@@ -7169,6 +7175,14 @@ S.watchEmote = function()
         if track and S.emoteTrack ~= track then return end
         local h = humanoid()
         if not h then return end
+        if S.flying then
+            -- in the air the only thing that ends an emote is a jump
+            if B.gVy and B.gVy > 1 then
+                S.emoteActive = nil
+                S.stopEmote()
+            end
+            return
+        end
         -- real walk input only: residual velocity after a jump was lighting
         -- this up and stopping emotes that had barely begun
         local moving = h.MoveDirection.Magnitude > 0.1
@@ -7236,11 +7250,9 @@ S.playEmote = function(chip, id)
         say("no character")
         return
     end
-    if S.flying then
-        say("not while flying")
-        return
-    end
-    if hum:GetState() == Enum.HumanoidStateType.Freefall then
+    -- flying: an emote is allowed and it stays for the whole flight. the
+    -- flight loop parks the humanoid, so its own ground/fall test is skipped
+    if not S.flying and hum:GetState() == Enum.HumanoidStateType.Freefall then
         say("stand on the ground to emote")
         return
     end
