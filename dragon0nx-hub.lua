@@ -1,5 +1,5 @@
--- dragon0nx hub  |  v8.22  |  press J to open / close
-local HUB_VER = "v8.22"
+-- dragon0nx hub  |  v8.23  |  press J to open / close
+local HUB_VER = "v8.23"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -1072,6 +1072,10 @@ S.saveSettings = function()
     table.insert(lines, "freecam=" .. (B.freeCam and "1" or "0"))
     table.insert(lines, "zoom=" .. (B.zoomOn and "1" or "0"))
     table.insert(lines, "zoomm=" .. tostring(B.zoomMult or 2))
+    if type(wpSaveLine) == "function" then
+        local wline = wpSaveLine()
+        if wline and wline ~= "" then table.insert(lines, "wps=" .. wline) end
+    end
     local text = table.concat(lines, string.char(10))
     _G[S.memKey] = text
     if S.haveWrite then
@@ -4927,7 +4931,7 @@ end
 -- S.pages -------------------------------------------------------------
 S.owner = (string.find(string.lower(LP.Name), "dragon0nx", 1, true) ~= nil)
 S.locked = false
-S.pages = { "favorites", "movement", "character", "visuals", "players", "settings" }
+S.pages = { "favorites", "movement", "character", "visuals", "players", "waypoints", "settings" }
 if S.owner then table.insert(S.pages, "dev") end
 S.pageViews = {}
 S.navRows = {}
@@ -4958,7 +4962,7 @@ for i = 1, #S.pages do
     local pname = S.pages[i]
     local ICON = {
         favorites = "*", movement = "~", character = "@",
-        visuals = "*", players = "o", settings = "=",
+        visuals = "*", players = "o", settings = "=", waypoints = "#",
     }
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(1, 0, 0, 30)
@@ -11403,6 +11407,323 @@ task.spawn(function()
         if S.booted and U.win and S.saveSettings then pcall(S.saveSettings) end
     end
 end)
+
+-- WAYPOINTS page ----------------------------------------------------
+-- save the spot you are standing on under a name, jump back to it later and
+-- delete it when you are done. every game keeps its own list, and the list
+-- lives in the same settings file as the rest of the hub so it is still
+-- there after a respawn, a rejoin or a reload.
+B.wps = {}
+B.wpPage = newPage("waypoints")
+
+B.wpBox = Instance.new("ScrollingFrame")
+B.wpBox.Name = "Box"
+B.wpBox.Size = UDim2.new(1, 0, 1, 0)
+B.wpBox.BackgroundTransparency = 1
+B.wpBox.BorderSizePixel = 0
+B.wpBox.ScrollBarThickness = 3
+B.wpBox.ScrollBarImageColor3 = CLR.line
+B.wpBox.CanvasSize = UDim2.new(0, 0, 0, 0)
+B.wpBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+B.wpBox.Parent = B.wpPage
+pad(B.wpBox, 0, 0, 6, 20)
+list(B.wpBox, 7)
+
+heading("save this spot", B.wpBox)
+
+B.wpRow = Instance.new("Frame")
+B.wpRow.Size = UDim2.new(1, 0, 0, 32)
+B.wpRow.BackgroundTransparency = 1
+B.wpRow.Parent = B.wpBox
+
+B.wpName = Instance.new("TextBox")
+B.wpName.Size = UDim2.new(1, -110, 1, 0)
+B.wpName.BackgroundColor3 = CLR.card
+B.wpName.BackgroundTransparency = 0.2
+B.wpName.BorderSizePixel = 0
+B.wpName.Font = Enum.Font.Gotham
+B.wpName.TextSize = 12
+B.wpName.TextColor3 = CLR.txt
+B.wpName.PlaceholderColor3 = Color3.fromRGB(204, 198, 222)
+B.wpName.PlaceholderText = "name this spot..."
+B.wpName.Text = ""
+B.wpName.ClearTextOnFocus = false
+B.wpName.TextXAlignment = Enum.TextXAlignment.Left
+B.wpName.Parent = B.wpRow
+corner(B.wpName, 8)
+pad(B.wpName, 10, 0, 8, 0)
+table.insert(S.themed, B.wpName)
+
+B.wpSave = Instance.new("TextButton")
+B.wpSave.Size = UDim2.fromOffset(100, 32)
+B.wpSave.Position = UDim2.new(1, -100, 0, 0)
+B.wpSave.BackgroundColor3 = CLR.card
+B.wpSave.BackgroundTransparency = 0.15
+B.wpSave.BorderSizePixel = 0
+B.wpSave.AutoButtonColor = false
+B.wpSave.Font = Enum.Font.GothamBold
+B.wpSave.TextSize = 11
+B.wpSave.TextColor3 = CLR.txt
+B.wpSave.Text = "save spot"
+B.wpSave.Parent = B.wpRow
+corner(B.wpSave, 8)
+table.insert(S.themed, B.wpSave)
+table.insert(S.themedLines, stroke(B.wpSave, CLR.line, 1))
+
+heading("your waypoints", B.wpBox)
+
+B.wpNote = Instance.new("TextLabel")
+B.wpNote.Size = UDim2.new(1, 0, 0, 32)
+B.wpNote.BackgroundTransparency = 1
+B.wpNote.Font = Enum.Font.Gotham
+B.wpNote.TextSize = 11
+B.wpNote.TextWrapped = true
+B.wpNote.TextXAlignment = Enum.TextXAlignment.Left
+B.wpNote.TextYAlignment = Enum.TextYAlignment.Top
+B.wpNote.TextColor3 = CLR.muted
+B.wpNote.Text = "no waypoints in this game yet - stand where you want to go, type a name above and press save spot"
+B.wpNote.Parent = B.wpBox
+
+B.wpList = Instance.new("Frame")
+B.wpList.Size = UDim2.new(1, 0, 0, 0)
+B.wpList.AutomaticSize = Enum.AutomaticSize.Y
+B.wpList.BackgroundTransparency = 1
+B.wpList.BorderSizePixel = 0
+B.wpList.Parent = B.wpBox
+list(B.wpList, 6)
+
+function wpHere()
+    local out = {}
+    for _, w in ipairs(B.wps) do
+        if w.p == nil or w.p == game.PlaceId then table.insert(out, w) end
+    end
+    return out
+end
+
+function wpSaveLine()
+    if not B.wps or #B.wps == 0 then return "" end
+    local out = {}
+    for _, w in ipairs(B.wps) do
+        table.insert(out, {
+            n = tostring(w.n or "waypoint"),
+            p = tonumber(w.p) or game.PlaceId,
+            x = math.floor((tonumber(w.x) or 0) * 100) / 100,
+            y = math.floor((tonumber(w.y) or 0) * 100) / 100,
+            z = math.floor((tonumber(w.z) or 0) * 100) / 100,
+            r = math.floor((tonumber(w.r) or 0) * 1000) / 1000,
+        })
+    end
+    local ok, s = pcall(function() return B.HS:JSONEncode(out) end)
+    if ok and type(s) == "string" then return s end
+    return ""
+end
+
+function wpLoad()
+    B.wps = {}
+    local raw = S.saved and S.saved.wps
+    if not raw or raw == "" then return end
+    local ok, arr = pcall(function() return B.HS:JSONDecode(raw) end)
+    if not ok or type(arr) ~= "table" then return end
+    for _, e in ipairs(arr) do
+        if type(e) == "table" then
+            local x, y, z = tonumber(e.x), tonumber(e.y), tonumber(e.z)
+            if x and y and z then
+                local nm = tostring(e.n or "waypoint")
+                nm = string.gsub(nm, "[%c]", " ")
+                if #nm > 22 then nm = string.sub(nm, 1, 22) end
+                table.insert(B.wps, {
+                    n = nm, p = tonumber(e.p) or game.PlaceId,
+                    x = x, y = y, z = z, r = tonumber(e.r) or 0,
+                })
+            end
+        end
+    end
+end
+
+function wpPruneThemed()
+    for i = #S.themed, 1, -1 do
+        local v = S.themed[i]
+        if typeof(v) == "Instance" and v.Parent == nil then table.remove(S.themed, i) end
+    end
+    for i = #S.themedLines, 1, -1 do
+        local v = S.themedLines[i]
+        if typeof(v) == "Instance" and v.Parent == nil then table.remove(S.themedLines, i) end
+    end
+end
+
+function wpRefresh()
+    for _, ch in ipairs(B.wpList:GetChildren()) do
+        if not ch:IsA("UIListLayout") then ch:Destroy() end
+    end
+    pcall(wpPruneThemed)
+    local here = wpHere()
+    B.wpNote.Visible = (#here == 0)
+    for _, w in ipairs(here) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 38)
+        row.BackgroundColor3 = CLR.card
+        row.BackgroundTransparency = 0.15
+        row.BorderSizePixel = 0
+        row.Parent = B.wpList
+        corner(row, 8)
+        table.insert(S.themed, row)
+        table.insert(S.themedLines, stroke(row, CLR.line, 1))
+
+        local nl = Instance.new("TextLabel")
+        nl.Size = UDim2.new(1, -140, 0, 16)
+        nl.Position = UDim2.fromOffset(12, 3)
+        nl.BackgroundTransparency = 1
+        nl.Font = Enum.Font.GothamBold
+        nl.TextSize = 12
+        nl.TextXAlignment = Enum.TextXAlignment.Left
+        nl.TextColor3 = CLR.txt
+        nl.TextTruncate = Enum.TextTruncate.AtEnd
+        nl.Text = tostring(w.n)
+        nl.Parent = row
+
+        local cl = Instance.new("TextLabel")
+        cl.Size = UDim2.new(1, -140, 0, 14)
+        cl.Position = UDim2.fromOffset(12, 19)
+        cl.BackgroundTransparency = 1
+        cl.Font = Enum.Font.Gotham
+        cl.TextSize = 10
+        cl.TextXAlignment = Enum.TextXAlignment.Left
+        cl.TextColor3 = CLR.muted
+        cl.Text = "x " .. tostring(math.floor(w.x + 0.5)) .. "   y " .. tostring(math.floor(w.y + 0.5)) .. "   z " .. tostring(math.floor(w.z + 0.5))
+        cl.Parent = row
+
+        local tp = Instance.new("TextButton")
+        tp.Size = UDim2.fromOffset(56, 28)
+        tp.Position = UDim2.new(1, -126, 0, 5)
+        tp.BackgroundColor3 = CLR.card
+        tp.BackgroundTransparency = 0.05
+        tp.BorderSizePixel = 0
+        tp.AutoButtonColor = false
+        tp.Font = Enum.Font.GothamBold
+        tp.TextSize = 11
+        tp.TextColor3 = CLR.txt
+        tp.Text = "tp"
+        tp.Parent = row
+        corner(tp, 7)
+        table.insert(S.themed, tp)
+        table.insert(S.themedLines, stroke(tp, CLR.line, 1))
+        tp.MouseButton1Click:Connect(function() wpGo(w) end)
+
+        local del = Instance.new("TextButton")
+        del.Size = UDim2.fromOffset(64, 28)
+        del.Position = UDim2.new(1, -66, 0, 5)
+        del.BackgroundColor3 = CLR.card
+        del.BackgroundTransparency = 0.05
+        del.BorderSizePixel = 0
+        del.AutoButtonColor = false
+        del.Font = Enum.Font.GothamBold
+        del.TextSize = 11
+        del.TextColor3 = CLR.muted
+        del.Text = "delete"
+        del.Parent = row
+        corner(del, 7)
+        table.insert(S.themed, del)
+        table.insert(S.themedLines, stroke(del, CLR.line, 1))
+        local armed = false
+        del.MouseButton1Click:Connect(function()
+            if not armed then
+                armed = true
+                del.Text = "sure?"
+                del.TextColor3 = CLR.red
+                task.delay(3, function()
+                    if armed and del.Parent then
+                        armed = false
+                        del.Text = "delete"
+                        del.TextColor3 = CLR.muted
+                    end
+                end)
+                return
+            end
+            wpDelete(w)
+        end)
+    end
+end
+
+function wpAdd(rawName)
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then say("no character", false) return end
+    if #B.wps >= 40 then say("waypoint list is full (40)", false) return end
+    local nm = tostring(rawName or "")
+    nm = string.gsub(nm, "[%c]", " ")
+    nm = string.match(nm, "^%s*(.-)%s*$") or ""
+    if #nm > 22 then nm = string.sub(nm, 1, 22) end
+    if nm == "" then
+        local used = {}
+        for _, w in ipairs(B.wps) do used[string.lower(tostring(w.n or ""))] = true end
+        local k = 1
+        while used["waypoint " .. tostring(k)] do k = k + 1 end
+        nm = "waypoint " .. tostring(k)
+    end
+    local x, y, z = root.Position.X, root.Position.Y, root.Position.Z
+    if B.invisActive then
+        y = B.invisBaseY or ((B.invisHoldY or y) + (B.INV_DEPTH or 0))
+    end
+    local lk = root.CFrame.LookVector
+    local yaw = 0
+    if lk.X * lk.X + lk.Z * lk.Z > 0.0001 then yaw = math.atan2(-lk.X, -lk.Z) end
+    table.insert(B.wps, { n = nm, p = game.PlaceId, x = x, y = y, z = z, r = yaw })
+    B.wpName.Text = ""
+    if S.saveSettings then pcall(S.saveSettings) end
+    pcall(wpRefresh)
+    say("saved waypoint: " .. nm, true)
+end
+
+function wpGo(w)
+    if not w then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then say("no character", false) return end
+    -- the hooks that pin the body do not survive a jump, so let each of
+    -- them put the body back down first and then move to the saved spot
+    if B.invisActive then pcall(function() setInvisible(false) end) end
+    if S.flying then pcall(stopFly) end
+    if B.mvClear then pcall(B.mvClear) end
+    c = LP.Character
+    root = c and c:FindFirstChild("HumanoidRootPart")
+    if not root then say("no character", false) return end
+    local cf = CFrame.new(w.x, w.y, w.z) * CFrame.Angles(0, tonumber(w.r) or 0, 0)
+    local moved = false
+    if c.PivotTo then moved = pcall(function() c:PivotTo(cf) end) end
+    if not moved then moved = pcall(function() root.CFrame = cf end) end
+    if moved then
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+    say(moved and ("teleported to " .. tostring(w.n)) or "teleport failed - try again", moved)
+end
+
+function wpDelete(w)
+    for i, v in ipairs(B.wps) do
+        if v == w then table.remove(B.wps, i) break end
+    end
+    if S.saveSettings then pcall(S.saveSettings) end
+    pcall(wpRefresh)
+    say("waypoint deleted", true)
+end
+
+B.wpSave.MouseButton1Click:Connect(function() wpAdd(B.wpName.Text) end)
+B.wpName.FocusLost:Connect(function(enter)
+    if enter then wpAdd(B.wpName.Text) end
+end)
+
+wpLoad()
+pcall(wpRefresh)
+
+-- the list is rebuilt every time the tab is opened, so a spot added or
+-- deleted from anywhere else (or in another game) never shows stale rows
+local wpShowPage = showPage
+function showPage(name)
+    wpShowPage(name)
+    if name == "waypoints" then pcall(wpRefresh) end
+end
 
 -- DEV page (owner only) ---------------------------------------------
 S.peers = {}
