@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.24  |  press J to open / close
-local HUB_VER = "v8.24"
+-- Onyx hub  |  v8.25  |  press J to open / close
+local HUB_VER = "v8.25"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -11658,8 +11658,18 @@ function wpGo(w)
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     if not root then say("no character", false) return end
+    -- remember every cheat that is on, so each one can go straight back on
+    -- at the spot we land on instead of being left switched off
+    local wasInvis = B.invisActive and true or false
+    local wasFly = S.flying and true or false
+    local wasSpy = B.spyTarget
+    local wasMv = {}
+    for p, st in pairs(B.mv or {}) do
+        table.insert(wasMv, { p = p, kind = st.kind })
+    end
     -- the hooks that pin the body do not survive a jump, so let each of
     -- them put the body back down first and then move to the saved spot
+    if wasSpy then pcall(stopSpy, false) end
     if B.invisActive then pcall(function() setInvisible(false) end) end
     if S.flying then pcall(stopFly) end
     if B.mvClear then pcall(B.mvClear) end
@@ -11675,6 +11685,17 @@ function wpGo(w)
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
         end)
+        -- everything that was on goes straight back on at the new spot:
+        -- orbit / sit / scare / backpack first, then spy, then invisible,
+        -- and the fly card last so the new body is the one that flies
+        if #wasMv > 0 then
+            for _, e in ipairs(wasMv) do pcall(mvStart, e.p, e.kind, true) end
+        elseif wasSpy then
+            pcall(startSpy, wasSpy)
+        elseif wasInvis then
+            pcall(setInvisible, true)
+        end
+        if wasFly then pcall(startFly) end
     end
     say(moved and ("teleported to " .. tostring(w.n)) or "teleport failed - try again", moved)
 end
