@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.25  |  press J to open / close
-local HUB_VER = "v8.25"
+-- Onyx hub  |  v8.26  |  press J to open / close
+local HUB_VER = "v8.26"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4804,6 +4804,266 @@ function setAirWalk(on)
     end)
 end
 
+-- spider walk --------------------------------------------------------
+-- Walk on any face like it is the floor: one ray looks at the wall in front
+-- and one looks under the feet, the body is turned so its feet sit on that
+-- face, and the movement is pushed along the face you stand on. Walking
+-- into a wall carries you up it, over the top edge and onto the ceiling.
+local spiderConn, spiderKeyConn
+B.spiderOn = false
+B.spiderUp = Vector3.yAxis
+B.spiderLook = nil
+B.spiderChar = nil
+B.spiderAir = false
+B.spiderAirUntil = 0
+B.spiderStand = nil
+local spiderPrevAuto = nil
+local spiderRay = RaycastParams.new()
+spiderRay.FilterType = Enum.RaycastFilterType.Exclude
+spiderRay.IgnoreWater = true
+
+-- the smallest turn that takes one direction onto another (rotation only)
+local function spiderTurnCF(a, b)
+    local dot = math.clamp(a.Unit:Dot(b.Unit), -1, 1)
+    if dot > 0.99995 then return CFrame.new() end
+    if dot < -0.99995 then
+        local axis = a:Cross(Vector3.xAxis)
+        if axis.Magnitude < 1e-3 then axis = a:Cross(Vector3.zAxis) end
+        return CFrame.fromAxisAngle(axis.Unit, math.pi)
+    end
+    return CFrame.fromAxisAngle(a:Cross(b).Unit, math.acos(dot))
+end
+
+local function spiderFree(hum)
+    return S.flying or B.invisActive or B.freeCam or B.spyCam or B.dashing
+        or B.shadowTarget or hum.PlatformStand or hum.Sit
+end
+
+local function spiderStep(dt)
+    if not B.spiderOn then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then return end
+    if B.spiderChar ~= c then
+        B.spiderChar = c
+        B.spiderUp = Vector3.yAxis
+        B.spiderLook = nil
+        B.spiderAir = false
+    end
+    -- another card is driving the body: leave it to them
+    if spiderFree(hum) then return end
+
+    spiderRay.FilterDescendantsInstances = { c }
+
+    local up = B.spiderUp
+    local look = B.spiderLook
+    if not look then
+        local lv = root.CFrame.LookVector
+        look = lv - up * lv:Dot(up)
+        if look.Magnitude < 0.01 then look = root.CFrame.RightVector end
+        look = look.Unit
+        B.spiderLook = look
+    end
+
+    local pos = root.Position
+
+    -- the face in front (a wall to climb) or the face under the feet
+    local target, strong = nil, false
+    local ahead = workspace:Raycast(pos, look * 2.6, spiderRay)
+    if ahead then
+        local d = ahead.Normal:Dot(up)
+        if d < 0.85 and d > -0.6 then
+            target, strong = ahead.Normal, true
+        end
+    end
+    if not target then
+        local u0 = workspace:Raycast(pos, -up * 8, spiderRay)
+        if u0 and u0.Normal:Dot(up) > 0.5 then target = u0.Normal end
+    end
+    if target then
+        local q = spiderTurnCF(up, target)
+        local k = math.clamp(dt * (strong and 18 or 12), 0, 1)
+        if k < 1 then q = CFrame.new():Lerp(q, k) end
+        up = (q * up).Unit
+        look = (q * look).Unit
+        look = look - up * look:Dot(up)
+        if look.Magnitude < 0.01 then look = Vector3.new(0, 0, -1) end
+        look = look.Unit
+        B.spiderUp = up
+        B.spiderLook = look
+    end
+
+    -- how high the root sits when standing on a face
+    local standoff = B.spiderStand or ((hum.HipHeight or 2) + root.Size.Y * 0.5)
+
+    -- what WASD is asking for, laid flat on the face you stand on.
+    -- the camera is the reference: its look is laid onto the face (on a wall
+    -- that is the way you were already walking), and when the camera looks
+    -- straight at the face - where its look cannot be laid flat - the
+    -- camera's own up is used, so on a wall W is always up, S back down and
+    -- A/D sideways along it.
+    local md = hum.MoveDirection
+    local moveDir, mag = nil, 0
+    if md.Magnitude > 0.05 then
+        mag = math.min(1, md.Magnitude)
+        local camCF = Camera.CFrame
+        local cl, cr, cu = camCF.LookVector, camCF.RightVector, camCF.UpVector
+        local flatLook = Vector3.new(cl.X, 0, cl.Z)
+        if flatLook.Magnitude < 0.05 then flatLook = Vector3.new(0, 0, -1) end
+        flatLook = flatLook.Unit
+        local flatRight = Vector3.new(cr.X, 0, cr.Z)
+        if flatRight.Magnitude < 0.05 then flatRight = Vector3.new(-flatLook.Z, 0, flatLook.X) end
+        flatRight = flatRight.Unit
+        local axF = md:Dot(flatLook)
+        local axR = md:Dot(flatRight)
+
+        local fwd = cl - up * cl:Dot(up)
+        if fwd.Magnitude < 0.25 then
+            fwd = cu - up * cu:Dot(up)
+        end
+        if fwd.Magnitude < 0.05 then fwd = look end
+        fwd = fwd.Unit
+        local rgt = cr - up * cr:Dot(up)
+        if rgt.Magnitude < 0.05 then rgt = fwd:Cross(up) end
+        if rgt.Magnitude < 0.05 then rgt = Vector3.new(1, 0, 0) end
+        rgt = rgt.Unit
+
+        local want = fwd * axF + rgt * axR
+        want = want - up * want:Dot(up)
+        if want.Magnitude > 0.05 then
+            moveDir = want.Unit
+        elseif math.abs(axF) > 0.05 then
+            moveDir = axF > 0 and look or -look
+        end
+    end
+
+    -- face where you walk, the way the normal Roblox turn does
+    if moveDir then
+        local ang = math.acos(math.clamp(look:Dot(moveDir), -1, 1))
+        if ang > 0.02 then
+            local q = spiderTurnCF(look, moveDir)
+            local k = math.clamp(dt * 12, 0, 1)
+            if k < 1 then q = CFrame.new():Lerp(q, k) end
+            local nl = q * look
+            nl = nl - up * nl:Dot(up)
+            if nl.Magnitude > 0.01 then
+                look = nl.Unit
+                B.spiderLook = look
+            end
+        end
+    end
+
+    -- in the air after a jump: let the jump finish before grabbing the face
+    if B.spiderAir then
+        local u2 = workspace:Raycast(pos, -up * 12, spiderRay)
+        local d2 = u2 and (pos - u2.Position):Dot(up) or 999
+        if d2 <= standoff + 0.4 or os.clock() > (B.spiderAirUntil or 0) then
+            B.spiderAir = false
+        end
+    end
+
+    local newPos = pos
+    if not B.spiderAir then
+        local under = workspace:Raycast(pos, -up * 8, spiderRay)
+        if under then
+            local dist = (pos - under.Position):Dot(up)
+            local corr = math.clamp(standoff - dist, -1.5, 1.5)
+            if math.abs(corr) > 0.005 then newPos = pos + up * corr end
+        end
+    end
+
+    pcall(function()
+        root.CFrame = CFrame.lookAt(newPos, newPos + look, up)
+        if not B.spiderAir then
+            local speed = hum.WalkSpeed
+            if speed <= 0 then speed = 16 end
+            root.AssemblyLinearVelocity = moveDir and (moveDir * (speed * mag)) or Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+end
+
+local spiderErrs = 0
+local function spiderStepSafe(dt)
+    local ok, err = pcall(spiderStep, dt)
+    if not ok then
+        spiderErrs = spiderErrs + 1
+        if spiderErrs <= 3 then print("dragon0nx: spider walk - " .. tostring(err)) end
+    end
+end
+
+-- space: push off the face you are standing on, the normal way
+local function spiderJump()
+    if not B.spiderOn or B.spiderAir then return end
+    local c = LP.Character
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then return end
+    if spiderFree(hum) then return end
+    local sp = 50
+    if hum.UseJumpPower then
+        sp = hum.JumpPower or 50
+    else
+        sp = math.sqrt(2 * workspace.Gravity * math.max(hum.JumpHeight or 7.2, 1))
+    end
+    sp = math.clamp(sp, 20, 250)
+    B.spiderAir = true
+    B.spiderAirUntil = os.clock() + 1.4
+    pcall(function()
+        root.AssemblyLinearVelocity = B.spiderUp * sp
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+end
+
+function setSpiderWalk(on)
+    if spiderConn then pcall(function() spiderConn:Disconnect() end) spiderConn = nil end
+    if spiderKeyConn then pcall(function() spiderKeyConn:Disconnect() end) spiderKeyConn = nil end
+    B.spiderOn = on and true or false
+    local c = LP.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    local root = c and c:FindFirstChild("HumanoidRootPart")
+    if on then
+        B.spiderChar = c
+        B.spiderUp = Vector3.yAxis
+        B.spiderLook = nil
+        B.spiderAir = false
+        -- the height the body really stands at over a floor, measured once
+        B.spiderStand = nil
+        if root then
+            local rp = RaycastParams.new()
+            rp.FilterType = Enum.RaycastFilterType.Exclude
+            rp.FilterDescendantsInstances = { c }
+            local hit = workspace:Raycast(root.Position, -Vector3.yAxis * 10, rp)
+            if hit and hit.Normal.Y > 0.9 then
+                local d = (root.Position - hit.Position):Dot(Vector3.yAxis)
+                if d > 1 and d < 6 then B.spiderStand = d end
+            end
+        end
+        if hum then
+            spiderPrevAuto = hum.AutoRotate
+            pcall(function() hum.AutoRotate = false end)
+            pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false) end)
+        end
+        spiderConn = RunService.RenderStepped:Connect(spiderStepSafe)
+        spiderKeyConn = UIS.InputBegan:Connect(function(input)
+            if not B.spiderOn then return end
+            if input.KeyCode ~= Enum.KeyCode.Space and input.KeyCode ~= Enum.KeyCode.ButtonA then return end
+            if UIS:GetFocusedTextBox() then return end
+            spiderJump()
+        end)
+    else
+        if hum then
+            pcall(function() hum.AutoRotate = (spiderPrevAuto == nil) and true or spiderPrevAuto end)
+            pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true) end)
+        end
+        B.spiderLook = nil
+        B.spiderUp = Vector3.yAxis
+        B.spiderAir = false
+        B.spiderChar = nil
+    end
+end
+
 -- visuals -----------------------------------------------------------
 local brightConn
 local oldBright
@@ -5053,7 +5313,7 @@ function tileRow()
     return holder
 end
 
-local nocRow, ctRow, airRow, dashRow
+local nocRow, ctRow, airRow, dashRow, spiderRow
 local flySpeedRow, speedRow
 local ragRow, flyRow, brightRow, espRow, styleRow, roundRow, bubbleRow
 
@@ -5251,6 +5511,15 @@ airRow = card("Air Walk", "OFF", function()
     setAirWalk(on)
     mark(airRow, on and "ON" or "OFF", on)
     say(on and "air walk on - floor under your feet" or "air walk off", on)
+end)
+
+spiderRow = card("Spider Walk", "OFF", function()
+    local on = spiderRow:GetAttribute("on")
+    on = not on
+    spiderRow:SetAttribute("on", on)
+    setSpiderWalk(on)
+    mark(spiderRow, on and "ON" or "OFF", on)
+    say(on and "spider walk on - walk on any surface" or "spider walk off", on)
 end)
 
 -- infinite jump ------------------------------------------------------
@@ -6825,6 +7094,7 @@ function stopAll()
     off(function() setNoclip(false) end)
     off(function() setClickTP(false) end)
     off(function() setAirWalk(false) end)
+    off(function() setSpiderWalk(false) end)
     off(function() setInfJump(false) end)
     off(function() setFaceMe(false) end)
     off(function() setZoomX2(false) end)
@@ -6837,7 +7107,7 @@ function stopAll()
     B.espSolo = {}
     B.hitboxOn = false
     for _, key in ipairs({
-        "fly", "noclip", "click tp", "air walk", "infinite jump", "face me",
+        "fly", "noclip", "click tp", "air walk", "spider walk", "infinite jump", "face me",
         "invisible", "shadow", "orbit", "sit", "backpack", "jump scare",
         "blocky ragdoll", "floppy ragdoll", "hitbox", "fullbright",
         "esp players", "hub name plates", "zoom",
