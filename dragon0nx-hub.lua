@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.28  |  press J to open / close
-local HUB_VER = "v8.28"
+-- Onyx hub  |  v8.29  |  press J to open / close
+local HUB_VER = "v8.29"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4805,21 +4805,26 @@ function setAirWalk(on)
 end
 
 -- spider walk --------------------------------------------------------
--- Walk on any face like it is the floor. The body is held on the face with
--- real physics instead of being teleported: an AlignOrientation turns the
--- character's feet onto the surface and a VectorForce swaps world gravity
--- for gravity along the surface normal, so it falls and sticks exactly as
--- it does on a floor (no floaty low-gravity). Only the movement along the
--- surface is driven by us; the velocity into or away from the face is left
--- to physics, which is what makes it stick instead of slide off.
+-- Walk on any face like it is the floor: walls, ceilings, ledges, round
+-- corners. The fall is the game's own gravity at full strength -- with no
+-- face under the feet the fall speed is built from workspace.Gravity every
+-- frame, so you drop exactly as fast as a normal fall and the ground comes
+-- up at you at normal speed. The moment any face comes within reach the
+-- body is pinned to it and the feet are turned onto it, so stepping off a
+-- roof grabs the wall on the way past instead of drifting.
+--
+-- The old version wrote the velocity every frame with no vertical term at
+-- all, which threw away the speed gravity had just built up. That is the
+-- low gravity: nothing pulled you down, nothing pulled you onto a face, and
+-- the only thing holding you up was a soft distance nudge.
 local spiderConn, spiderKeyConn
 B.spiderOn = false
 B.spiderUp = Vector3.yAxis
 B.spiderLook = nil
 B.spiderChar = nil
-B.spiderAir = false
-B.spiderAirUntil = 0
-B.spiderAirMin = 0
+B.spiderContact = false
+B.spiderFall = 0
+B.spiderJumpUntil = 0
 B.spiderStand = nil
 B.spiderSpeed = nil
 local spiderPrevAuto = nil
@@ -4862,8 +4867,8 @@ local function spiderRigKill()
     end
 end
 
--- the two things that make a wall behave like a floor: a rotator that puts
--- the feet on the face, and a force that puts gravity through the face
+-- the rotator that puts the feet on the face. it is rigid, so the body is
+-- taken all the way onto the face instead of drifting part of the way
 local function spiderRigMake(root)
     spiderRigKill()
     local att = Instance.new("Attachment")
@@ -4874,32 +4879,58 @@ local function spiderRigMake(root)
     pcall(function() ao.Mode = Enum.OrientationAlignmentMode.OneAttachment end)
     pcall(function() ao.AlignType = Enum.AlignmentType.Parallel end)
     ao.Attachment0 = att
-    ao.RigidityEnabled = false
-    ao.MaxTorque = 400000
-    pcall(function() ao.MaxAngularVelocity = 90 end)
-    ao.Responsiveness = 95
+    ao.RigidityEnabled = true
+    ao.MaxTorque = math.huge
+    pcall(function() ao.MaxAngularVelocity = math.huge end)
+    ao.Responsiveness = 200
     ao.CFrame = CFrame.new()
+    ao.Enabled = false
     ao.Parent = root
-    local vf = Instance.new("VectorForce")
-    vf.Name = "OnyxSpiderVF"
-    vf.Attachment0 = att
-    vf.RelativeTo = Enum.ActuatorRelativeTo.World
-    vf.ApplyAtCenterOfMass = true
-    vf.Force = Vector3.zero
-    vf.Parent = root
-    spiderRig = { att = att, ao = ao, vf = vf }
+    spiderRig = { att = att, ao = ao }
 end
 
--- world gravity out, gravity along the face back in. on a floor the two
--- cancel to nothing and the game's own gravity stands, so the ground feels
--- untouched; on a wall this presses you onto the wall
-local function spiderGravity(root, up)
-    if not spiderRig or not spiderRig.vf then return end
-    local g = workspace.Gravity
-    if not g or g <= 0 then g = 196.2 end
-    local m = root.AssemblyMass
-    if not m or m <= 0 then m = 1 end
-    spiderRig.vf.Force = Vector3.new(0, m * g, 0) - up * (m * g)
+-- one probe for a face worth standing on. a face that is already square to
+-- the body is skipped (that is the one underfoot, handled separately)
+local function spiderFace(pos, up, look, standoff, ring)
+    local best, bestD = nil, math.huge
+    local function try(origin, dir, dist)
+        local hit = workspace:Raycast(origin, dir * dist, spiderRay)
+        if not hit then return end
+        local d = hit.Normal:Dot(up)
+        if d > 0.985 or d < -0.995 then return end
+        local dd = (origin - hit.Position).Magnitude
+        if dd < bestD then best, bestD = hit.Normal, dd end
+    end
+    -- a wall you walk into, at three heights so a low step and a tall wall
+    -- are both caught
+    try(pos + up * (standoff * 0.95), look, 3.4)
+    try(pos + up * (standoff * 0.25), look, 3.4)
+    try(pos - up * (standoff * 0.90), look, 3.2)
+    -- just under the feet along the way you walk: this leaves the slab you
+    -- are standing on and reports the face past it, so the lip of a floor
+    -- and the top of a wall are seen before you walk off them
+    try(pos - up * (standoff + 0.25), look, 3.6)
+    -- in the air, look all the way round, so a wall you fall past is caught
+    -- whichever way the body happens to be facing
+    if ring then
+        local far = 4.0 + math.min(B.spiderFall * 0.05, 3.0)
+        for i = 0, 5 do
+            local dir = CFrame.fromAxisAngle(up, math.rad(i * 60)) * look
+            try(pos + up * (standoff * 0.6), dir, far)
+            try(pos - up * (standoff * 0.6), dir, far)
+        end
+    end
+    return best, bestD
+end
+
+-- the face under the feet, and how far away it is
+local function spiderGround(pos, up, reach)
+    local hit = workspace:Raycast(pos, -up * reach, spiderRay)
+    if not hit then return nil end
+    if hit.Normal:Dot(up) < 0.2 then return nil end
+    local d = (pos - hit.Position):Dot(up)
+    if d < -0.2 or d > reach then return nil end
+    return hit.Normal, d
 end
 
 local function spiderStep(dt)
@@ -4912,24 +4943,27 @@ local function spiderStep(dt)
         B.spiderChar = c
         B.spiderUp = Vector3.yAxis
         B.spiderLook = nil
-        B.spiderAir = false
+        B.spiderContact = false
+        B.spiderFall = 0
+        B.spiderJumpUntil = 0
         -- a fresh body walks on its own if we leave its speed in
-        if hum.WalkSpeed and hum.WalkSpeed > 0 then
-            B.spiderSpeed = hum.WalkSpeed
-            pcall(function() hum.WalkSpeed = 0 end)
-            pcall(function() hum.AutoRotate = false end)
-        end
+        if hum.WalkSpeed and hum.WalkSpeed > 0 then B.spiderSpeed = hum.WalkSpeed end
+        pcall(function() hum.WalkSpeed = 0 end)
+        pcall(function() hum.AutoRotate = false end)
     end
     if not spiderRig or not spiderRig.att or spiderRig.att.Parent ~= root then spiderRigMake(root) end
     -- another card is driving the body: leave the body to them
     if spiderFree(hum) then
         pcall(function() spiderRig.ao.Enabled = false end)
-        if spiderRig.vf then spiderRig.vf.Force = Vector3.zero end
         return
     end
     pcall(function() spiderRig.ao.Enabled = true end)
 
     spiderRay.FilterDescendantsInstances = { c }
+
+    if not dt or dt <= 0 or dt > 0.35 then dt = 1 / 60 end
+    local g = workspace.Gravity
+    if not g or g <= 0 then g = 196.2 end
 
     local up = B.spiderUp
     local look = B.spiderLook
@@ -4940,62 +4974,36 @@ local function spiderStep(dt)
         look = look.Unit
         B.spiderLook = look
     end
-    if not dt or dt <= 0 or dt > 0.4 then dt = 1 / 60 end
 
     local pos = root.Position
     local standoff = B.spiderStand or ((hum.HipHeight or 2) + root.Size.Y * 0.5)
 
-    -- look for the face to stand on: straight ahead at three heights, then
-    -- just under the feet along the way you walk (leaves the slab you are on
-    -- and reports the face past it - the lip of the floor ahead or the top of
-    -- the wall you are climbing), then straight down for slopes and steps
-    local target, strong = nil, false
-    local function take(origin, dir, dist, sure)
-        local hit = workspace:Raycast(origin, dir * dist, spiderRay)
-        if not hit then return false end
-        local d = hit.Normal:Dot(up)
-        if d > 0.96 or d < -0.99 then return false end
-        target, strong = hit.Normal, sure and true or false
-        return true
-    end
+    local grace = os.clock() < (B.spiderJumpUntil or 0)
+    local faceN = spiderFace(pos, up, look, standoff, (not B.spiderContact) or grace)
+    local groundN, groundD = spiderGround(pos, up, standoff + 0.9)
+    local contact = (groundD ~= nil) and not grace
 
-    local okFace = take(pos + up * (standoff * 0.95), look, 3.2, true)
-        or take(pos + up * (standoff * 0.20), look, 3.2, true)
-        or take(pos - up * (standoff * 0.85), look, 3.0, true)
-        or take(pos - up * (standoff + 0.20), look, 3.4, false)
-    local downHit = workspace:Raycast(pos, -up * (standoff + 2.6), spiderRay)
-    if not okFace and downHit then
-        local dn = downHit.Normal
-        if dn:Dot(up) < 0.96 and dn:Dot(up) > -0.99 then
-            target, strong = dn, false
-        end
-    end
-
-    -- turn the feet onto that face, fast when you walk into it, slower when
-    -- the probe only catches the edge ahead
-    local airborne = false
-    local dist = math.huge
-    if downHit then
-        local dn = downHit.Normal
-        if dn:Dot(up) > 0.3 then dist = (pos - downHit.Position):Dot(up) end
-    end
-
+    -- turn the feet onto whatever face was found, and keep turning until the
+    -- body is fully onto it - that is what carries you up a wall and over an
+    -- edge instead of stopping dead at it
+    local target = faceN
+    if not target and groundN and groundN:Dot(up) < 0.965 then target = groundN end
     if target then
-        local rate = strong and 26 or 13
-        up = spiderEase(up, target, 1 - math.exp(-dt * rate))
+        up = spiderEase(up, target, 1 - math.exp(-dt * 30))
         look = look - up * look:Dot(up)
-        if look.Magnitude < 0.01 then
+        if look.Magnitude < 0.05 then
             local alt = root.CFrame.RightVector
             look = alt - up * alt:Dot(up)
         end
-        if look.Magnitude < 0.01 then look = Vector3.new(0, 0, -1) end
+        if look.Magnitude < 0.05 then look = up:Cross(Vector3.zAxis) end
+        if look.Magnitude < 0.05 then look = Vector3.new(0, 0, -1) end
         look = look.Unit
     end
 
     -- what WASD is asking for, laid flat on the face you stand on. the camera
-    -- is the reference and when it looks straight at the face - where its look
-    -- cannot be laid flat - the camera's own up is used, so on a wall W climbs
-    -- it, S goes back down and A/D move along it
+    -- is the reference, and when it looks straight at the face - where its
+    -- look cannot be laid flat - the camera's own up is used, so on a wall W
+    -- climbs it, S goes back down and A/D move along it
     local md = hum.MoveDirection
     local moveDir, mag = nil, 0
     if md.Magnitude > 0.05 then
@@ -5010,7 +5018,6 @@ local function spiderStep(dt)
         flatRight = flatRight.Unit
         local axF = md:Dot(flatLook)
         local axR = md:Dot(flatRight)
-
         local fwd = cl - up * cl:Dot(up)
         if fwd.Magnitude < 0.25 then fwd = cu - up * cu:Dot(up) end
         if fwd.Magnitude < 0.05 then fwd = look end
@@ -5019,7 +5026,6 @@ local function spiderStep(dt)
         if rgt.Magnitude < 0.05 then rgt = fwd:Cross(up) end
         if rgt.Magnitude < 0.05 then rgt = Vector3.new(1, 0, 0) end
         rgt = rgt.Unit
-
         local want = fwd * axF + rgt * axR
         want = want - up * want:Dot(up)
         if want.Magnitude > 0.05 then
@@ -5033,58 +5039,56 @@ local function spiderStep(dt)
     if moveDir then
         local ang = math.acos(math.clamp(look:Dot(moveDir), -1, 1))
         if ang > 0.02 then
-            look = spiderEase(look, moveDir, 1 - math.exp(-dt * 14))
+            look = spiderEase(look, moveDir, 1 - math.exp(-dt * 16))
             look = look - up * look:Dot(up)
             if look.Magnitude > 0.01 then look = look.Unit else look = moveDir end
         end
     end
 
-    -- after a jump let the arc play; leave the air when a face comes back
-    if B.spiderAir then
-        -- a jump has only just left: do not grab the floor again before it
-        -- has actually lifted, or the press-in would cancel it on frame one
-        if os.clock() > (B.spiderAirMin or 0) then
-            if dist <= standoff + 0.5 or os.clock() > (B.spiderAirUntil or 0) then
-                B.spiderAir = false
-            end
-        end
-    elseif dist > standoff + 2.4 then
-        B.spiderAir = true
-        B.spiderAirUntil = os.clock() + 2
-    end
-    airborne = B.spiderAir
-
-    -- only the movement along the face is ours. the velocity into it or away
-    -- from it is kept, so gravity speeds you up where it should and the body
-    -- presses onto the face instead of drifting off it
+    -- velocity along the face (walk) and along the normal (gravity / stick)
     local v = root.AssemblyLinearVelocity
     local vn = v:Dot(up)
     local vt = v - up * vn
-    local speed = B.spiderSpeed or hum.WalkSpeed
+    local speed = B.spiderSpeed or 16
     if not speed or speed <= 0 then speed = 16 end
     local wantV = moveDir and (moveDir * (speed * mag)) or Vector3.zero
-    vt = vt:Lerp(wantV, 1 - math.exp(-dt * 18))
 
-    if airborne then
-        -- free fall along the face: gravity is already doing this
-    elseif dist < math.huge then
-        -- hold the standing height off the face, and press into it
-        local err = standoff - dist
-        local hold = err * 14
-        if hold > 60 then hold = 60 elseif hold < -60 then hold = -60 end
-        vn = hold
-        vn = vn - 1.2
+    if grace then
+        -- just jumped: leave the lift alone and let gravity eat it
+        B.spiderFall = 0
+        B.spiderContact = false
+        if moveDir then vt = vt:Lerp(wantV, 1 - math.exp(-dt * 10)) end
+    elseif contact then
+        -- on a face: press into it, hold the standing height off it and let
+        -- the walk speed own the rest. the fall is spent on arrival
+        local err = standoff - (groundD or standoff)
+        local arrival = math.min(B.spiderFall * 0.14, 9)
+        vn = math.clamp(err * 18, -45, 45) - 3 - arrival
+        B.spiderFall = 0
+        B.spiderContact = true
+        vt = vt:Lerp(wantV, 1 - math.exp(-dt * 22))
+    elseif faceN then
+        -- a wall or ceiling found in the air: pin to it on this frame
+        vn = -(math.min(B.spiderFall * 0.16, 10) + 3)
+        B.spiderFall = 0
+        B.spiderContact = true
+        vt = vt:Lerp(wantV, 1 - math.exp(-dt * 12))
+    else
+        -- nothing in reach: fall at the game's own gravity, and keep the
+        -- speed already on the body instead of wiping it
+        B.spiderFall = math.max(B.spiderFall + g * dt, -vn)
+        vn = -B.spiderFall
+        B.spiderContact = false
+        if moveDir then vt = vt:Lerp(wantV, 1 - math.exp(-dt * 10)) end
     end
 
-    local newPos = root.Position
     pcall(function()
         root.AssemblyLinearVelocity = vt + up * vn
         root.AssemblyAngularVelocity = Vector3.zero
-        if spiderRig then
+        if spiderRig and spiderRig.ao then
             spiderRig.ao.CFrame = CFrame.lookAt(Vector3.zero, look, up)
         end
     end)
-    spiderGravity(root, up)
 
     B.spiderUp = up
     B.spiderLook = look
@@ -5101,7 +5105,7 @@ end
 
 -- space: push off the face you stand on, the normal way
 local function spiderJump()
-    if not B.spiderOn or B.spiderAir then return end
+    if not B.spiderOn then return end
     local c = LP.Character
     local root = c and c:FindFirstChild("HumanoidRootPart")
     local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -5116,10 +5120,11 @@ local function spiderJump()
         sp = math.sqrt(2 * g * math.max(hum.JumpHeight or 7.2, 1))
     end
     sp = math.clamp(sp, 20, 250)
-    local up = B.spiderUp
-    B.spiderAir = true
-    B.spiderAirUntil = os.clock() + 1.6
-    B.spiderAirMin = os.clock() + 0.22
+    -- back to plain flight at once, so the press-in cannot eat the jump
+    B.spiderContact = false
+    B.spiderFall = 0
+    B.spiderJumpUntil = os.clock() + 0.18
+    local up = B.spiderUp or Vector3.yAxis
     pcall(function()
         local v = root.AssemblyLinearVelocity
         local vn = v:Dot(up)
@@ -5139,7 +5144,9 @@ function setSpiderWalk(on)
         B.spiderChar = c
         B.spiderUp = Vector3.yAxis
         B.spiderLook = nil
-        B.spiderAir = false
+        B.spiderContact = false
+        B.spiderFall = 0
+        B.spiderJumpUntil = 0
         B.spiderStand = nil
         B.spiderSpeed = nil
         if root then
@@ -5176,7 +5183,9 @@ function setSpiderWalk(on)
         end
         B.spiderLook = nil
         B.spiderUp = Vector3.yAxis
-        B.spiderAir = false
+        B.spiderContact = false
+        B.spiderFall = 0
+        B.spiderJumpUntil = 0
         B.spiderChar = nil
         B.spiderSpeed = nil
     end
