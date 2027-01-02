@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.32  |  press J to open / close
-local HUB_VER = "v8.32"
+-- Onyx hub  |  v8.33  |  press J to open / close
+local HUB_VER = "v8.33"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4960,6 +4960,34 @@ local function spiderGround(pos, up, reach)
     return hit.Normal, d
 end
 
+-- the face just under a ledge lip. if the floor you are on ends in front of
+-- the feet and there is a face below that edge, this is a corner to walk
+-- round, not a drop: the face is returned so the body is turned onto it
+-- before the feet can leave the floor and fall away from it
+local function spiderLip(pos, up, look, standoff)
+    -- a floor still under the point in front of the feet means no edge yet
+    local ahead = pos + look * (standoff * 0.55) - up * (standoff * 0.70)
+    local under = workspace:Raycast(ahead, -up * 3.2, spiderRay)
+    if under and under.Normal:Dot(up) > 0.55 then return nil end
+
+    local origin = pos + look * (standoff * 0.35)
+
+    local function try(dir, dist)
+        local hit = workspace:Raycast(origin, dir * dist, spiderRay)
+        if not hit then return nil end
+        if hit.Normal:Dot(up) > 0.985 then return nil end
+        return hit.Normal
+    end
+
+    -- sweep down off the horizontal, so the face below the lip is found at
+    -- any depth instead of only straight ahead
+    local face = try((look - up * 0.45).Unit, 3.6)
+    if face then return face end
+    face = try((look * 0.85 - up * 1.10).Unit, 4.0)
+    if face then return face end
+    return try((look * 0.55 - up * 1.60).Unit, 4.6)
+end
+
 local function spiderStep(dt)
     if not B.spiderOn then return end
     local c = LP.Character
@@ -5007,20 +5035,37 @@ local function spiderStep(dt)
 
     local pos = root.Position
     local standoff = B.spiderStand or ((hum.HipHeight or 2) + root.Size.Y * 0.5)
-    local ring = (B.spiderMode == "air")
+    -- the ring probe is for when there is nothing under the feet: falling,
+    -- or already hanging on a face that has run out
+    local ring = not groundD
     local faceN, faceD = spiderFace(pos, up, look, standoff, ring)
     local groundN, groundD = spiderGround(pos, up, standoff + 1.1)
+    local moving = hum.MoveDirection.Magnitude > 0.05
 
     local mode
     if groundD and groundN then
         if groundN.Y > SPIDER_FLAT then
-            -- a floor: only leave it if a wall is right in our face
-            mode = (faceN and faceD and faceD <= 1.8) and "wall" or "flat"
+            -- a floor. only leave it for a wall in our face, or for the lip
+            -- of the edge we are walking off
+            if faceN and faceD and faceD <= 1.8 then
+                mode = "wall"
+            elseif moving then
+                local lipN = spiderLip(pos, up, look, standoff)
+                if lipN then
+                    mode = "wall"
+                    faceN, faceD = lipN, standoff
+                else
+                    mode = "flat"
+                end
+            else
+                mode = "flat"
+            end
         else
             mode = "wall"
         end
-    elseif faceN and faceD and faceD <= standoff + 1.4 then
-        -- in the air, right up against something that is not a floor
+    elseif faceN and faceD and faceD <= ((B.spiderMode == "wall") and 6.5 or standoff + 1.4) then
+        -- in the air: right against something, or still within reach of the
+        -- face we just came off, so an edge never drops us
         mode = "wall"
     else
         mode = "air"
