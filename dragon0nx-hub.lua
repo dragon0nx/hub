@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.30  |  press J to open / close
-local HUB_VER = "v8.30"
+-- Onyx hub  |  v8.31  |  press J to open / close
+local HUB_VER = "v8.31"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4943,8 +4943,8 @@ local function spiderFace(pos, up, look, standoff, ring)
     if ring then
         for i = 0, 5 do
             local dir = CFrame.fromAxisAngle(up, math.rad(i * 60)) * look
-            try(pos + up * (standoff * 0.6), dir, 4.2)
-            try(pos - up * (standoff * 0.6), dir, 4.2)
+            try(pos + up * (standoff * 0.6), dir, 5.0)
+            try(pos - up * (standoff * 0.6), dir, 5.0)
         end
     end
     return best, bestD
@@ -5019,7 +5019,8 @@ local function spiderStep(dt)
         else
             mode = "wall"
         end
-    elseif faceN then
+    elseif faceN and faceD and faceD <= standoff + 1.4 then
+        -- in the air, right up against something that is not a floor
         mode = "wall"
     else
         mode = "air"
@@ -5113,13 +5114,30 @@ local function spiderStep(dt)
         local speed = B.spiderSpeed or 16
         if speed <= 0 then speed = 16 end
         local wantV = moveDir and (moveDir * (speed * mag)) or Vector3.zero
-        vt = vt:Lerp(wantV, 1 - math.exp(-dt * 20))
-        local err = standoff - (groundD or standoff)
-        local press = math.clamp(err * 20, -40, 40) - 1.5
-        if not groundD then press = math.clamp(err * 14, -30, 30) - 6 end
+        -- keep the sideways speed the body already had, then steer it: the
+        -- momentum is carried, but standing still damps the drift out fast,
+        -- which is what stops the body slipping down the face
+        vt = vt:Lerp(wantV, 1 - math.exp(-dt * 24))
+        -- hold the feet at standing height off the face. this press is the
+        -- only thing holding the body on a wall or ceiling, and it acts
+        -- along the face normal, not along world up
+        local reachD = groundD or faceD or standoff
+        local err = standoff - reachD
+        local press = math.clamp(err * 18, -26, 26) - 2.5
         pcall(function()
             root.AssemblyLinearVelocity = vt + up * press
             root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    elseif mode == "air" and faceN and faceD then
+        -- falling past something that is not a floor. the fall itself is
+        -- left exactly as it is, at the game's own gravity: only the bit
+        -- along the face normal is nudged, so the body is drawn onto the
+        -- face and catches it instead of dropping past
+        local v = root.AssemblyLinearVelocity
+        local vn = v:Dot(faceN)
+        local wantN = math.min(vn, 0) + math.clamp((faceD - standoff) * 10, -16, 0)
+        pcall(function()
+            root.AssemblyLinearVelocity = v + faceN * (wantN - vn)
         end)
     end
 
