@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.31  |  press J to open / close
-local HUB_VER = "v8.31"
+-- Onyx hub  |  v8.32  |  press J to open / close
+local HUB_VER = "v8.32"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -5108,24 +5108,41 @@ local function spiderStep(dt)
     -- a floor and open air are left entirely to the humanoid, so no gravity
     -- is ever rewritten
     if mode == "wall" then
-        local v = root.AssemblyLinearVelocity
-        local vn = v:Dot(up)
-        local vt = v - up * vn
+        -- the REAL face normal, not the eased one: the walking plane then
+        -- is exactly the face, so nothing is steered off at an angle and
+        -- the press goes straight into it
+        local n = faceN or groundN or up
         local speed = B.spiderSpeed or 16
         if speed <= 0 then speed = 16 end
-        local wantV = moveDir and (moveDir * (speed * mag)) or Vector3.zero
-        -- keep the sideways speed the body already had, then steer it: the
-        -- momentum is carried, but standing still damps the drift out fast,
-        -- which is what stops the body slipping down the face
-        vt = vt:Lerp(wantV, 1 - math.exp(-dt * 24))
+
+        -- the input, laid flat on the face, at full walking speed
+        local mv = moveDir and (moveDir - n * moveDir:Dot(n))
+        if mv and mv.Magnitude > 0.05 then mv = mv.Unit else mv = nil end
+
+        local v = root.AssemblyLinearVelocity
+        local vn = v:Dot(n)
+        local vt = v - n * vn
+        if mv then
+            -- full normal walking speed, reached almost at once
+            vt = vt:Lerp(mv * speed, 1 - math.exp(-dt * 45))
+        elseif vt.Magnitude < 8 then
+            -- standing still: the slide is killed outright. gravity adds a
+            -- little every frame and it is thrown away here again, which is
+            -- what holds the body still instead of letting it creep down
+            vt = Vector3.zero
+        else
+            vt = vt:Lerp(Vector3.zero, 1 - math.exp(-dt * 18))
+        end
+
         -- hold the feet at standing height off the face. this press is the
-        -- only thing holding the body on a wall or ceiling, and it acts
+        -- only thing keeping the body on a wall or ceiling, and it acts
         -- along the face normal, not along world up
-        local reachD = groundD or faceD or standoff
-        local err = standoff - reachD
-        local press = math.clamp(err * 18, -26, 26) - 2.5
+        local gh = workspace:Raycast(root.Position, -n * (standoff + 2), spiderRay)
+        local toFace = gh and (root.Position - gh.Position):Dot(n) or standoff
+        local err = standoff - toFace
+        local press = math.clamp(err * 6, -12, 12) - 2.2
         pcall(function()
-            root.AssemblyLinearVelocity = vt + up * press
+            root.AssemblyLinearVelocity = vt + n * press
             root.AssemblyAngularVelocity = Vector3.zero
         end)
     elseif mode == "air" and faceN and faceD then
