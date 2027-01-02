@@ -1,5 +1,5 @@
--- Onyx hub  |  v8.26  |  press J to open / close
-local HUB_VER = "v8.26"
+-- Onyx hub  |  v8.27  |  press J to open / close
+local HUB_VER = "v8.27"
 local LOADOK, LOADERR = xpcall(function()
 STAGE = "boot start"
 UIS = game:GetService("UserInputService")
@@ -4868,23 +4868,41 @@ local function spiderStep(dt)
 
     local pos = root.Position
 
-    -- the face in front (a wall to climb) or the face under the feet
+    -- how high the root sits when standing on a face
+    local standoff = B.spiderStand or ((hum.HipHeight or 2) + root.Size.Y * 0.5)
+
+    -- find the face to stand on. A wall straight in front always wins. With
+    -- none there, two probes go looking for the next edge: one at foot height
+    -- (a step, a low wall) and one just under the feet fired along the way you
+    -- walk - it leaves the slab you stand on and reports the face past it,
+    -- which is the lip of the floor you are walking off or the top of the wall
+    -- you are climbing. They see that face the moment it is in reach, so the
+    -- body has already started to turn by the time you get to the edge.
     local target, strong = nil, false
-    local ahead = workspace:Raycast(pos, look * 2.6, spiderRay)
-    if ahead then
-        local d = ahead.Normal:Dot(up)
-        if d < 0.85 and d > -0.6 then
-            target, strong = ahead.Normal, true
+    local function take(hit, sure)
+        if not hit then return false end
+        local d = hit.Normal:Dot(up)
+        if d < 0.86 and d > -0.5 then
+            target, strong = hit.Normal, sure and true or false
+            return true
         end
+        return false
     end
-    if not target then
-        local u0 = workspace:Raycast(pos, -up * 8, spiderRay)
-        if u0 and u0.Normal:Dot(up) > 0.5 then target = u0.Normal end
+
+    if not take(workspace:Raycast(pos, look * 2.4, spiderRay), true) then
+        local feet = pos - up * (standoff * 0.78)
+        if not take(workspace:Raycast(feet, look * 1.8, spiderRay), true) then
+            local inner = pos - up * (standoff + 0.25)
+            if not take(workspace:Raycast(inner, look * (standoff + 0.8), spiderRay), false) then
+                local u0 = workspace:Raycast(pos, -up * 8, spiderRay)
+                if u0 and u0.Normal:Dot(up) > 0.5 then target = u0.Normal end
+            end
+        end
     end
     if target then
         local q = spiderTurnCF(up, target)
-        local k = math.clamp(dt * (strong and 18 or 12), 0, 1)
-        if k < 1 then q = CFrame.new():Lerp(q, k) end
+        local k = 1 - math.exp(-dt * (strong and 30 or 15))
+        q = CFrame.new():Lerp(q, k)
         up = (q * up).Unit
         look = (q * look).Unit
         look = look - up * look:Dot(up)
@@ -4893,9 +4911,6 @@ local function spiderStep(dt)
         B.spiderUp = up
         B.spiderLook = look
     end
-
-    -- how high the root sits when standing on a face
-    local standoff = B.spiderStand or ((hum.HipHeight or 2) + root.Size.Y * 0.5)
 
     -- what WASD is asking for, laid flat on the face you stand on.
     -- the camera is the reference: its look is laid onto the face (on a wall
@@ -4943,8 +4958,8 @@ local function spiderStep(dt)
         local ang = math.acos(math.clamp(look:Dot(moveDir), -1, 1))
         if ang > 0.02 then
             local q = spiderTurnCF(look, moveDir)
-            local k = math.clamp(dt * 12, 0, 1)
-            if k < 1 then q = CFrame.new():Lerp(q, k) end
+            local k = 1 - math.exp(-dt * 14)
+            q = CFrame.new():Lerp(q, k)
             local nl = q * look
             nl = nl - up * nl:Dot(up)
             if nl.Magnitude > 0.01 then
@@ -4968,7 +4983,10 @@ local function spiderStep(dt)
         local under = workspace:Raycast(pos, -up * 8, spiderRay)
         if under then
             local dist = (pos - under.Position):Dot(up)
-            local corr = math.clamp(standoff - dist, -1.5, 1.5)
+            local corr = math.clamp(standoff - dist, -2.4, 2.4)
+            -- a big move home is a corner just turned: ease it so the body
+            -- glides round the edge instead of popping there
+            if math.abs(corr) > 0.45 then corr = corr * (1 - math.exp(-dt * 16)) end
             if math.abs(corr) > 0.005 then newPos = pos + up * corr end
         end
     end
